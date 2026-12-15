@@ -8,3 +8,7 @@ backup/
 # Ajustes locais do Claude Code
 .claude/settings.local.json
 __pycache__/
+# Documentação e instruções locais: só o README da raiz vai para o git
+docs/
+*.md
+!/README.md

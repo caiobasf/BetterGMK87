@@ -26,6 +26,9 @@ pub struct AutoSwitch {
     last_write: Option<Instant>,
     /// Até quando as trocas automáticas esperam (depois do atalho de teclado).
     held_until: Option<Instant>,
+    last_state: Option<ClaudeState>,
+    /// O usuário escolheu a tela durante `last_state`: repetições desse estado não a desfazem.
+    manual: bool,
 }
 
 impl AutoSwitch {
@@ -44,13 +47,22 @@ impl AutoSwitch {
         if !settings.enabled {
             self.pending = None;
         }
+        self.manual = false;
         self.settings = settings;
     }
 
     /// Um estado chegou dos hooks. Devolve o modo que ele pede (se pede algum).
     pub fn on_state(&mut self, state: ClaudeState) -> Option<Target> {
+        // Os hooks repetem o mesmo estado a cada ferramenta usada.
+        let repeated = self.last_state.replace(state) == Some(state);
+        if !repeated {
+            self.manual = false;
+        }
         if !self.settings.enabled {
             return None;
+        }
+        if self.manual {
+            return self.settings.choice(state).target();
         }
         // "não mudar" também cancela um destino antigo que ainda não foi aplicado.
         let mode = self.settings.choice(state).target();
@@ -63,8 +75,9 @@ impl AutoSwitch {
         self.last_write = Some(at);
     }
 
-    /// O usuário escolheu um modo na mão: isso vale até o próximo estado do Claude.
-    pub fn cancel_pending(&mut self) {
+    /// O usuário escolheu um modo na mão: isso vale até o estado do Claude mudar.
+    pub fn choose_manually(&mut self) {
+        self.manual = true;
         self.pending = None;
     }
 
@@ -189,11 +202,36 @@ mod tests {
         let mut a = AutoSwitch::new(settings(30));
         a.note_write(t0);
         a.on_state(ClaudeState::Idle);
-        a.cancel_pending();
+        a.choose_manually();
         assert_eq!(a.next_wake(t0), None);
         assert_eq!(
             a.poll(Some(Target::Screen(0)), t0 + Duration::from_secs(60)),
             Poll::Idle
+        );
+    }
+
+    #[test]
+    fn manual_choice_survives_repeated_states() {
+        let t0 = Instant::now();
+        let later = t0 + Duration::from_secs(60);
+        let mut a = AutoSwitch::new(settings(10));
+        a.on_state(ClaudeState::Working);
+        a.choose_manually();
+        a.note_write(t0);
+        // PreToolUse/PostToolUse repetem "trabalhando": a escolha continua valendo.
+        a.on_state(ClaudeState::Working);
+        a.on_state(ClaudeState::Working);
+        assert_eq!(a.poll(Some(Target::Screen(3)), later), Poll::Idle);
+        // Mudou de estado: volta a trocar sozinho.
+        a.on_state(ClaudeState::Idle);
+        assert_eq!(
+            a.poll(Some(Target::Screen(3)), later),
+            Poll::WriteNow(Target::Screen(1), ClaudeState::Idle)
+        );
+        a.on_state(ClaudeState::Working);
+        assert_eq!(
+            a.poll(Some(Target::Screen(3)), later),
+            Poll::WriteNow(Target::Screen(0), ClaudeState::Working)
         );
     }
 

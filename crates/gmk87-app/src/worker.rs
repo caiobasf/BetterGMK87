@@ -290,8 +290,8 @@ impl Worker {
             Request::StatusNow => return self.refresh_status(true),
             Request::Shortcut(action) => return self.on_shortcut(action),
             Request::Show(target) => {
-                // Escolha manual vale até o próximo estado do Claude.
-                self.auto.cancel_pending();
+                // Escolha manual vale até o estado do Claude mudar.
+                self.auto.choose_manually();
                 Request::Show(target)
             }
             other => other,
