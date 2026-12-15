@@ -31,6 +31,12 @@ pub enum Error {
     #[error("pacote fora do roteiro esperado: {0}")]
     UnexpectedPacket(String),
 
+    #[error(
+        "firmware V{0:04x} mais novo que os conhecidos: o app só lê este teclado, porque gravar \
+         poderia estragar a configuração dele"
+    )]
+    UnsupportedFirmware(u16),
+
     #[error("erro na imagem: {0}")]
     Image(String),
 

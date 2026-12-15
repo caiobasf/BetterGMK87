@@ -143,6 +143,7 @@ impl<T: Transport> Keyboard<T> {
         data: &[u8],
         mut progress: impl FnMut(Progress),
     ) -> Result<()> {
+        self.check_writable()?;
         let frames = usize::from(config.slot0_frames()) + usize::from(config.slot1_frames());
         if config.slot0_frames() == 0 || config.slot1_frames() == 0 {
             return Err(Error::InvalidValue(

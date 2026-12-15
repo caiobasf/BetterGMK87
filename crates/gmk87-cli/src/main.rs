@@ -1,5 +1,6 @@
 //! `gmk87` — CLI de testes da tela do GMK87.
 
+mod backup_cmd;
 mod logging;
 mod upload_cmd;
 
@@ -51,6 +52,8 @@ enum Cmd {
         #[arg(value_parser = parse_mode)]
         mode: DisplayMode,
     },
+    /// Salva config, teclas e macros numa pasta nova (só leitura; imagens não podem ser lidas).
+    Backup { pasta: std::path::PathBuf },
     /// Envia imagens/GIFs para os dois slots (apaga o que estava lá).
     Upload(upload_cmd::UploadArgs),
 }
@@ -73,6 +76,12 @@ fn main() {
 fn run(cli: Cli) -> Result<()> {
     match cli.command {
         Cmd::List { all } => list(all),
+        Cmd::Backup { pasta } => {
+            if cli.sim {
+                anyhow::bail!("o teclado simulado não tem teclas para salvar");
+            }
+            backup_cmd::run(&pasta)
+        }
         Cmd::Upload(args) => {
             // Converte e valida as imagens antes de abrir o teclado.
             let Some(prepared) = upload_cmd::prepare(&args)? else {
@@ -104,7 +113,7 @@ fn run(cli: Cli) -> Result<()> {
 
 fn execute<T: Transport>(cmd: Cmd, mut kb: Keyboard<T>) -> Result<()> {
     match cmd {
-        Cmd::List { .. } | Cmd::Upload(_) => unreachable!("tratado em run()"),
+        Cmd::List { .. } | Cmd::Upload(_) | Cmd::Backup { .. } => unreachable!("tratado em run()"),
         Cmd::Info => {
             let state = kb.read_state().context("falha ao ler o teclado")?;
             print_state(&state);
@@ -152,6 +161,8 @@ fn list(all: bool) -> Result<()> {
     for i in &interfaces {
         let mark = if i.is_config_interface() {
             "  <- configuração (cabo)"
+        } else if i.is_receiver() && i.has_config_usage_page() {
+            "  <- receptor 2.4G (a tela só responde pelo cabo)"
         } else if i.has_config_usage_page() {
             "  <- usage page de configuração, PID diferente"
         } else {

@@ -7,6 +7,7 @@ use chrono::NaiveDateTime;
 use tracing::{debug, trace, warn};
 
 use crate::config::{Config, DeviceInfo, DisplayMode, CONFIG_LEN, INFO_LEN};
+use crate::device::MAX_WRITABLE_REVISION;
 use crate::error::{Error, Result};
 use crate::packet::{build_packet, hex, Command, Response};
 use crate::transport::Transport;
@@ -170,11 +171,20 @@ impl<T: Transport> Keyboard<T> {
 
     /// Grava a config: `01`, `06`, `02`. Use só com uma config obtida por leitura.
     pub fn write_config(&mut self, config: &Config) -> Result<()> {
+        self.check_writable()?;
         debug!(?config, "gravando config");
         self.send(Command::Init, 0, &[])?;
         self.send(Command::WriteConfig, 0, config.as_bytes())?;
         self.send(Command::Commit, 0, &[])?;
         Ok(())
+    }
+
+    /// Recusa gravar em firmware mais novo que os conhecidos.
+    pub(crate) fn check_writable(&self) -> Result<()> {
+        match self.transport.firmware_revision() {
+            Some(r) if r > MAX_WRITABLE_REVISION => Err(Error::UnsupportedFirmware(r)),
+            _ => Ok(()),
+        }
     }
 
     /// Lê → modifica → grava. Devolve a config gravada.

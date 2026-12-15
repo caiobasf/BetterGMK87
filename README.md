@@ -13,7 +13,7 @@ sem instalador e sem dependências.
 
 - Windows 10 ou 11, 64 bits.
 - GMK87 ligado **pelo cabo USB**. Pelo receptor 2.4G e pelo Bluetooth a tela não é
-  configurável (o app mostra "Teclado sem a interface de configuração").
+  configurável (o app avisa para conectar o cabo).
 - Não deixe o app oficial aberto ao mesmo tempo: os dois falariam com a mesma interface.
 
 ## Interface (`gmk87-claude.exe`)
@@ -158,6 +158,7 @@ gmk87 list                 # interfaces HID do fabricante (não abre nada)
 gmk87 info                 # lê o estado do teclado (só leitura)
 gmk87 time                 # grava a hora do PC
 gmk87 show clock           # ou slot0 / slot1 (também 0, 1, 2)
+gmk87 backup pasta         # salva config, teclas e macros (só leitura, sem as imagens)
 gmk87 upload --slot0 gato.gif --slot1 logo.png
 gmk87 upload --slot0 longo.gif --fit-frames --delay 80 --fit contain
 gmk87 upload --slot0 a.gif --preview pasta   # só salva os quadros convertidos em PNG

@@ -13,6 +13,11 @@ pub trait Transport {
 
     /// Espera um relatório de entrada por até `timeout`. `Ok(None)` = nada chegou a tempo.
     fn read(&mut self, timeout: Duration) -> Result<Option<Vec<u8>>>;
+
+    /// Revisão do firmware (bcdDevice do USB), se for conhecida.
+    fn firmware_revision(&self) -> Option<u16> {
+        None
+    }
 }
 
 impl<T: Transport + ?Sized> Transport for &mut T {
@@ -23,6 +28,10 @@ impl<T: Transport + ?Sized> Transport for &mut T {
     fn read(&mut self, timeout: Duration) -> Result<Option<Vec<u8>>> {
         (**self).read(timeout)
     }
+
+    fn firmware_revision(&self) -> Option<u16> {
+        (**self).firmware_revision()
+    }
 }
 
 impl<T: Transport + ?Sized> Transport for Box<T> {
@@ -32,5 +41,9 @@ impl<T: Transport + ?Sized> Transport for Box<T> {
 
     fn read(&mut self, timeout: Duration) -> Result<Option<Vec<u8>>> {
         (**self).read(timeout)
+    }
+
+    fn firmware_revision(&self) -> Option<u16> {
+        (**self).firmware_revision()
     }
 }

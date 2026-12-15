@@ -18,11 +18,13 @@ pub mod mock;
 pub mod packet;
 pub mod transport;
 pub mod upload;
+pub mod via;
 
 pub use config::{Config, DeviceInfo, DisplayMode, Window, CONFIG_LEN, INFO_LEN};
 pub use device::{
-    list_interfaces, open_keyboard, HidInterface, HidTransport, ListFilter, CONFIG_INTERFACE,
-    CONFIG_USAGE_PAGE, PRODUCT_ID, VENDOR_ID,
+    list_interfaces, open_keyboard, open_via, HidInterface, HidTransport, HidVia, ListFilter,
+    CONFIG_INTERFACE, CONFIG_USAGE_PAGE, MAX_WRITABLE_REVISION, PRODUCT_ID, RECEIVER_PRODUCT_ID,
+    VENDOR_ID,
 };
 pub use error::{Error, Result};
 pub use image::{Animation, Fit, LoadOptions};

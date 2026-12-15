@@ -8,10 +8,19 @@ use tracing::{debug, info};
 use crate::error::{Error, Result};
 use crate::packet::Packet;
 use crate::transport::Transport;
+use crate::via::{ViaPort, VIA_PACKET};
 
 pub const VENDOR_ID: u16 = 0x320F;
 /// PID do teclado ligado por cabo.
 pub const PRODUCT_ID: u16 = 0x5055;
+/// PID do receptor 2.4G. Ele mostra a interface de configuração, mas o firmware do teclado não
+/// atende os comandos da tela sem cabo (PROTOCOLO.md §8).
+pub const RECEIVER_PRODUCT_ID: u16 = 0x5088;
+/// Última revisão de firmware em que gravar a config de 48 bytes é sabidamente correto. As mais
+/// novas (V0111, V0112) têm 64 bytes (`docs/PESQUISA_HARDWARE.md`).
+pub const MAX_WRITABLE_REVISION: u16 = 0x0105;
+/// Usage page da interface VIA.
+const VIA_USAGE_PAGE: u16 = 0xFF60;
 /// Usage page da interface de configuração.
 pub const CONFIG_USAGE_PAGE: u16 = 0xFF1C;
 /// Número da interface USB de configuração (reserva, se o usage page não vier preenchido).
@@ -34,6 +43,8 @@ pub struct HidInterface {
     pub interface_number: i32,
     pub usage_page: u16,
     pub usage: u16,
+    /// Revisão do firmware (bcdDevice).
+    pub revision: u16,
     pub path: String,
     pub manufacturer: Option<String>,
     pub product: Option<String>,
@@ -45,6 +56,11 @@ impl HidInterface {
         self.vendor_id == VENDOR_ID
             && self.product_id == PRODUCT_ID
             && self.usage_page == CONFIG_USAGE_PAGE
+    }
+
+    /// É o receptor 2.4G?
+    pub fn is_receiver(&self) -> bool {
+        self.vendor_id == VENDOR_ID && self.product_id == RECEIVER_PRODUCT_ID
     }
 
     /// Tem o usage page de configuração, mesmo com outro PID (útil no spike S1).
@@ -64,6 +80,7 @@ fn to_interface(d: &hidapi::DeviceInfo) -> HidInterface {
         interface_number: d.interface_number(),
         usage_page: d.usage_page(),
         usage: d.usage(),
+        revision: d.release_number(),
         path: d.path().to_string_lossy().into_owned(),
         manufacturer: d.manufacturer_string().map(str::to_owned),
         product: d.product_string().map(str::to_owned),
@@ -122,13 +139,56 @@ pub fn open_keyboard() -> Result<HidTransport> {
 
     let chosen = pick_config_interface(&list).ok_or(Error::NotFound)?;
     info!(path = %chosen.path, "abrindo interface de configuração");
-    let path = std::ffi::CString::new(chosen.path.clone())
-        .map_err(|_| Error::Hid("caminho HID inválido".into()))?;
-    let device = api.open_path(&path)?;
     Ok(HidTransport {
-        device,
+        device: open_path(&api, chosen)?,
         interface: chosen.clone(),
     })
+}
+
+fn open_path(api: &HidApi, interface: &HidInterface) -> Result<HidDevice> {
+    let path = std::ffi::CString::new(interface.path.clone())
+        .map_err(|_| Error::Hid("caminho HID inválido".into()))?;
+    Ok(api.open_path(&path)?)
+}
+
+/// Abre a interface VIA do teclado ligado por cabo (só para ler, ver [`crate::via`]).
+pub fn open_via() -> Result<HidVia> {
+    let api = api()?;
+    let chosen = api
+        .device_list()
+        .map(to_interface)
+        .find(|i| {
+            i.vendor_id == VENDOR_ID && i.product_id == PRODUCT_ID && i.usage_page == VIA_USAGE_PAGE
+        })
+        .ok_or(Error::NotFound)?;
+    info!(path = %chosen.path, "abrindo interface VIA");
+    Ok(HidVia(open_path(&api, &chosen)?))
+}
+
+/// [`ViaPort`] sobre a interface HID real.
+pub struct HidVia(HidDevice);
+
+impl ViaPort for HidVia {
+    fn write(&mut self, packet: &[u8; VIA_PACKET]) -> Result<()> {
+        // O primeiro byte é o report ID; 0 = interface sem report ID.
+        let mut report = [0u8; VIA_PACKET + 1];
+        report[1..].copy_from_slice(packet);
+        self.0.write(&report)?;
+        Ok(())
+    }
+
+    fn read(&mut self, timeout: Duration) -> Result<Option<Vec<u8>>> {
+        read_report(&self.0, timeout)
+    }
+}
+
+fn read_report(device: &HidDevice, timeout: Duration) -> Result<Option<Vec<u8>>> {
+    let mut buf = [0u8; 64];
+    let ms = i32::try_from(timeout.as_millis())
+        .unwrap_or(i32::MAX)
+        .max(1);
+    let n = device.read_timeout(&mut buf, ms)?;
+    Ok((n > 0).then(|| buf[..n].to_vec()))
 }
 
 /// [`Transport`] sobre a interface HID real.
@@ -156,12 +216,11 @@ impl Transport for HidTransport {
     }
 
     fn read(&mut self, timeout: Duration) -> Result<Option<Vec<u8>>> {
-        let mut buf = [0u8; 64];
-        let ms = i32::try_from(timeout.as_millis())
-            .unwrap_or(i32::MAX)
-            .max(1);
-        let n = self.device.read_timeout(&mut buf, ms)?;
-        Ok((n > 0).then(|| buf[..n].to_vec()))
+        read_report(&self.device, timeout)
+    }
+
+    fn firmware_revision(&self) -> Option<u16> {
+        Some(self.interface.revision)
     }
 }
 
@@ -176,6 +235,7 @@ mod tests {
             interface_number: n,
             usage_page: page,
             usage: 0,
+            revision: 0x0105,
             path: format!("pid{pid:04x}-mi{n}-up{page:04x}"),
             manufacturer: None,
             product: None,

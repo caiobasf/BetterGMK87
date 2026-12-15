@@ -307,11 +307,14 @@ impl GmkApp {
                 Conn::Unknown => (Color32::GRAY, "Procurando o teclado…".to_string()),
                 Conn::Connected => (GREEN, "Conectado pelo cabo USB".to_string()),
                 Conn::Simulated => (BLUE, "Teclado simulado (--sim)".to_string()),
+                Conn::Receiver => (
+                    ORANGE,
+                    "Receptor 2.4 GHz encontrado: conecte o cabo USB para controlar a tela"
+                        .to_string(),
+                ),
                 Conn::Unsupported => (
                     ORANGE,
-                    "Teclado sem a interface de configuração (2.4G ou Bluetooth?). \
-                     Ligue pelo cabo USB."
-                        .to_string(),
+                    "Teclado sem a interface de configuração. Ligue pelo cabo USB.".to_string(),
                 ),
                 Conn::NotFound => (RED, "Teclado não encontrado".to_string()),
                 Conn::Error(e) => (RED, format!("Erro ao procurar o teclado: {e}")),

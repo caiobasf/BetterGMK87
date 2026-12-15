@@ -64,8 +64,9 @@ pub enum Conn {
     Unknown,
     /// Interface de configuração presente (cabo USB).
     Connected,
-    /// Há um aparelho do fabricante, mas sem a interface de configuração (2.4G, Bluetooth ou
-    /// outro modelo).
+    /// Só o receptor 2.4G está ligado: a tela não responde sem o cabo.
+    Receiver,
+    /// Há um aparelho do fabricante, mas sem a interface de configuração.
     Unsupported,
     NotFound,
     Simulated,
@@ -265,6 +266,7 @@ impl Worker {
                 {
                     Conn::Connected
                 }
+                Ok(list) if list.iter().any(|i| i.is_receiver()) => Conn::Receiver,
                 Ok(list) if !list.is_empty() => Conn::Unsupported,
                 Ok(_) => Conn::NotFound,
                 Err(e) => Conn::Error(e.to_string()),

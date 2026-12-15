@@ -123,3 +123,38 @@ fn stale_responses_are_skipped() {
 
     assert_eq!(data, [0x00, 0x00, 0xf8, 0xff]);
 }
+
+/// Simulador que diz ter outra revisão de firmware.
+struct Revision(SimulatedKeyboard, u16);
+
+impl gmk87_proto::Transport for Revision {
+    fn write(&mut self, packet: &gmk87_proto::Packet) -> gmk87_proto::Result<()> {
+        self.0.write(packet)
+    }
+
+    fn read(&mut self, timeout: std::time::Duration) -> gmk87_proto::Result<Option<Vec<u8>>> {
+        self.0.read(timeout)
+    }
+
+    fn firmware_revision(&self) -> Option<u16> {
+        Some(self.1)
+    }
+}
+
+#[test]
+fn newer_firmware_is_read_only() {
+    for (revision, writable) in [(0x0104, true), (0x0105, true), (0x0111, false)] {
+        let mut sim = Revision(SimulatedKeyboard::default(), revision);
+        let mut kb = Keyboard::new(&mut sim).with_commit_delay(std::time::Duration::ZERO);
+        let config = kb.read_config().unwrap();
+        assert_eq!(kb.write_config(&config).is_ok(), writable, "{revision:04x}");
+        let image = gmk87_proto::Animation::solid([0, 0, 0]);
+        let data = gmk87_proto::upload::build_upload_buffer(&image, &image).unwrap();
+        assert_eq!(
+            kb.upload_raw(&config, &data, |_| {}).is_ok(),
+            writable,
+            "{revision:04x}"
+        );
+        assert_eq!(sim.0.commands().contains(&0x06), writable);
+    }
+}
