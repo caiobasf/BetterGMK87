@@ -1,0 +1,23 @@
+[package]
+name = "gmk87-cli"
+description = "CLI de testes para a tela do GMK87"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "gmk87"
+path = "src/main.rs"
+
+[dependencies]
+gmk87-proto.workspace = true
+anyhow.workspace = true
+chrono.workspace = true
+clap.workspace = true
+image.workspace = true
+tracing.workspace = true
+tracing-appender.workspace = true
+tracing-subscriber.workspace = true
+
+[build-dependencies]
+winresource.workspace = true

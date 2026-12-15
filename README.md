@@ -1,0 +1,200 @@
+# GMK87 Screen
+
+App para Windows que controla a telinha (240×135) do teclado **Zuoya GMK87**: envia várias
+imagens e GIFs, troca entre eles na hora (por botão, atalho ou pelo estado do Claude Code),
+mostra relógios e acerta a hora. É um `.exe` só,
+sem instalador e sem dependências.
+
+> Projeto pessoal, sem afiliação com a Zuoya ou a Anthropic. O protocolo foi levantado a
+> partir de capturas USB do app oficial e o app envia somente as sequências capturadas
+> (veja [docs/PROTOCOLO.md](docs/PROTOCOLO.md)).
+
+## Requisitos
+
+- Windows 10 ou 11, 64 bits.
+- GMK87 ligado **pelo cabo USB**. Pelo receptor 2.4G e pelo Bluetooth a tela não é
+  configurável (o app mostra "Teclado sem a interface de configuração").
+- Não deixe o app oficial aberto ao mesmo tempo: os dois falariam com a mesma interface.
+
+## Interface (`gmk87-claude.exe`)
+
+![Ícone](assets/icon/gmk87-claude.png)
+
+Abra o `gmk87-claude.exe`. No topo ficam a conexão e os botões de **Mostrar agora**: o relógio
+do teclado e cada tela gravada (a troca leva ~0,1 s). **Sincronizar hora** grava a hora do PC.
+No rodapé ficam o total de quadros e o botão **Enviar para o teclado**. À esquerda, as páginas:
+
+### Telas
+
+Cada imagem ou GIF (GIF, PNG, JPG ou BMP) vira uma tela. Use **Adicionar imagens ou GIFs…** ou
+arraste os arquivos para a janela; soltar sobre uma tela troca a imagem dela. Dá para dar nome,
+mudar a ordem, ajustar a velocidade de cada GIF e remover.
+
+- O teclado guarda **90 quadros no total**, somando todas as telas: 90 imagens paradas, ou 5
+  GIFs de 18 quadros, por exemplo. Com **Reduzir GIFs** marcado, o app escolhe quadros
+  espaçados por igual para caber.
+- **Ajuste:** *Preencher* (corta as bordas), *Imagem inteira* (faixas pretas) ou *Esticar*.
+- Depois de um envio, o app lembra das telas: na próxima vez a lista já abre com elas, e você
+  só acrescenta ou tira. Se outro programa regravar o teclado, só as duas primeiras partes da
+  memória ficam disponíveis, como "Tela 1" e "Tela 2", até o próximo envio.
+
+### Relógios
+
+Quatro estilos para usar como tela: ponteiro escuro, ponteiro claro, por extenso e anel. Eles
+mostram a **hora aproximada**, avançando a cada 10, 15, 30 ou 60 minutos (72, 48, 24 ou 12
+quadros), com o app aberto. O relógio original é o único que marca os minutos, e este app não muda o
+visual dele (veja [a pesquisa](docs/PESQUISA_HARDWARE.md)).
+
+### Atalhos
+
+Combinações que funcionam em qualquer programa: próxima tela, tela anterior, relógio do teclado
+ou uma tela específica. O padrão é **Ctrl+Alt+K** para a próxima tela. Letras e números precisam
+de Ctrl ou Alt; F1 a F24 podem ser usadas sozinhas. Se outro programa já usa a combinação, o app
+avisa ao lado. Depois de um atalho, as trocas automáticas do Claude esperam 30 s.
+
+### Sobre o envio
+
+- **O envio apaga todas as imagens do teclado**, e o teclado não deixa ler imagens de volta.
+  Guarde seus arquivos (a biblioteca serve para isso).
+- Leva cerca de **2,7 s por quadro** (36 quadros ≈ 1 min 40 s; 90 ≈ 4 min). Primeiro o teclado apaga a
+  memória (barra parada em "Apagando a memória…"), depois os quadros são enviados.
+- Dá para cancelar só na confirmação, antes de começar. Durante o envio a janela não fecha:
+  não desconecte o teclado até aparecer "Envio: pronto".
+
+### Biblioteca
+
+Painel à direita na página **Telas**, guardado em `%APPDATA%\gmk87-claude\library`. Use
+**Guardar** em uma tela, ou arraste arquivos para o painel. **+** põe o arquivo na lista.
+
+### Animações do mascote do Claude
+
+![Quadros das animações](assets/anim/claude-quadros.png)
+
+O app traz o mascote de pixel do Claude Code animado, em duas cenas de 16 quadros: **martelando**
+(bate numa bigorna, fecha os olhos na batida e solta faíscas) e **parado** (respira, pisca e
+balança os braços, com brilhos em volta). O botão **Adicionar o mascote às telas**, na página
+**Claude Code**, põe as duas na lista. Se forem as telas 1 e 2, já combinam com o padrão da
+integração. As duas somam 32 quadros. Os GIFs também estão em [`assets/anim/`](assets/anim/).
+
+> O mascote é da Anthropic. Este é um projeto pessoal, para uso no próprio teclado.
+
+### Integração com o Claude Code
+
+A tela pode mostrar o que o Claude Code está fazendo. Na página **Claude Code**:
+
+1. Escolha o que a tela mostra em cada estado: **Trabalhando**, **Esperando você** (o Claude
+   pediu permissão) e **Parado**. O padrão é tela 1, tela 2 e tela 2. "Não mudar" deixa a
+   tela como está.
+2. Clique em **Instalar hooks**. O app acrescenta os hooks dele ao
+   `%USERPROFILE%\.claude\settings.json` (o arquivo anterior fica em
+   `settings.json.gmk87-backup`) sem mexer no resto. Valem para as sessões que começarem
+   depois. **Remover** tira só os hooks do app.
+
+Os hooks chamam `gmk87-claude.exe event <estado>`, que entrega o estado ao app aberto. Se o
+app não estiver aberto, ele abre sozinho em segundo plano, só com o ícone na bandeja.
+Com a integração, atalhos ou um relógio do app em uso, fechar a janela esconde o app na bandeja; para sair de vez, use
+**Sair** no menu do ícone.
+
+- **Intervalo mínimo** (padrão 10 s): tempo mínimo entre duas gravações no teclado. Se o
+  estado mudar várias vezes nesse tempo, só o último vale e é gravado quando o intervalo
+  acabar.
+- Se você interromper o Claude com Esc, o Claude Code não avisa; a tela continua em
+  "trabalhando" até o próximo evento.
+- Não mova o `.exe` depois de instalar os hooks (eles apontam para o caminho dele). Se
+  mover, clique em **Reinstalar**. Evite pastas com espaço no caminho.
+
+### Tela de status (contexto e uso)
+
+Na página **Claude Code**. A imagem mostra três barras: **contexto** usado,
+limite de **5 horas** e limite de **7 dias** (com o horário ou a data em que cada limite
+zera). Verde abaixo de 70%, amarelo até 90%, vermelho acima.
+
+1. Clique em **Instalar status line**. O app vira a status line do Claude Code (mostra
+   "GMK87 · contexto 42% · 5h 13% · 7d 30%" no terminal) e recebe os números a cada
+   resposta. Se você já tinha uma status line, ela é guardada e continua aparecendo.
+2. Envie as telas por este app pelo menos uma vez, deixando 1 quadro livre: ele guarda uma
+   cópia para reenviar tudo junto com o status.
+3. Marque **Manter uma tela de status no teclado**. Ela entra como mais uma tela.
+
+Como todo envio regrava tudo, o status é enviado raramente: quando o Claude termina uma tarefa,
+se passou o intervalo (padrão 30 min) e algum número mudou 2 pontos ou mais. O envio leva
+~2,7 s por quadro gravado. **Enviar status agora** manda na hora.
+
+- Os limites de 5 horas e 7 dias só aparecem nos planos Pro e Max, depois da primeira
+  resposta da sessão.
+- O contexto é medido até o ponto em que o Claude Code compacta a conversa sozinho.
+- A status line aparece no Claude Code do terminal; ainda não se sabe se o app desktop e as
+  extensões de IDE a executam.
+
+### Opções de linha de comando
+
+```
+gmk87-claude.exe [--sim] [--background] [--slot0 ARQUIVO] [--slot1 ARQUIVO] [-v | -vv]
+gmk87-claude.exe event working|waiting|idle
+gmk87-claude.exe hooks status|install|remove
+gmk87-claude.exe statusline [status|install|remove]
+```
+
+- `--sim`: usa um teclado simulado (nada é gravado), bom para experimentar.
+- `--background`: abre só na bandeja, sem janela.
+- `event`: manda um estado ao app (é o que os hooks usam).
+- `statusline`: sem argumento, é o comando da status line (lê o JSON do Claude Code no
+  stdin). Com `status`, `install` ou `remove`, faz o mesmo que os botões do painel.
+- `hooks`: o mesmo que os botões do painel, apontando para o `.exe` que rodou o comando.
+  Mostra a resposta só com a saída redirecionada (ex.: `gmk87-claude hooks status | Out-String`),
+  porque o `.exe` não tem janela de console.
+
+Dica: deixe o `.exe` numa pasta fixa (ex.: `%LOCALAPPDATA%\Programs\gmk87-claude`) e instale
+os hooks a partir dela, para não depender da pasta de compilação.
+- `--slot0`, `--slot1`: já abre com essas imagens na lista. Nada é enviado sem confirmar.
+- `-v`, `-vv`: log mais detalhado (`-vv` grava os pacotes USB em hex).
+
+## Linha de comando (`gmk87.exe`)
+
+Faz o mesmo que a interface, para scripts e testes.
+
+```powershell
+gmk87 list                 # interfaces HID do fabricante (não abre nada)
+gmk87 info                 # lê o estado do teclado (só leitura)
+gmk87 time                 # grava a hora do PC
+gmk87 show clock           # ou slot0 / slot1 (também 0, 1, 2)
+gmk87 upload --slot0 gato.gif --slot1 logo.png
+gmk87 upload --slot0 longo.gif --fit-frames --delay 80 --fit contain
+gmk87 upload --slot0 a.gif --preview pasta   # só salva os quadros convertidos em PNG
+```
+
+`upload` pede confirmação (use `--yes` em scripts) e mostra o progresso. Qualquer comando
+aceita `--sim` para rodar sem teclado.
+
+## Logs
+
+Os dois programas gravam em `%APPDATA%\gmk87-claude\logs\` (um arquivo por dia:
+`gmk87-claude.log.*` para a interface e `gmk87.log.*` para a CLI). Com `-vv`, o log também
+registra cada pacote USB enviado e recebido, em hex.
+
+## Compilar
+
+Precisa do Rust estável com o alvo `x86_64-pc-windows-msvc` e do Visual Studio Build Tools
+(compilador C++ e Windows SDK, que traz o `rc.exe` para o ícone).
+
+```powershell
+cargo build --release
+```
+
+Os binários ficam em `target\release\`: `gmk87-claude.exe` (interface) e `gmk87.exe` (CLI).
+O runtime C vai embutido (`.cargo/config.toml`), então basta copiar o `.exe`.
+
+Para desenvolver:
+
+```powershell
+cargo test
+cargo clippy --all-targets -- -D warnings
+cargo run -p gmk87-app -- --sim --slot0 assets/test/ball40.gif
+```
+
+O ícone é gerado por `assets/icon/make_icon.py` (só biblioteca padrão do Python).
+
+## Documentação
+
+- [docs/PLANO_DE_PRODUCAO.md](docs/PLANO_DE_PRODUCAO.md): marcos e o que já foi medido.
+- [docs/PROTOCOLO.md](docs/PROTOCOLO.md): protocolo USB, comandos, sequências e tempos.

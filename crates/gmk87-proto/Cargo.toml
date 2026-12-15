@@ -1,0 +1,19 @@
+[package]
+name = "gmk87-proto"
+description = "Protocolo USB HID da tela do teclado Zuoya GMK87"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+chrono.workspace = true
+image.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+# No Windows usa a implementação nativa em Rust (sem compilar a lib C do hidapi).
+[target.'cfg(windows)'.dependencies]
+hidapi = { version = "2.6.7", default-features = false, features = ["windows-native"] }
+
+[target.'cfg(not(windows))'.dependencies]
+hidapi = "2.6.7"

@@ -1,0 +1,446 @@
+//! GMK87 Screen — controla a tela do teclado Zuoya GMK87.
+//!
+//! ```text
+//! gmk87-claude [--sim] [--background] [--slot0 ARQ] [--slot1 ARQ] [-v|-vv]
+//! gmk87-claude event <working|waiting|idle>
+//! gmk87-claude hooks [status|install|remove]
+//! gmk87-claude statusline
+//! ```
+//!
+//! - `--sim`: teclado simulado. `--slot0`/`--slot1`: já põe imagens na lista (nada é enviado sem
+//!   confirmação). `--background`: começa só com o ícone na bandeja.
+//! - `event`: usado pelos hooks do Claude Code. Avisa o app que está rodando (e o inicia em
+//!   segundo plano, se preciso). Sempre termina rápido e com código 0, para nunca atrapalhar
+//!   o Claude Code.
+
+// Sem janela de console na versão final.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod app;
+mod autoswitch;
+mod claude;
+mod claude_page;
+mod clock;
+mod font;
+mod hooks;
+mod hotkey;
+mod ipc;
+mod library;
+mod logging;
+mod mascot;
+mod other_pages;
+mod screens;
+mod screens_page;
+mod sent;
+mod shortcuts;
+mod slot;
+mod status;
+mod statusline;
+mod tray;
+mod worker;
+
+use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
+use std::sync::{mpsc, Arc, OnceLock};
+use std::time::{Duration, Instant};
+
+use eframe::egui;
+
+use crate::claude::{AppSettings, ClaudeState};
+use crate::ipc::{Message, Server};
+use crate::worker::Request;
+
+fn main() -> eframe::Result {
+    let mut args = std::env::args().skip(1).peekable();
+    match args.peek().map(String::as_str) {
+        Some("event") => {
+            args.next();
+            std::process::exit(run_event(args.next()));
+        }
+        Some("hooks") => {
+            args.next();
+            std::process::exit(run_hooks(args.next().as_deref()));
+        }
+        Some("export-anim") => {
+            args.next();
+            let dir = PathBuf::from(args.next().unwrap_or_else(|| ".".into()));
+            std::process::exit(match export_animations(&dir) {
+                Ok(()) => {
+                    println!("animações gravadas em {}", dir.display());
+                    0
+                }
+                Err(e) => {
+                    eprintln!("erro: {e}");
+                    1
+                }
+            });
+        }
+        Some("statusline") => {
+            args.next();
+            let code = match args.next() {
+                None => statusline::run(),
+                Some(action) => run_statusline_admin(&action),
+            };
+            std::process::exit(code);
+        }
+        _ => {}
+    }
+
+    let mut simulated = false;
+    let mut background = false;
+    let mut verbose = 0u8;
+    let mut preload: [Option<PathBuf>; 2] = [None, None];
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--sim" => simulated = true,
+            "--background" => background = true,
+            "-v" => verbose += 1,
+            "-vv" => verbose += 2,
+            "--slot0" => preload[0] = args.next().map(PathBuf::from),
+            "--slot1" => preload[1] = args.next().map(PathBuf::from),
+            other => eprintln!("aviso: argumento ignorado: {other}"),
+        }
+    }
+    let _guard = logging::init(verbose);
+
+    // O pipe é a trava de instância única. As mensagens vão direto para a thread do teclado
+    // (sem depender da janela, que pode estar escondida).
+    let ctx_slot: Arc<OnceLock<egui::Context>> = Arc::default();
+    let worker_tx: Arc<OnceLock<mpsc::Sender<Request>>> = Arc::default();
+    let server = {
+        let (ctx_slot, worker_tx) = (ctx_slot.clone(), worker_tx.clone());
+        ipc::start_server(move |message| match message {
+            Message::Event { state, hook } => {
+                if let Some(tx) = worker_tx.get() {
+                    let _ = tx.send(Request::Claude { state, hook });
+                }
+            }
+            Message::Show => {
+                if let Some(ctx) = ctx_slot.get() {
+                    tray::show_window(ctx);
+                }
+            }
+            Message::Usage { usage } => {
+                if let Some(tx) = worker_tx.get() {
+                    let _ = tx.send(Request::Usage(usage));
+                }
+            }
+        })
+    };
+    let owns_pipe = match server {
+        Ok(Server::Started) => true,
+        Ok(Server::AlreadyRunning) if simulated => {
+            tracing::warn!("outro app já recebe os hooks; o simulado roda sem eles");
+            false
+        }
+        Ok(Server::AlreadyRunning) => {
+            tracing::info!("o app já está aberto; pedindo para mostrar a janela");
+            if !background {
+                let _ = ipc::send(&Message::Show, Duration::from_secs(1));
+            }
+            return Ok(());
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, "sem canal para os hooks do Claude Code");
+            false
+        }
+    };
+    tracing::info!(simulated, background, owns_pipe, "abrindo o app");
+
+    let settings = AppSettings::load();
+    let notify_slot = ctx_slot.clone();
+    let worker = worker::spawn(simulated, settings.claude.clone(), move || {
+        if let Some(ctx) = notify_slot.get() {
+            ctx.request_repaint();
+        }
+    });
+    let _ = worker_tx.set(worker.sender());
+
+    // Os atalhos só valem para a instância que recebe os hooks (no simulador, só sem outra
+    // aberta).
+    let hotkeys = if owns_pipe {
+        let tx = worker.sender();
+        hotkey::Hotkeys::start(move |action| {
+            let _ = tx.send(Request::Shortcut(action));
+        })
+    } else {
+        Err("outra cópia do app já está usando os atalhos".into())
+    };
+    if let Err(e) = &hotkeys {
+        tracing::warn!(error = %e, "sem atalhos globais");
+    }
+
+    let icon = window_icon();
+    let mut viewport = egui::ViewportBuilder::default();
+    if let Some(icon) = &icon {
+        viewport = viewport.with_icon(icon.clone());
+    }
+    let options = eframe::NativeOptions {
+        viewport: viewport
+            .with_title(if simulated {
+                "GMK87 Screen (simulado)"
+            } else {
+                "GMK87 Screen"
+            })
+            .with_inner_size([1100.0, 680.0])
+            .with_min_inner_size([860.0, 560.0])
+            .with_drag_and_drop(true)
+            .with_visible(!background),
+        ..Default::default()
+    };
+    let result = eframe::run_native(
+        "GMK87 Screen",
+        options,
+        Box::new(move |cc| {
+            let _ = ctx_slot.set(cc.egui_ctx.clone());
+            let quit = Arc::new(AtomicBool::new(false));
+            let tray = icon.as_ref().and_then(|icon| {
+                tray::create(&cc.egui_ctx, icon, quit.clone())
+                    .map_err(|e| tracing::warn!(error = %e, "sem ícone na bandeja"))
+                    .ok()
+            });
+            Ok(Box::new(app::GmkApp::new(
+                cc,
+                app::Startup {
+                    worker,
+                    settings,
+                    preload,
+                    tray,
+                    quit,
+                    owns_pipe,
+                    background,
+                    hotkeys,
+                },
+            )))
+        }),
+    );
+    if let Err(e) = &result {
+        tracing::error!(error = %e, "a janela não abriu");
+    }
+    result
+}
+
+/// `gmk87-claude event <estado>`: chamado pelos hooks. Retorna o código de saída.
+fn run_event(state: Option<String>) -> i32 {
+    let state: ClaudeState = match state.as_deref().map(str::parse) {
+        Some(Ok(s)) => s,
+        Some(Err(e)) => {
+            eprintln!("erro: {e}");
+            return 1;
+        }
+        None => {
+            eprintln!("uso: gmk87-claude event <working|waiting|idle>");
+            return 1;
+        }
+    };
+    let message = Message::Event {
+        state,
+        hook: hook_event_from_stdin(),
+    };
+    match ipc::send(&message, Duration::from_millis(500)) {
+        Ok(true) => 0,
+        Ok(false) => {
+            // Nenhum app aberto: inicia em segundo plano e tenta de novo por alguns segundos.
+            if let Err(e) = spawn_background() {
+                eprintln!("aviso: não deu para iniciar o app: {e}");
+                return 0;
+            }
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(100));
+                if let Ok(true) = ipc::send(&message, Duration::from_millis(200)) {
+                    return 0;
+                }
+            }
+            eprintln!("aviso: o app não respondeu");
+            0
+        }
+        Err(e) => {
+            eprintln!("aviso: falha ao falar com o app: {e}");
+            0
+        }
+    }
+}
+
+/// `gmk87-claude hooks [status|install|remove]`: o mesmo que os botões do painel, para
+/// scripts. Os hooks apontam para este executável. Retorna o código de saída.
+fn run_hooks(action: Option<&str>) -> i32 {
+    let result = (|| -> std::io::Result<String> {
+        let exe = std::env::current_exe()?;
+        let path = hooks::settings_path()
+            .ok_or_else(|| std::io::Error::other("não achei a pasta do usuário"))?;
+        let mut settings = hooks::read(&path)?;
+        let describe = |s: &serde_json::Value| match hooks::status(s, &exe) {
+            hooks::Status::Missing => "não instalados",
+            hooks::Status::Installed => "instalados",
+            hooks::Status::Outdated => "desatualizados (reinstale)",
+        };
+        match action.unwrap_or("status") {
+            "status" => Ok(format!(
+                "hooks {} em {}",
+                describe(&settings),
+                path.display()
+            )),
+            "install" => {
+                if hooks::path_has_spaces(&exe) {
+                    return Err(std::io::Error::other(
+                        "o caminho do .exe tem espaço; mova para uma pasta sem espaço",
+                    ));
+                }
+                hooks::install(&mut settings, &exe)?;
+                hooks::write(&path, &settings)?;
+                Ok(format!(
+                    "hooks {} em {} (cópia anterior em settings.json.gmk87-backup)",
+                    describe(&settings),
+                    path.display()
+                ))
+            }
+            "remove" => {
+                hooks::remove(&mut settings);
+                hooks::write(&path, &settings)?;
+                Ok(format!(
+                    "hooks {} em {}",
+                    describe(&settings),
+                    path.display()
+                ))
+            }
+            other => Err(std::io::Error::other(format!(
+                "ação desconhecida: {other} (use status, install ou remove)"
+            ))),
+        }
+    })();
+    match result {
+        Ok(text) => {
+            println!("{text}");
+            0
+        }
+        Err(e) => {
+            eprintln!("erro: {e}");
+            1
+        }
+    }
+}
+
+/// `gmk87-claude export-anim PASTA`: grava as cenas do mascote do Claude como GIF (e uma folha com
+/// todos os quadros, `claude-quadros.png`, para revisar a arte).
+fn export_animations(dir: &std::path::Path) -> anyhow::Result<()> {
+    use image::RgbImage;
+
+    std::fs::create_dir_all(dir)?;
+    let scenes = mascot::Scene::ALL;
+    let mut sheet: Option<RgbImage> = None;
+    for (row, scene) in scenes.iter().enumerate() {
+        scene.write_gif(&dir.join(scene.file_name()))?;
+        let frames = scene.frames();
+        let (w, h) = frames[0].dimensions();
+        let sheet = sheet
+            .get_or_insert_with(|| RgbImage::new(w * frames.len() as u32, h * scenes.len() as u32));
+        for (col, f) in frames.iter().enumerate() {
+            image::imageops::replace(
+                sheet,
+                f,
+                i64::from(w) * col as i64,
+                i64::from(h) * row as i64,
+            );
+        }
+    }
+    if let Some(sheet) = sheet {
+        sheet.save(dir.join("claude-quadros.png"))?;
+    }
+    Ok(())
+}
+
+/// `gmk87-claude statusline status|install|remove`.
+fn run_statusline_admin(action: &str) -> i32 {
+    let result = (|| -> std::io::Result<String> {
+        let exe = std::env::current_exe()?;
+        match action {
+            "status" => {}
+            "install" => {
+                if hooks::path_has_spaces(&exe) {
+                    return Err(std::io::Error::other(
+                        "o caminho do .exe tem espaço; mova para uma pasta sem espaço",
+                    ));
+                }
+                statusline::install_file(&exe)?;
+            }
+            "remove" => statusline::remove_file()?,
+            other => {
+                return Err(std::io::Error::other(format!(
+                    "ação desconhecida: {other} (use status, install ou remove)"
+                )))
+            }
+        }
+        Ok(match statusline::file_status(&exe)? {
+            statusline::Status::Missing => "status line: nenhuma".into(),
+            statusline::Status::Other => "status line: de outro programa (não é a do app)".into(),
+            statusline::Status::Installed => "status line: instalada".into(),
+            statusline::Status::Outdated => "status line: desatualizada (reinstale)".into(),
+        })
+    })();
+    match result {
+        Ok(text) => {
+            println!("{text}");
+            0
+        }
+        Err(e) => {
+            eprintln!("erro: {e}");
+            1
+        }
+    }
+}
+
+/// O Claude Code manda um JSON no stdin; só o nome do evento interessa (para o log).
+fn hook_event_from_stdin() -> Option<String> {
+    use std::io::{IsTerminal, Read};
+    let stdin = std::io::stdin();
+    if stdin.is_terminal() {
+        return None;
+    }
+    let mut text = String::new();
+    stdin.lock().take(1 << 20).read_to_string(&mut text).ok()?;
+    let value: serde_json::Value =
+        serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()?;
+    let event = value.get("hook_event_name")?.as_str()?;
+    match value.get("notification_type").and_then(|v| v.as_str()) {
+        Some(kind) => Some(format!("{event}:{kind}")),
+        None => Some(event.to_string()),
+    }
+}
+
+fn spawn_background() -> std::io::Result<()> {
+    let exe = std::env::current_exe()?;
+    let mut cmd = std::process::Command::new(exe);
+    cmd.arg("--background")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // Desligado do terminal do hook, para não morrer junto com ele.
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        cmd.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+    }
+    cmd.spawn().map(|_| ())
+}
+
+/// Ícone da janela, da barra de tarefas e da bandeja (o do .exe vem do build.rs).
+fn window_icon() -> Option<egui::IconData> {
+    const PNG: &[u8] = include_bytes!("../../../assets/icon/gmk87-claude.png");
+    match image::load_from_memory_with_format(PNG, image::ImageFormat::Png) {
+        Ok(img) => {
+            let img = img.into_rgba8();
+            Some(egui::IconData {
+                width: img.width(),
+                height: img.height(),
+                rgba: img.into_raw(),
+            })
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, "ícone da janela inválido");
+            None
+        }
+    }
+}

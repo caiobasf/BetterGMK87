@@ -1,0 +1,11 @@
+[package]
+name = "consulta_fw"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+hidapi = { version = "2.6.7", default-features = false, features = ["windows-native"] }
+
+# Fora do workspace do app: é ferramenta da frente de firmware.
+[workspace]

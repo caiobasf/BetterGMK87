@@ -1,0 +1,556 @@
+//! Página "Telas": a lista de imagens e GIFs que vai para o teclado, e a biblioteca.
+
+use std::path::PathBuf;
+
+use chrono::{Local, Timelike};
+use eframe::egui::{self, Color32, Sense, Stroke, Vec2};
+use gmk87_proto::image::suggested_delay_ms;
+use gmk87_proto::upload::split_frames;
+use gmk87_proto::{Fit, DEFAULT_FRAME_DELAY_MS, MAX_TOTAL_FRAMES, MIN_FRAME_DELAY_MS};
+
+use crate::app::{file_name, GmkApp, Message, Page, BLUE, ORANGE, RED};
+use crate::library;
+use crate::screens::{clock_step, ScreenKind};
+use crate::sent::Screen;
+use crate::slot::Slot;
+
+const PREVIEW: Vec2 = Vec2::new(240.0, 135.0);
+/// Maior delay oferecido no controle.
+const MAX_DELAY_MS: u16 = 1000;
+
+/// Uma tela da lista, antes de enviar.
+pub struct Draft {
+    id: u64,
+    name: String,
+    kind: ScreenKind,
+    pub slot: Slot,
+    auto_delay: bool,
+    delay_ms: u16,
+    rect: Option<egui::Rect>,
+}
+
+impl Draft {
+    pub fn new(id: u64, name: String, kind: ScreenKind) -> Self {
+        Self {
+            id,
+            name,
+            kind,
+            slot: Slot::default(),
+            auto_delay: true,
+            delay_ms: DEFAULT_FRAME_DELAY_MS,
+            rect: None,
+        }
+    }
+
+    pub fn from_screen(id: u64, screen: Screen) -> Self {
+        Self {
+            slot: Slot::with_animation(screen.animation),
+            auto_delay: false,
+            delay_ms: screen.delay_ms,
+            ..Self::new(id, screen.name, screen.kind)
+        }
+    }
+
+    /// Delay que vai para o teclado quando esta tela aparecer.
+    pub fn delay(&self) -> u16 {
+        if self.kind != ScreenKind::Image {
+            return 1000;
+        }
+        let auto = || suggested_delay_ms(&[self.slot.effective()?]);
+        let delay = if self.auto_delay {
+            auto().unwrap_or(DEFAULT_FRAME_DELAY_MS)
+        } else {
+            self.delay_ms
+        };
+        delay.max(MIN_FRAME_DELAY_MS)
+    }
+
+    /// Instante da prévia: os relógios ficam parados no quadro da hora atual.
+    fn preview_time(&self, elapsed_ms: u64) -> u64 {
+        if self.kind != ScreenKind::Clock {
+            return elapsed_ms;
+        }
+        let now = Local::now();
+        let step = clock_step(now.hour(), now.minute(), self.slot.frames() as u8);
+        u64::from(step) * u64::from(self.delay())
+    }
+
+    pub fn to_screen(&self) -> Option<Screen> {
+        if !self.slot.has_image() {
+            return None;
+        }
+        Some(Screen {
+            name: self.name.trim().to_string(),
+            kind: self.kind,
+            animation: self.slot.effective()?.clone(),
+            delay_ms: self.delay(),
+        })
+    }
+}
+
+/// O que o usuário pediu num cartão.
+enum CardAction {
+    Replace,
+    Remove,
+    Left,
+    Right,
+    Save,
+}
+
+/// Quadros que cada tela pode usar. Relógios e status não podem perder quadros; as imagens
+/// dividem o resto. `None` = sem redução.
+fn frame_budgets(screens: &[(ScreenKind, usize)], reduce: bool) -> Vec<Option<usize>> {
+    if !reduce {
+        return vec![None; screens.len()];
+    }
+    let is_image = |k: &ScreenKind| *k == ScreenKind::Image;
+    let fixed: usize = screens
+        .iter()
+        .filter(|(k, _)| !is_image(k))
+        .map(|(_, n)| n)
+        .sum();
+    let counts: Vec<usize> = screens
+        .iter()
+        .filter(|(k, _)| is_image(k))
+        .map(|(_, n)| *n)
+        .collect();
+    // Com uma tela só, o teclado ainda precisa de um quadro no outro slot.
+    let pad = usize::from(screens.len() == 1);
+    let room = MAX_TOTAL_FRAMES.saturating_sub(fixed + pad);
+    let mut shares = split_frames(&counts, room).into_iter();
+    screens
+        .iter()
+        .map(|(k, _)| if is_image(k) { shares.next() } else { None })
+        .collect()
+}
+
+impl GmkApp {
+    /// Recebe imagens carregadas, reduz os quadros e devolve o total que seria enviado.
+    pub fn prepare_drafts(&mut self, ctx: &egui::Context) -> usize {
+        for d in &mut self.drafts {
+            d.slot.poll();
+        }
+        let sizes: Vec<_> = self
+            .drafts
+            .iter()
+            .map(|d| (d.kind, d.slot.source_frames()))
+            .collect();
+        for (d, budget) in self
+            .drafts
+            .iter_mut()
+            .zip(frame_budgets(&sizes, self.auto_reduce))
+        {
+            d.slot.prepare(budget, ctx, &format!("tela{}", d.id));
+        }
+        let sum: usize = self.drafts.iter().map(|d| d.slot.frames()).sum();
+        sum + usize::from(self.drafts.len() == 1)
+    }
+
+    /// Nova tela no fim da lista. `None` se a lista está cheia (e avisa).
+    pub fn add_draft(&mut self, name: String, kind: ScreenKind) -> Option<&mut Draft> {
+        if self.drafts.len() >= MAX_TOTAL_FRAMES {
+            self.message = Some(Message {
+                ok: false,
+                text: format!("O teclado guarda no máximo {MAX_TOTAL_FRAMES} quadros."),
+            });
+            return None;
+        }
+        self.edited = true;
+        self.next_draft_id += 1;
+        self.drafts.push(Draft::new(self.next_draft_id, name, kind));
+        self.drafts.last_mut()
+    }
+
+    pub fn add_file(&mut self, path: PathBuf, ctx: &egui::Context) {
+        let fit = self.fit;
+        let name = stem(&path);
+        if let Some(d) = self.add_draft(name, ScreenKind::Image) {
+            d.slot.load(path, fit, ctx);
+        }
+    }
+
+    fn replace_file(&mut self, index: usize, path: PathBuf, ctx: &egui::Context) {
+        self.edited = true;
+        let fit = self.fit;
+        let d = &mut self.drafts[index];
+        d.name = stem(&path);
+        d.kind = ScreenKind::Image;
+        d.auto_delay = true;
+        d.slot.load(path, fit, ctx);
+    }
+
+    /// Arquivos soltos na janela: trocam a tela sob o cursor, vão para a biblioteca ou entram
+    /// no fim da lista.
+    pub fn handle_drops(&mut self, ctx: &egui::Context) {
+        let (dropped, pos) = ctx.input(|i| {
+            let files: Vec<PathBuf> = i
+                .raw
+                .dropped_files
+                .iter()
+                .map(|f| f.path().to_path_buf())
+                .collect();
+            (files, i.pointer.hover_pos())
+        });
+        if dropped.is_empty() || self.busy.is_some() {
+            return;
+        }
+        let (ok, rejected): (Vec<_>, Vec<_>) =
+            dropped.into_iter().partition(|p| library::is_supported(p));
+        if !rejected.is_empty() {
+            let names: Vec<_> = rejected.iter().map(|p| file_name(p)).collect();
+            self.message = Some(Message {
+                ok: false,
+                text: format!(
+                    "Formato não suportado: {} (use {})",
+                    names.join(", "),
+                    library::EXTENSIONS.join(", ")
+                ),
+            });
+        }
+        let inside = |r: Option<egui::Rect>| pos.zip(r).is_some_and(|(p, r)| r.contains(p));
+        if inside(self.library_rect) {
+            for path in &ok {
+                self.add_to_library(path);
+            }
+            return;
+        }
+        let target = (self.page == Page::Screens)
+            .then(|| self.drafts.iter().position(|d| inside(d.rect)))
+            .flatten();
+        match (target, ok.as_slice()) {
+            (Some(i), [one]) => self.replace_file(i, one.clone(), ctx),
+            _ => {
+                if !ok.is_empty() {
+                    self.page = Page::Screens;
+                }
+                for path in ok {
+                    self.add_file(path, ctx);
+                }
+            }
+        }
+    }
+
+    fn add_to_library(&mut self, path: &std::path::Path) {
+        self.message = Some(match self.library.add(path) {
+            Ok(target) => Message {
+                ok: true,
+                text: format!("Salvo na biblioteca: {}", file_name(&target)),
+            },
+            Err(e) => Message {
+                ok: false,
+                text: format!("Não deu para salvar na biblioteca: {e}"),
+            },
+        });
+    }
+
+    pub fn screens_page(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let busy = self.busy.is_some();
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .add_enabled(!busy, egui::Button::new("+ Adicionar imagens ou GIFs…"))
+                .clicked()
+            {
+                let files = rfd::FileDialog::new()
+                    .set_title("Imagens para o teclado")
+                    .add_filter("Imagens", library::EXTENSIONS)
+                    .pick_files();
+                for path in files.into_iter().flatten() {
+                    self.add_file(path, ctx);
+                }
+            }
+            ui.separator();
+            ui.label("Ajuste:");
+            let before = self.fit;
+            ui.add_enabled_ui(!busy, |ui| {
+                egui::ComboBox::from_id_salt("fit")
+                    .selected_text(fit_label(self.fit))
+                    .show_ui(ui, |ui| {
+                        for fit in [Fit::Cover, Fit::Contain, Fit::Stretch] {
+                            ui.selectable_value(&mut self.fit, fit, fit_label(fit));
+                        }
+                    });
+            });
+            if self.fit != before {
+                for d in &mut self.drafts {
+                    d.slot.reload(self.fit, ctx);
+                }
+            }
+            ui.add_enabled(
+                !busy,
+                egui::Checkbox::new(
+                    &mut self.auto_reduce,
+                    format!("Reduzir GIFs para caber em {MAX_TOTAL_FRAMES} quadros"),
+                ),
+            );
+        });
+        ui.add_space(6.0);
+
+        if self.drafts.is_empty() {
+            ui.add_space(30.0);
+            ui.vertical_centered(|ui| {
+                ui.heading("Arraste imagens ou GIFs para cá");
+                ui.weak(
+                    "Cada arquivo vira uma tela. Depois de enviar, você troca entre elas na \
+                     hora, sem enviar de novo.",
+                );
+                if !self.layout.screens.is_empty() && !self.recorded {
+                    ui.add_space(8.0);
+                    ui.weak(
+                        "As imagens que já estão no teclado não foram enviadas por esta versão \
+                         do app, então não dá para mostrá-las aqui. Um envio as substitui.",
+                    );
+                }
+            });
+            return;
+        }
+
+        let card_width = PREVIEW.x + 24.0;
+        let columns = ((ui.available_width() / card_width) as usize).max(1);
+        let mut action = None;
+        for row in (0..self.drafts.len()).step_by(columns) {
+            ui.horizontal_top(|ui| {
+                for i in row..(row + columns).min(self.drafts.len()) {
+                    if let Some(a) = self.card(ui, i, ctx) {
+                        action = Some((i, a));
+                    }
+                }
+            });
+            ui.add_space(4.0);
+        }
+        if let Some((i, a)) = action.filter(|_| !busy) {
+            self.card_action(i, a, ctx);
+        }
+    }
+
+    fn card_action(&mut self, i: usize, action: CardAction, ctx: &egui::Context) {
+        match action {
+            CardAction::Replace => {
+                let file = rfd::FileDialog::new()
+                    .set_title(format!("Imagem para a tela {}", i + 1))
+                    .add_filter("Imagens", library::EXTENSIONS)
+                    .pick_file();
+                if let Some(path) = file {
+                    self.replace_file(i, path, ctx);
+                }
+            }
+            CardAction::Save => {
+                if let Some(path) = self.drafts[i].slot.path().map(|p| p.to_path_buf()) {
+                    self.add_to_library(&path);
+                }
+            }
+            CardAction::Remove => {
+                self.drafts.remove(i);
+                self.edited = true;
+            }
+            CardAction::Left if i > 0 => {
+                self.drafts.swap(i, i - 1);
+                self.edited = true;
+            }
+            CardAction::Right if i + 1 < self.drafts.len() => {
+                self.drafts.swap(i, i + 1);
+                self.edited = true;
+            }
+            CardAction::Left | CardAction::Right => {}
+        }
+    }
+
+    fn card(&mut self, ui: &mut egui::Ui, i: usize, ctx: &egui::Context) -> Option<CardAction> {
+        let mut action = None;
+        let elapsed = self.clock.elapsed().as_millis() as u64;
+        let last = i + 1 == self.drafts.len();
+        let (hovering, pointer) =
+            ctx.input(|i| (!i.raw.hovered_files.is_empty(), i.pointer.hover_pos()));
+        let d = &mut self.drafts[i];
+        let library = &self.library;
+        let edited = &mut self.edited;
+
+        let frame = egui::Frame::group(ui.style()).show(ui, |ui| {
+            ui.set_width(PREVIEW.x);
+            ui.vertical(|ui| {
+                ui.horizontal(|ui| {
+                    ui.strong(format!("{}", i + 1));
+                    let name = egui::TextEdit::singleline(&mut d.name)
+                        .hint_text("nome da tela")
+                        .desired_width(PREVIEW.x - 40.0);
+                    *edited |= ui.add(name).changed();
+                });
+
+                let (rect, response) = ui.allocate_exact_size(PREVIEW, Sense::click());
+                ui.painter().rect_filled(rect, 0.0, Color32::BLACK);
+                if let Some(texture) = d.slot.texture_at(d.preview_time(elapsed), d.delay()) {
+                    egui::Image::new(texture).paint_at(ui, rect);
+                }
+                let over = hovering && pointer.zip(d.rect).is_some_and(|(p, r)| r.contains(p));
+                let stroke = if over {
+                    Stroke::new(3.0, BLUE)
+                } else {
+                    Stroke::new(1.0, Color32::DARK_GRAY)
+                };
+                ui.painter()
+                    .rect_stroke(rect, 0.0, stroke, egui::StrokeKind::Outside);
+                if response
+                    .on_hover_text("Clique ou arraste um arquivo aqui para trocar")
+                    .clicked()
+                {
+                    action = Some(CardAction::Replace);
+                }
+
+                frames_label(ui, d);
+                if d.kind == ScreenKind::Image && d.slot.frames() > 1 {
+                    ui.horizontal(|ui| {
+                        *edited |= ui
+                            .checkbox(&mut d.auto_delay, "ritmo do GIF")
+                            .on_hover_text("Média dos delays do GIF original")
+                            .changed();
+                        let mut delay = d.delay();
+                        let drag = egui::DragValue::new(&mut delay)
+                            .range(MIN_FRAME_DELAY_MS..=MAX_DELAY_MS)
+                            .suffix(" ms por quadro");
+                        if ui.add_enabled(!d.auto_delay, drag).changed() {
+                            d.delay_ms = delay;
+                            *edited = true;
+                        } else if d.auto_delay {
+                            d.delay_ms = delay;
+                        }
+                    });
+                }
+
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(i > 0, egui::Button::new("<"))
+                        .on_hover_text("Mover para antes")
+                        .clicked()
+                    {
+                        action = Some(CardAction::Left);
+                    }
+                    if ui
+                        .add_enabled(!last, egui::Button::new(">"))
+                        .on_hover_text("Mover para depois")
+                        .clicked()
+                    {
+                        action = Some(CardAction::Right);
+                    }
+                    if ui.button("Remover").clicked() {
+                        action = Some(CardAction::Remove);
+                    }
+                    let can_save =
+                        d.slot.has_image() && d.slot.path().is_some_and(|p| !library.contains(p));
+                    if can_save
+                        && ui
+                            .button("Guardar")
+                            .on_hover_text("Copiar para a biblioteca")
+                            .clicked()
+                    {
+                        action = Some(CardAction::Save);
+                    }
+                });
+            });
+        });
+        d.rect = Some(frame.response.rect);
+        action
+    }
+
+    pub fn library_panel(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        self.library_rect = Some(ui.max_rect());
+        ui.add_space(4.0);
+        ui.heading("Biblioteca");
+        ui.horizontal(|ui| {
+            let folder = self.library.dir().display().to_string();
+            if ui.button("Abrir pasta").on_hover_text(folder).clicked() {
+                if let Err(e) = self.library.open_folder() {
+                    self.message = Some(Message {
+                        ok: false,
+                        text: format!("Não deu para abrir a pasta: {e}"),
+                    });
+                }
+            }
+            if ui.button("Atualizar").clicked() {
+                self.library.refresh();
+            }
+        });
+        if let Some(e) = &self.library.error {
+            ui.colored_label(RED, e);
+        }
+        ui.separator();
+        if self.library.entries().is_empty() {
+            ui.weak("Vazia. Arraste arquivos para cá ou use \"Guardar\" em uma tela.");
+            return;
+        }
+        let mut chosen = None;
+        egui::ScrollArea::vertical()
+            .id_salt("library_list")
+            .show(ui, |ui| {
+                for path in self.library.entries() {
+                    ui.horizontal(|ui| {
+                        if ui.small_button("+").on_hover_text("Pôr na lista").clicked() {
+                            chosen = Some(path.clone());
+                        }
+                        ui.add(egui::Label::new(file_name(path)).truncate());
+                    });
+                }
+            });
+        if let Some(path) = chosen {
+            self.add_file(path, ctx);
+        }
+    }
+}
+
+fn frames_label(ui: &mut egui::Ui, d: &Draft) {
+    if d.slot.is_loading() {
+        ui.horizontal(|ui| {
+            ui.spinner();
+            ui.weak("carregando…");
+        });
+        return;
+    }
+    if let Some(e) = d.slot.error() {
+        ui.colored_label(RED, e);
+        return;
+    }
+    let (frames, source) = (d.slot.frames(), d.slot.source_frames());
+    let plural = if frames == 1 { "" } else { "s" };
+    match d.kind {
+        ScreenKind::Clock => ui.label(format!("Relógio · {frames} quadros")),
+        ScreenKind::Status => ui.label("Status do Claude · 1 quadro"),
+        ScreenKind::Image if frames < source => {
+            ui.colored_label(ORANGE, format!("{frames} quadros (reduzido de {source})"))
+        }
+        ScreenKind::Image => ui.label(format!("{frames} quadro{plural}")),
+    };
+}
+
+fn stem(path: &std::path::Path) -> String {
+    path.file_stem()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+fn fit_label(fit: Fit) -> &'static str {
+    match fit {
+        Fit::Cover => "Preencher (corta as bordas)",
+        Fit::Contain => "Imagem inteira (faixas pretas)",
+        Fit::Stretch => "Esticar",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ScreenKind::{Clock, Image, Status};
+
+    #[test]
+    fn clocks_keep_their_frames_and_images_share_the_rest() {
+        let b = frame_budgets(&[(Clock, 24), (Image, 140), (Image, 1), (Status, 1)], true);
+        assert_eq!(b[0], None);
+        assert_eq!(b[3], None);
+        assert_eq!(b[1].unwrap() + b[2].unwrap(), MAX_TOTAL_FRAMES - 25);
+        assert_eq!(b[2], Some(1));
+    }
+
+    #[test]
+    fn single_screen_leaves_room_for_the_padding_frame() {
+        assert_eq!(frame_budgets(&[(Image, 200)], true), [Some(89)]);
+        assert_eq!(frame_budgets(&[(Image, 90)], false), [None]);
+        assert_eq!(frame_budgets(&[], true), []);
+    }
+}

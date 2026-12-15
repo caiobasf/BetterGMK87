@@ -1,0 +1,30 @@
+[package]
+name = "gmk87-app"
+description = "GMK87 Claude Screen — app de controle da tela"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "gmk87-claude"
+path = "src/main.rs"
+
+[dependencies]
+gmk87-proto.workspace = true
+chrono.workspace = true
+eframe = { version = "0.38.0", default-features = false, features = ["default_fonts", "glow", "accesskit"] }
+anyhow.workspace = true
+image.workspace = true
+rfd = "0.18.0"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+tray-icon = "0.28.0"
+tracing.workspace = true
+tracing-appender.workspace = true
+tracing-subscriber.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Pipes", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+
+[build-dependencies]
+winresource.workspace = true

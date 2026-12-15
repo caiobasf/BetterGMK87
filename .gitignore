@@ -1,0 +1,10 @@
+/target
+*.pcapng
+target/
+# Arquivos do fabricante: uso local, não publicar
+firmware/oficial/
+# Estado e imagens do teclado do usuário
+backup/
+# Ajustes locais do Claude Code
+.claude/settings.local.json
+__pycache__/
