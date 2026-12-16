@@ -1,6 +1,7 @@
 VERSÕES DE FIRMWARE DO GMK87
 
-Os binários ficam só no computador (.gitignore): são do fabricante ou derivados dele.
+Os binários são do fabricante ou derivados dele: estão aqui só porque o repositório é privado.
+Tirar do histórico antes de torná-lo público.
 Confira sempre o CRC32 (os 4 últimos bytes do arquivo) e o SHA-256 antes de usar.
 
 
@@ -47,4 +48,4 @@ v1   projeto/gmk87_projeto_v1_5DCC7862.bin       usada em 2026-12-16
 
 O código no git gera a v4:
   python firmware/remendos/monta.py firmware/oficial/v0111/gmk87_v0111.bin SAIDA.bin
-As anteriores só existem nos arquivos acima.
+As anteriores só existem nos arquivos desta pasta.
