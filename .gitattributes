@@ -1,2 +1,6 @@
+* text=auto eol=lf
+*.gif binary
+*.png binary
+*.ico binary
 *.bin binary
 *.zip binary
