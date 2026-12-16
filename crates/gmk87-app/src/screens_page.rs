@@ -75,6 +75,12 @@ impl Draft {
         u64::from(step) * u64::from(self.delay())
     }
 
+    /// Quadro que a tela do teclado mostra depois de `elapsed_ms`.
+    pub fn texture(&self, elapsed_ms: u64) -> Option<&egui::TextureHandle> {
+        let t = self.preview_time(elapsed_ms);
+        self.slot.texture_at(t, self.delay())
+    }
+
     pub fn to_screen(&self) -> Option<Screen> {
         if !self.slot.has_image() {
             return None;
@@ -304,7 +310,7 @@ impl GmkApp {
             return;
         }
 
-        let card_width = PREVIEW.x + 24.0;
+        let card_width = PREVIEW.x + 36.0;
         let columns = ((ui.available_width() / card_width) as usize).max(1);
         let mut action = None;
         for row in (0..self.drafts.len()).step_by(columns) {
@@ -364,7 +370,7 @@ impl GmkApp {
         let library = &self.library;
         let edited = &mut self.edited;
 
-        let frame = egui::Frame::group(ui.style()).show(ui, |ui| {
+        let frame = crate::theme::card().show(ui, |ui| {
             ui.set_width(PREVIEW.x);
             ui.vertical(|ui| {
                 ui.horizontal(|ui| {
@@ -377,7 +383,7 @@ impl GmkApp {
 
                 let (rect, response) = ui.allocate_exact_size(PREVIEW, Sense::click());
                 ui.painter().rect_filled(rect, 0.0, Color32::BLACK);
-                if let Some(texture) = d.slot.texture_at(d.preview_time(elapsed), d.delay()) {
+                if let Some(texture) = d.texture(elapsed) {
                     egui::Image::new(texture).paint_at(ui, rect);
                 }
                 let over = hovering && pointer.zip(d.rect).is_some_and(|(p, r)| r.contains(p));

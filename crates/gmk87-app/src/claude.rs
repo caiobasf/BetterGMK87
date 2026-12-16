@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::keyboard_settings::KeyboardSettings;
 use crate::screens::{Layout, Target};
 use crate::shortcuts::Shortcut;
 
@@ -191,6 +192,7 @@ impl ClaudeSettings {
 pub struct AppSettings {
     pub claude: ClaudeSettings,
     pub shortcuts: Vec<Shortcut>,
+    pub keyboard: KeyboardSettings,
 }
 
 impl Default for AppSettings {
@@ -198,6 +200,7 @@ impl Default for AppSettings {
         Self {
             claude: ClaudeSettings::default(),
             shortcuts: vec![Shortcut::default()],
+            keyboard: KeyboardSettings::default(),
         }
     }
 }
@@ -210,7 +213,13 @@ pub fn app_dir() -> PathBuf {
 
 impl AppSettings {
     fn path() -> PathBuf {
-        app_dir().join("settings.json")
+        // O simulador não mexe nos ajustes do app de verdade.
+        let simulated = std::env::args().any(|a| a == "--sim");
+        app_dir().join(if simulated {
+            "settings-sim.json"
+        } else {
+            "settings.json"
+        })
     }
 
     /// Lê do disco; se não existir ou estiver inválido, usa o padrão (e avisa no log).

@@ -48,12 +48,12 @@ impl GmkApp {
         let previews = self.clock_previews.as_ref().map_or(&[][..], |(_, t)| t);
 
         let mut chosen = None;
-        let columns = ((ui.available_width() / 264.0) as usize).max(1);
+        let columns = ((ui.available_width() / 276.0) as usize).max(1);
         let cards: Vec<_> = ClockStyle::ALL.into_iter().zip(previews).collect();
         for row in cards.chunks(columns) {
             ui.horizontal_top(|ui| {
                 for (style, preview) in row {
-                    egui::Frame::group(ui.style()).show(ui, |ui| {
+                    crate::theme::card().show(ui, |ui| {
                         ui.set_width(240.0);
                         ui.vertical(|ui| {
                             ui.strong(style.label());

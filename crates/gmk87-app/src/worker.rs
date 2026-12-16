@@ -7,9 +7,11 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use chrono::Local;
+use gmk87_proto::lighting::{self, Lighting, Rgb, LEDS, PER_KEY};
 use gmk87_proto::mock::SimulatedKeyboard;
 use gmk87_proto::project_upload::{upload_frames, FrameWrite};
 use gmk87_proto::upload::{Progress, UploadRequest};
+use gmk87_proto::via::read_backup;
 use gmk87_proto::{
     list_interfaces, open_keyboard, open_project, project, Animation, Config, DeviceState,
     DisplayMode, Error, Keyboard, ListFilter, Packet, Transport, DEFAULT_FRAME_DELAY_MS,
@@ -18,7 +20,8 @@ use gmk87_proto::{
 use tracing::{debug, info, warn};
 
 use crate::autoswitch::{AutoSwitch, Poll};
-use crate::claude::{ClaudeSettings, ClaudeState};
+use crate::claude::{AppSettings, ClaudeSettings, ClaudeState};
+use crate::keyboard_settings::{KeyboardSettings, Remap};
 use crate::screens::{Layout, ScreenKind, Target};
 use crate::sent::{frame_data, layout_of, Screen, Sent, Stored};
 use crate::shortcuts::Action;
@@ -58,6 +61,9 @@ pub enum Request {
     StatusNow,
     /// Atalho global.
     Shortcut(Action),
+    /// Luzes e teclas escolhidas; só o que mudou vai para o teclado.
+    Keyboard(Box<KeyboardSettings>),
+    ReadKeys,
 }
 
 /// Tudo o que um envio precisa, já convertido. Regrava todas as telas do teclado.
@@ -81,6 +87,8 @@ pub enum Conn {
     Project {
         wireless: bool,
         upload: bool,
+        /// Ajuste completo das luzes, com cor por tecla.
+        lights: bool,
     },
     /// Há um aparelho do fabricante, mas sem a interface de configuração.
     Unsupported,
@@ -111,6 +119,12 @@ pub enum Event {
     Usage(Usage),
     /// Texto curto sobre a tela de status.
     Status(String),
+    /// Luzes que o teclado já tinha ao conectar.
+    Lights(Lighting),
+    /// Função de cada tecla, por camada.
+    Keys(Vec<Vec<u16>>),
+    /// Resultado da última aplicação de luzes e teclas.
+    Keyboard(Result<(), String>),
 }
 
 /// Ponta da interface: manda pedidos, recebe eventos.
@@ -135,7 +149,7 @@ impl WorkerHandle {
 /// Inicia a thread. `notify` é chamado a cada evento (para redesenhar a janela).
 pub fn spawn(
     simulated: bool,
-    settings: ClaudeSettings,
+    settings: &AppSettings,
     notify: impl Fn() + Send + 'static,
 ) -> WorkerHandle {
     let (tx, rx) = mpsc::channel();
@@ -147,6 +161,7 @@ pub fn spawn(
         Backend::Hid
     };
     let status_last = last_status_upload(&sent_dir);
+    let (claude, keyboard) = (settings.claude.clone(), settings.keyboard.clone());
     thread::Builder::new()
         .name("gmk87-teclado".into())
         .spawn(move || {
@@ -155,7 +170,7 @@ pub fn spawn(
                 conn: Conn::Unknown,
                 events: etx,
                 notify: Box::new(notify),
-                auto: AutoSwitch::new(settings),
+                auto: AutoSwitch::new(claude),
                 layout: Layout::default(),
                 current: None,
                 clock_tried: None,
@@ -166,6 +181,9 @@ pub fn spawn(
                 plain: None,
                 identified_at: None,
                 project_io: None,
+                keyboard,
+                applied: Applied::default(),
+                keyboard_due: None,
             }
             .run(rx)
         })
@@ -216,6 +234,19 @@ struct Worker {
     identified_at: Option<Instant>,
     /// Última conversa que deu certo com o firmware do projeto.
     project_io: Option<Instant>,
+    /// Luzes e teclas que o usuário quer.
+    keyboard: KeyboardSettings,
+    applied: Applied,
+    /// Quando aplicar o que mudou.
+    keyboard_due: Option<Instant>,
+}
+
+/// O que já foi mandado nesta conexão.
+#[derive(Default)]
+struct Applied {
+    lighting: Option<Lighting>,
+    key_colors: Option<[Rgb; LEDS]>,
+    remaps: Vec<Remap>,
 }
 
 /// Quando foi o último envio da tela de status (pela data do registro), para não reenviar
@@ -246,8 +277,17 @@ impl Worker {
             if let Some(d) = self.auto.next_wake(now) {
                 wait = wait.min(d);
             }
+            if let Some(due) = self.keyboard_due.filter(|_| self.can_show()) {
+                wait = wait.min(due.saturating_duration_since(now));
+            }
             match rx.recv_timeout(wait) {
-                Ok(request) => self.handle(request),
+                Ok(request) => {
+                    self.handle(request);
+                    // Arrastar um controle manda muitos pedidos: só o último estado importa.
+                    while let Ok(request) = rx.try_recv() {
+                        self.handle(request);
+                    }
+                }
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => break,
             }
@@ -257,6 +297,7 @@ impl Worker {
             }
             self.drive_auto();
             self.drive_clock();
+            self.drive_keyboard();
         }
     }
 
@@ -272,6 +313,7 @@ impl Worker {
         info!(?conn, "conexão");
         self.conn = conn.clone();
         self.emit(Event::Conn(conn));
+        self.reapply_keyboard();
         true
     }
 
@@ -343,9 +385,11 @@ impl Worker {
                 self.set_conn(Conn::Project {
                     wireless,
                     upload: info.can_upload,
+                    lights: info.can_light,
                 });
                 self.project_io = Some(Instant::now());
                 self.publish(info.config);
+                self.read_keyboard(info.can_light);
             }
             Err(e) => {
                 debug!(error = %e, ?base, "não é o firmware do projeto, ou não respondeu");
@@ -441,6 +485,7 @@ impl Worker {
         let Conn::Project {
             wireless,
             upload: true,
+            ..
         } = self.conn
         else {
             return Err(Error::InvalidValue(
@@ -515,6 +560,14 @@ impl Worker {
             Request::Usage(usage) => return self.on_usage(usage),
             Request::StatusNow => return self.refresh_status(true),
             Request::Shortcut(action) => return self.on_shortcut(action),
+            Request::Keyboard(settings) => {
+                self.keyboard = *settings;
+                // No firmware original cada ajuste é gravado na flash: espera o usuário parar.
+                let wait = if self.conn == Conn::Connected { 700 } else { 0 };
+                self.keyboard_due = Some(Instant::now() + Duration::from_millis(wait));
+                return;
+            }
+            Request::ReadKeys => return self.read_keyboard(false),
             Request::Show(target) => {
                 // Escolha manual vale até o estado do Claude mudar.
                 self.auto.choose_manually();
@@ -669,6 +722,7 @@ impl Worker {
         if let Ok(config) = self.project_config() {
             if self.layout.locate(&config) != self.current {
                 info!("a tela do teclado mudou por fora do app");
+                self.reapply_keyboard();
                 self.publish(config);
             }
         }
@@ -808,6 +862,103 @@ impl Worker {
         }
     }
 
+    /// O teclado pode ter religado e esquecido luzes e teclas: manda tudo de novo.
+    fn reapply_keyboard(&mut self) {
+        self.applied = Applied::default();
+        self.keyboard_due = Some(Instant::now());
+    }
+
+    /// Conta para a interface como o teclado está: teclas e, se for o caso, luzes.
+    fn read_keyboard(&mut self, lights: bool) {
+        let Conn::Project { wireless, .. } = self.conn else {
+            return;
+        };
+        let lights = lights && !self.keyboard.lights_set;
+        let result = open_project(wireless).and_then(|mut port| {
+            let light = lights.then(|| lighting::read(&mut port)).transpose()?;
+            Ok((light, read_backup(&mut port)?))
+        });
+        match result {
+            Ok((light, keys)) => {
+                if let Some(l) = light {
+                    self.emit(Event::Lights(l));
+                }
+                let layer = |l: &Vec<u8>| {
+                    l.as_chunks()
+                        .0
+                        .iter()
+                        .map(|b| u16::from_be_bytes(*b))
+                        .collect()
+                };
+                self.emit(Event::Keys(keys.layers.iter().map(layer).collect()));
+            }
+            Err(e) => warn!(error = %e, "não deu para ler luzes e teclas"),
+        }
+    }
+
+    /// Manda as luzes e as teclas que mudaram desde a última vez.
+    fn drive_keyboard(&mut self) {
+        if self.keyboard_due.is_none_or(|t| Instant::now() < t) || !self.can_show() {
+            return;
+        }
+        self.keyboard_due = None;
+        let want = self.keyboard.clone();
+        let light = want.lighting();
+        let colors = want.key_colors();
+        let new_light = want.lights_set && self.applied.lighting != Some(light);
+        let new_colors =
+            want.lights_set && light.effect == PER_KEY && self.applied.key_colors != Some(colors);
+        if !new_light && !new_colors && want.remaps == self.applied.remaps {
+            return;
+        }
+        let result = match self.conn {
+            Conn::Project {
+                wireless, lights, ..
+            } => {
+                let keys = key_changes(&self.applied.remaps, &want.remaps);
+                let result = open_project(wireless).and_then(|mut port| {
+                    if new_colors && lights {
+                        lighting::set_key_colors(&mut port, &colors)?;
+                    }
+                    if new_light && lights {
+                        lighting::apply(&mut port, &light)?;
+                    } else if new_light {
+                        lighting::apply_via(&mut port, &light)?;
+                    }
+                    for (layer, position, code) in keys {
+                        lighting::set_key(&mut port, layer, position, code)?;
+                    }
+                    Ok(())
+                });
+                self.note_project(result)
+            }
+            Conn::Simulated if light.effect == PER_KEY => Ok(()),
+            _ if new_light => self
+                .with_keyboard(|kb| {
+                    kb.update_config(|c| {
+                        light.write_to(c)?;
+                        c.set_datetime(&Local::now().naive_local());
+                        Ok(())
+                    })
+                })
+                .map(|_| ()),
+            _ => Ok(()),
+        };
+        if result.is_ok() {
+            if new_light {
+                self.applied.lighting = Some(light);
+            }
+            if new_colors {
+                self.applied.key_colors = Some(colors);
+            }
+            self.applied.remaps = want.remaps;
+        }
+        if let Err(e) = &result {
+            warn!(error = %e, "luzes ou teclas não aplicadas");
+        }
+        self.emit(Event::Keyboard(result.map_err(|e| e.to_string())));
+    }
+
     /// Aplica a troca pendente quando o intervalo permite.
     fn drive_auto(&mut self) {
         if !self.can_show() {
@@ -885,6 +1036,20 @@ impl Worker {
             }
         }
     }
+}
+
+/// Teclas a mandar para ir de um conjunto de trocas a outro: (camada, posição, função).
+fn key_changes(old: &[Remap], new: &[Remap]) -> Vec<(u8, u8, u16)> {
+    let same = |a: &Remap, b: &Remap| (a.layer, a.position) == (b.layer, b.position);
+    let restored = old
+        .iter()
+        .filter(|o| !new.iter().any(|n| same(o, n)))
+        .map(|o| (o.layer, o.position, o.original));
+    let changed = new
+        .iter()
+        .filter(|n| !old.contains(n))
+        .map(|n| (n.layer, n.position, n.code));
+    restored.chain(changed).collect()
 }
 
 /// Mostra uma tela já gravada: lê a config, muda só o necessário e grava.

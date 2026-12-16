@@ -1,11 +1,15 @@
 # GMK87 Screen
 
-App para Windows que controla a telinha (240×135) do teclado **Zuoya GMK87**. Ele grava várias
-imagens e GIFs no teclado, troca entre eles na hora (por botão, atalho ou pelo estado do Claude
-Code), mostra relógios e acerta a hora. É um `.exe` só, feito em Rust, sem instalador.
+App para Windows que personaliza o teclado **Zuoya GMK87**: luzes RGB e efeitos, função das teclas e
+a telinha (240×135). Na tela, ele grava várias imagens e GIFs, troca entre eles na hora (por botão,
+atalho ou pelo estado do Claude Code), mostra relógios e acerta a hora. É um `.exe` só, feito em
+Rust, sem instalador.
+
+![Página Luzes, com o teclado desenhado e os efeitos](assets/interface.png)
 
 > Projeto pessoal, sem afiliação com a Zuoya ou a Anthropic. O protocolo foi levantado a partir
-> de capturas USB do app oficial, e o app envia à tela somente as sequências capturadas.
+> de capturas USB do app oficial. Com o firmware original, o app envia à tela somente as sequências
+> capturadas.
 
 - [Requisitos](#requisitos)
 - [Como funciona](#como-funciona)
@@ -26,6 +30,22 @@ Code), mostra relógios e acerta a hora. É um `.exe` só, feito em Rust, sem in
   gravar neles.
 - Não deixe o app oficial aberto ao mesmo tempo: os dois falariam com a mesma interface.
 
+### O que funciona em cada firmware
+
+| Recurso | Original (V0105), no cabo | Projeto v5 | Projeto v6 |
+|---|---|---|---|
+| Telas, GIFs e troca de tela | sim | sim, também sem cabo | sim, também sem cabo |
+| Efeitos, brilho, velocidade e cor | sim | sim, também sem cabo | sim, também sem cabo |
+| Arco-íris nos efeitos | sim | não | sim |
+| Cor por tecla | não | não | sim |
+| Trocar a função das teclas | não | sim, também sem cabo | sim, também sem cabo |
+| Acertar a hora | sim | não | não |
+| Vídeo na tela | não | não | só no cabo, ainda sem uso no app |
+
+A **v6 só foi testada no simulador**: nunca foi gravada num teclado. Os controles de luzes e de teclas
+também foram conferidos só no simulador. As versões e a situação de cada uma estão em
+[`firmware/VERSOES.txt`](firmware/VERSOES.txt).
+
 ## Como funciona
 
 ```
@@ -44,11 +64,12 @@ Code), mostra relógios e acerta a hora. É um `.exe` só, feito em Rust, sem in
 
 | Pasta | O que é |
 |---|---|
-| `crates/gmk87-proto` | Biblioteca do protocolo: pacotes, configuração, envio e conversão de imagens. Tem um teclado simulado para os testes |
-| `crates/gmk87-app` | A interface (`gmk87-claude.exe`): telas, relógios, atalhos, bandeja e integração com o Claude Code |
+| `crates/gmk87-proto` | Biblioteca do protocolo: pacotes, configuração, envio e conversão de imagens, luzes, teclas e vídeo. Tem um teclado simulado para os testes |
+| `crates/gmk87-app` | A interface (`gmk87-claude.exe`): luzes, teclas, telas, relógios, atalhos, bandeja e integração com o Claude Code |
 | `crates/gmk87-cli` | A linha de comando (`gmk87.exe`) |
-| `firmware/ferramentas` | Scripts de análise do firmware, só leitura. Nada aqui grava no teclado |
-| `assets` | Ícone, animações e imagens de teste |
+| `firmware/remendos` | O que o projeto acrescenta ao firmware V0111 (volta ao original, tela sem cabo, luzes e vídeo) e o montador da imagem |
+| `firmware/ferramentas` | Análise, simulador do firmware, cópia dos desenhos originais e o **gravador**. Só o gravador e `tela confirmar`/`tela voltar` gravam no teclado, e podem inutilizá-lo |
+| `assets` | Ícone, animações, cores dos efeitos e imagens de teste |
 
 ### Gravar imagens
 
@@ -86,11 +107,33 @@ relógio original e os dois trechos configurados por último.
 
 ![Ícone](assets/icon/gmk87-claude.png)
 
-Abra o `gmk87-claude.exe`. No topo ficam a conexão e os botões de **Mostrar agora**: o relógio
-do teclado e cada tela gravada (a troca leva ~0,1 s). **Sincronizar hora** grava a hora do PC.
-No rodapé ficam o total de quadros e o botão **Enviar para o teclado**. À esquerda, as páginas:
+Abra o `gmk87-claude.exe`. No topo ficam as páginas e, à direita, a conexão. Em **Luzes** e
+**Teclas**, o teclado aparece desenhado com as 85 teclas, a tela e o botão giratório; clicar na
+tela desenhada abre a página **Telas**.
+
+### Luzes
+
+Escolha um dos 18 efeitos, ou **Apagado**. Cada um aparece num teclado em miniatura animado, com as
+cores tiradas do próprio firmware rodando no simulador; o ritmo da prévia é aproximado. Ao lado ficam
+**Brilho**, **Velocidade** e a cor: uma só ou arco-íris. Alguns efeitos usam sempre as próprias cores.
+Nos efeitos, o teclado usa a mais próxima das 256 cores que conhece.
+
+Em **Cor por tecla**, escolha a cor e clique ou arraste sobre as teclas. Há botões para pintar todas,
+WASD, setas, fileira F, números ou letras.
+
+### Teclas
+
+Clique em uma tecla, ou no botão giratório, e escolha o que ela faz, com e sem Fn. Um ponto marca as
+trocadas; dá para restaurar uma ou todas. A tecla Fn não pode ser trocada.
+
+Com o firmware do projeto, luzes e teclas ficam só na memória temporária do teclado e se perdem ao
+desligar. O app guarda as escolhas e as manda de novo quando o teclado reconecta, então precisa estar
+aberto (pode ser na bandeja). No firmware original, as luzes são gravadas no teclado.
 
 ### Telas
+
+**Mostrar agora** troca entre o relógio do teclado e cada tela gravada (~0,1 s). **Sincronizar hora**
+grava a hora do PC. No rodapé ficam o total de quadros e o botão **Enviar para o teclado**.
 
 Cada imagem ou GIF (GIF, PNG, JPG ou BMP) vira uma tela. Use **Adicionar imagens ou GIFs…** ou
 arraste os arquivos para a janela; soltar sobre uma tela troca a imagem dela. Dá para dar nome,
@@ -110,8 +153,9 @@ mudar a ordem, ajustar a velocidade de cada GIF e remover.
 
 Quatro estilos para usar como tela: ponteiro escuro, ponteiro claro, por extenso e anel. Eles
 mostram a **hora aproximada**, avançando a cada 10, 15, 30 ou 60 minutos (72, 48, 24 ou 12
-quadros), com o app aberto. O relógio original é o único que marca os minutos, e este app não
-muda o visual dele: regravá-lo apagaria o desenho de fábrica, que não dá para copiar antes.
+quadros), com o app aberto. O relógio original é o único que marca os minutos. Este app não muda o
+visual dele: os desenhos de fábrica já podem ser copiados (firmware do projeto v5, ferramenta
+`desenhos`), mas ainda não há como gravá-los de volta.
 
 ### Atalhos
 
@@ -200,14 +244,16 @@ se passou o intervalo (padrão 30 min) e algum número mudou 2 pontos ou mais. O
 ### Opções de linha de comando
 
 ```
-gmk87-claude.exe [--sim] [--background] [--slot0 ARQUIVO] [--slot1 ARQUIVO] [-v | -vv]
+gmk87-claude.exe [--sim] [--background] [--page NOME] [--slot0 ARQUIVO] [--slot1 ARQUIVO] [-v | -vv]
 gmk87-claude.exe event working|waiting|idle
 gmk87-claude.exe hooks status|install|remove
 gmk87-claude.exe statusline [status|install|remove]
 ```
 
-- `--sim`: usa um teclado simulado (nada é gravado), bom para experimentar.
+- `--sim`: usa um teclado simulado (nada é gravado), bom para experimentar. Os ajustes ficam em
+  `settings-sim.json`, separados dos seus.
 - `--background`: abre só na bandeja, sem janela.
+- `--page`: página inicial, pelo nome no menu (ex.: `--page Teclas`).
 - `event`: manda um estado ao app (é o que os hooks usam).
 - `statusline`: sem argumento, é o comando da status line (lê o JSON do Claude Code no
   stdin). Com `status`, `install` ou `remove`, faz o mesmo que os botões do painel.
@@ -263,5 +309,15 @@ cargo test
 cargo clippy --all-targets -- -D warnings
 cargo run -p gmk87-app -- --sim --slot0 assets/test/ball40.gif
 ```
+
+As ferramentas de firmware ficam fora do workspace. Para montar a imagem e testá-la sem teclado:
+
+```powershell
+python firmware/remendos/monta.py firmware/oficial/v0111/gmk87_v0111.bin imagem.bin
+cargo run --release --manifest-path firmware/ferramentas/simulador/Cargo.toml -- firmware/oficial/v0111/gmk87_v0111.bin imagem.bin
+```
+
+As prévias em `assets/luzes/efeitos.png` saem de `simulador --luzes IMAGEM SAIDA VELOCIDADE ARCOIRIS COR`
+e de `firmware/ferramentas/luzes_png.py`.
 
 O ícone é gerado por `assets/icon/make_icon.py` (só biblioteca padrão do Python).

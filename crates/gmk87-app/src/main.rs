@@ -1,7 +1,7 @@
 //! GMK87 Screen — controla a tela do teclado Zuoya GMK87.
 //!
 //! ```text
-//! gmk87-claude [--sim] [--background] [--slot0 ARQ] [--slot1 ARQ] [-v|-vv]
+//! gmk87-claude [--sim] [--background] [--page NOME] [--slot0 ARQ] [--slot1 ARQ] [-v|-vv]
 //! gmk87-claude event <working|waiting|idle>
 //! gmk87-claude hooks [status|install|remove]
 //! gmk87-claude statusline
@@ -18,14 +18,20 @@
 
 mod app;
 mod autoswitch;
+mod board;
 mod claude;
 mod claude_page;
 mod clock;
+mod effects;
 mod font;
 mod hooks;
 mod hotkey;
 mod ipc;
+mod keyboard_settings;
+mod keycodes;
+mod keys_page;
 mod library;
+mod lights_page;
 mod logging;
 mod mascot;
 mod other_pages;
@@ -36,6 +42,7 @@ mod shortcuts;
 mod slot;
 mod status;
 mod statusline;
+mod theme;
 mod tray;
 mod worker;
 
@@ -88,12 +95,14 @@ fn main() -> eframe::Result {
 
     let mut simulated = false;
     let mut background = false;
+    let mut page = None;
     let mut verbose = 0u8;
     let mut preload: [Option<PathBuf>; 2] = [None, None];
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--sim" => simulated = true,
             "--background" => background = true,
+            "--page" => page = args.next(),
             "-v" => verbose += 1,
             "-vv" => verbose += 2,
             "--slot0" => preload[0] = args.next().map(PathBuf::from),
@@ -149,7 +158,7 @@ fn main() -> eframe::Result {
 
     let settings = AppSettings::load();
     let notify_slot = ctx_slot.clone();
-    let worker = worker::spawn(simulated, settings.claude.clone(), move || {
+    let worker = worker::spawn(simulated, &settings, move || {
         if let Some(ctx) = notify_slot.get() {
             ctx.request_repaint();
         }
@@ -182,8 +191,8 @@ fn main() -> eframe::Result {
             } else {
                 "GMK87 Screen"
             })
-            .with_inner_size([1100.0, 680.0])
-            .with_min_inner_size([860.0, 560.0])
+            .with_inner_size([1240.0, 880.0])
+            .with_min_inner_size([940.0, 620.0])
             .with_drag_and_drop(true)
             .with_visible(!background),
         ..Default::default()
@@ -210,6 +219,7 @@ fn main() -> eframe::Result {
                     owns_pipe,
                     background,
                     hotkeys,
+                    page,
                 },
             )))
         }),
