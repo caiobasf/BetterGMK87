@@ -1,0 +1,50 @@
+VERSÕES DE FIRMWARE DO GMK87
+
+Os binários ficam só no computador (.gitignore): são do fabricante ou derivados dele.
+Confira sempre o CRC32 (os 4 últimos bytes do arquivo) e o SHA-256 antes de usar.
+
+
+OFICIAIS (BOYI/Zuoya) - firmware/oficial/
+
+V0105  oficial/v0105/gmk87_v0105.bin
+  CRC32 7A1BC5FC, 0x203B4 bytes
+  SHA-256 7aa8d2abb19db50064e2d635ac8bcaa7eaac7affe4f208f6d2476b14117255c6
+  Veio com o teclado. Copiado do chip em 2026-12-16; não foi achado na internet.
+  É a cópia para voltar atrás.
+
+V0111  oficial/v0111/gmk87_v0111.bin
+  CRC32 B8904DD7, 0x22254 bytes
+  SHA-256 8ef278b3c990d29f21b4b9610f247da92226f6e2ae26026bcc8c3aae9317a6dd
+  Extraído do atualizador da BOYI de 2026-01-21 (projeto CSEF48). Base das nossas versões.
+  NÃO instalar direto: ao ligar, apaga o V0105 guardado no outro banco.
+  Atualizador: oficial/v0111/ZUOYA-GMK87-New-Firmware.zip (sem assinatura digital)
+  SHA-256 273c0085ca6dcb64a65c896b255fa94122f0255753c086ca44e1da3864f29782
+
+
+DO PROJETO (V0111 + firmware/remendos) - firmware/projeto/
+
+Todas mantêm o V0105 guardado no chip. O teclado aparece no USB como revisão 0111.
+
+v4   projeto/gmk87_projeto_v4_1F149D6A.bin       <- NO TECLADO desde 2026-12-16 16:22
+  SHA-256 4e8e9b5429480ddc195e8fb5332d859492c160d63d85c84b88fbbacfef09f4d4
+  F1-F12 em multimídia sem Fn; luzes e tela lidas da config do V0105.
+
+v3   projeto/gmk87_projeto_v3_1FFDDDED.bin       nunca gravada
+  SHA-256 7eb89464b998cf33ce6de93238815e0fcb954c2c7d96412ee1c755889be6ce79
+  Envio de imagens e GIFs pelo 2.4G e pelo cabo.
+
+v2   projeto/gmk87_projeto_v2_D1D7DE5F.bin       usada em 2026-12-16
+  SHA-256 87a6d6f96990326e7f604be6cc92149014598f696f463bf37f6ab82b926578b5
+  Comandos de confirmar e de voltar; primeira troca de tela pelo 2.4G.
+
+v1b  projeto/gmk87_projeto_v1b_350F4A91.bin      usada em 2026-12-16 (responde versão 1)
+  SHA-256 c1b486c7d20490a169a40eb33d1c1e174e5a458bb1f12dcc1e1c5a472993c762
+  Corrige a tecla Fn e os atalhos.
+
+v1   projeto/gmk87_projeto_v1_5DCC7862.bin       usada em 2026-12-16
+  SHA-256 a85b2a2d3f3335c18295a1725f733dbe0f7418693bc2382aaac6e4448f28bb93
+  Volta automática ao V0105, leitura do chip e troca de tela. Defeito: Fn não funciona.
+
+O código no git gera a v4:
+  python firmware/remendos/monta.py firmware/oficial/v0111/gmk87_v0111.bin SAIDA.bin
+As anteriores só existem nos arquivos acima.

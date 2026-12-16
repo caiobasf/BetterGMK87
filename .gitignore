@@ -3,6 +3,8 @@
 target/
 # Arquivos do fabricante: uso local, não publicar
 firmware/oficial/
+# Nossas versões do firmware: derivadas do fabricante (índice em firmware/VERSOES.txt)
+firmware/projeto/
 # Estado e imagens do teclado do usuário
 backup/
 # Ajustes locais do Claude Code
