@@ -3,7 +3,8 @@
 //!
 //! Identificar: pedido `04 00`. Resposta `04 00 'K' 'S' versão recursos conexão modo q0 q1 atraso(2)`.
 //!   recursos: bit 0 = troca de tela, bit 1 = leitura da flash (0x03), bit 2 = confirmar/voltar,
-//!   bit 3 = envio de imagens. conexão: 2 cabo, 1 2.4G.
+//!   bit 3 = envio de imagens, bit 4 = leitura da memória de imagens,
+//!   bit 5 = luzes, bit 6 = vídeo pelo cabo. conexão: 2 cabo, 1 2.4G.
 //! Trocar: pedido `04 01 modo q0 q1 atraso(2)`, campos como na config da tela (PROTOCOLO.md §6 e
 //!   §7.1), atraso em ms com o byte baixo primeiro. Resposta: o byte 2 vira 0 = feito, 1 = recusado.
 //!   Aceita modo 0–2, contagens de 1 ou mais somando até 90 e atraso de 60 ms ou mais.
@@ -78,9 +79,9 @@ identifica:
     sb   t0, 2(s1)
     li   t0, 'S'
     sb   t0, 3(s1)
-    li   t0, 4
+    li   t0, 6
     sb   t0, 4(s1)
-    li   t0, 15
+    li   t0, 127
     sb   t0, 5(s1)
     lbu  t0, 1039(gp)
     sb   t0, 6(s1)

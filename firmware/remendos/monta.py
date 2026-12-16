@@ -108,6 +108,10 @@ def main():
     assert len(codigo) % 16 == 0
     sim |= {n: len(codigo) + v for n, v in sim_imagem.items()}
     codigo += imagem
+    video, sim_video = monta_codigo("video/video.rs")
+    assert len(codigo) % 16 == 0
+    sim |= {n: len(codigo) + v for n, v in sim_video.items()}
+    codigo += video
     for de, para in (("vai_confirma", "pede_confirma"), ("vai_volta", "pede_volta"), ("vai_imagem", "imagem_via")):
         alvo, p = BASE + ini + sim[para], sim[de]
         curto = bytes(codigo[p:p + 2]) == bytes.fromhex("8142")  # c.li t0, 0: montador encurtou
@@ -135,6 +139,8 @@ def main():
     hi = (alvo + 0x800) & 0xFFFFF000
     troca(img, 0x772C, bytes.fromhex("8b674056a1e70111"),
           struct.pack("<II", hi | 0x2B7, ((alvo - hi) & 0xFFF) << 20 | 5 << 15 | 0x67))  # lui t0; jr t0
+    # comando 0x10 da FF1C (vídeo): era um dos que só respondem erro
+    troca(img, 0x21110 + 4 * 0x10, struct.pack("<I", 0x8E44), struct.pack("<I", end("video")))
     # comando VIA 0x04
     troca(img, 0x20B3C + 4 * 4, struct.pack("<I", 0x2001BDC4), struct.pack("<I", end("tela_via")))
     while len(img) % 16:
@@ -144,7 +150,7 @@ def main():
     pathlib.Path(sys.argv[2]).write_bytes(img)
     dif = [i for i in range(ini) if img[i] != orig[i]]
     print(f"{sys.argv[2]}: {len(img):#x} bytes, CRC32 {crc(img[:-4]):#010x}, antigo esperado {esperado:#010x}")
-    print("código novo:", len(codigo), "bytes em", hex(BASE + ini), {k: hex(BASE + ini + v) for k, v in sim.items() if k in ("volta_gancho", "le_flash", "tela_via", "gancho_anima", "imagem_via")})
+    print("código novo:", len(codigo), "bytes em", hex(BASE + ini), {k: hex(BASE + ini + v) for k, v in sim.items() if k in ("volta_gancho", "le_flash", "tela_via", "gancho_anima", "imagem_via", "video")})
     print("bytes alterados no original:", " ".join(hex(i) for i in dif))
 
 

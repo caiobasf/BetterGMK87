@@ -19,6 +19,8 @@ const SHOW: u8 = 0x01;
 const SIGNATURE: &[u8] = b"KS";
 const FEATURE_SHOW: u8 = 1;
 const FEATURE_UPLOAD: u8 = 8;
+const FEATURE_LIGHTS: u8 = 32;
+const FEATURE_VIDEO: u8 = 64;
 /// Ida e volta medida no 2.4G: 5–19 ms. Sem resposta, o teclado costuma estar dormindo.
 const TIMEOUT: Duration = Duration::from_millis(400);
 
@@ -30,6 +32,10 @@ pub struct ProjectInfo {
     pub wireless: bool,
     /// Aceita envio de imagens ([`crate::project_upload`]).
     pub can_upload: bool,
+    /// Aceita cor por tecla e ajuste completo das luzes ([`crate::lighting`]).
+    pub can_light: bool,
+    /// Aceita vídeo pelo cabo ([`crate::video`]).
+    pub can_play: bool,
     /// Config da tela em uso: só modo, contagens e atraso; o resto é zero.
     pub config: Config,
 }
@@ -50,6 +56,8 @@ pub fn identify(port: &mut impl ViaPort) -> Result<ProjectInfo> {
         version: r[4],
         wireless: r[6] == 1,
         can_upload: r[5] & FEATURE_UPLOAD != 0,
+        can_light: r[5] & FEATURE_LIGHTS != 0,
+        can_play: r[5] & FEATURE_VIDEO != 0,
         config,
     })
 }

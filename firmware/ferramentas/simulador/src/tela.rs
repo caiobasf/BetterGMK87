@@ -49,7 +49,7 @@ pub fn testa(cpu: &mut Cpu) -> Result<(), Parada> {
 
     let r = via(cpu, &[4, 0])?;
     let c = config(cpu)?;
-    assert_eq!(r[..7], [4, 0, b'K', b'S', 4, 15, 1]);
+    assert_eq!(r[..7], [4, 0, b'K', b'S', 6, 127, 1]);
     assert_eq!(r[7..12], [c[0x21], c[0x22], c[0x2E], c[0x2B], c[0x2C]]);
 
     // (modo, q0, q1, atraso) -> quadros que devem aparecer, em ordem

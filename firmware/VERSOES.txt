@@ -26,7 +26,15 @@ DO PROJETO (V0111 + firmware/remendos) - firmware/projeto/
 
 Todas mantêm o V0105 guardado no chip. O teclado aparece no USB como revisão 0111.
 
-v4   projeto/gmk87_projeto_v4_1F149D6A.bin       <- NO TECLADO desde 2026-12-16 16:22
+v6   projeto/gmk87_projeto_v6_5E68635B.bin       ainda não gravada, só testada no simulador
+  SHA-256 9390954d4157cc38f1abae035dc54870e92347721658caabe1bae08e1f28be4b
+  Igual à v5, mais luzes completas (cor por tecla e arco-íris) e vídeo na tela pelo cabo.
+
+v5   projeto/gmk87_projeto_v5_05DA387E.bin       <- NO TECLADO desde 2026-12-16, confirmada
+  SHA-256 b7d4edf1c94bad57a978c327260964583d6ce482ecce647fa5855d2893259c31
+  Igual à v4, mais a leitura da memória de imagens, para copiar os desenhos originais.
+
+v4   projeto/gmk87_projeto_v4_1F149D6A.bin       usada em 2026-12-16
   SHA-256 4e8e9b5429480ddc195e8fb5332d859492c160d63d85c84b88fbbacfef09f4d4
   F1-F12 em multimídia sem Fn; luzes e tela lidas da config do V0105.
 
@@ -46,6 +54,6 @@ v1   projeto/gmk87_projeto_v1_5DCC7862.bin       usada em 2026-12-16
   SHA-256 a85b2a2d3f3335c18295a1725f733dbe0f7418693bc2382aaac6e4448f28bb93
   Volta automática ao V0105, leitura do chip e troca de tela. Defeito: Fn não funciona.
 
-O código no git gera a v4:
+O código no git gera a v6:
   python firmware/remendos/monta.py firmware/oficial/v0111/gmk87_v0111.bin SAIDA.bin
 As anteriores só existem nos arquivos desta pasta.

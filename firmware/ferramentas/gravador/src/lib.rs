@@ -2,6 +2,7 @@
 //! por vez, o próximo só depois do eco, nenhuma repetição. O simulador usa este mesmo código.
 
 pub mod copia;
+pub mod desenhos;
 
 use std::time::Duration;
 
@@ -18,7 +19,7 @@ pub trait Porta {
     fn recebe(&mut self, espera: Duration) -> Result<Option<Vec<u8>>, String>;
 }
 
-fn crc32(d: &[u8]) -> u32 {
+pub fn crc32(d: &[u8]) -> u32 {
     d.iter().fold(u32::MAX, |c, &x| {
         (0..8).fold(c ^ u32::from(x), |c, _| {
             c >> 1 ^ (0xEDB8_8320 & (c & 1).wrapping_neg())

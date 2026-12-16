@@ -1,12 +1,17 @@
-//! Envio de imagens pelo VIA (`04 10` a `04 19`), no cabo ou no 2.4G. Formato em
+//! Envio e leitura de imagens pelo VIA (`04 10` a `04 1B`), no cabo ou no 2.4G. Formato em
 //! `firmware/README.md`; o compressor é `crates/gmk87-proto/src/frame_codec.rs`.
 //!
 //! O computador conduz: o teclado monta o quadro na RAM, confere, e o grava em pedaços curtos. Só
-//! mexe nos 90 quadros do usuário (páginas 0x26–0x7F), um de cada vez. Enquanto isso a animação fica
+//! grava nos 90 quadros do usuário (páginas 0x26–0x7F), um de cada vez. Enquanto isso a animação fica
 //! parada; ela volta no fim, ou sozinha depois de 10 s sem pedidos.
 //!
 //! Resposta: bytes 0–3 iguais aos do pedido; byte 4 = 0 feito, 1 recusado, 2 memória ocupada.
 //! Todo pedido pode ser repetido.
+//!
+//! `04 1A` e `04 1B` só leem: trazem um trecho de qualquer lugar da memória de imagens (inclusive os
+//! desenhos do sistema) para a RAM e o entregam em pedaços de 27 bytes.
+//!
+//! `04 1C` a `04 1E` são as luzes: cor por tecla, ajuste e leitura. Só mudam a RAM.
 #![feature(no_core, lang_items, rustc_attrs)]
 #![allow(internal_features)]
 #![no_core]
@@ -62,7 +67,7 @@ gancho_anima:
     jr   t0
 2:  ret
 
-# ---- pedidos 04 10 a 04 19: s1 = pacote; s2-s4 e ra já salvos pelo tratador ----
+# ---- pedidos 04 10 a 04 1B: s1 = pacote; s2-s4 e ra já salvos pelo tratador ----
 imagem_via:
     lbu  s2, 1(s1)
     li   s3, ESTADO
@@ -71,6 +76,12 @@ imagem_via:
     sw   t1, 4(s3)
     li   t0, 0x10
     beq  s2, t0, comeca
+    li   t0, 0x1C
+    beq  s2, t0, luz_tecla
+    li   t0, 0x1D
+    beq  s2, t0, luz_ajusta
+    li   t0, 0x1E
+    beq  s2, t0, luz_le
     lw   t0, 0(s3)
     beqz t0, recusa         # só durante um envio
     li   t0, 0x11
@@ -91,6 +102,10 @@ imagem_via:
     beq  s2, t0, pixels
     li   t0, 0x19
     beq  s2, t0, paleta
+    li   t0, 0x1A
+    beq  s2, t0, le_externa
+    li   t0, 0x1B
+    beq  s2, t0, entrega
 recusa:
     li   a0, 1
 responde:
@@ -335,6 +350,127 @@ rele:                       # traz o quadro gravado para a RAM; pronto quando 04
     li   a1, BYTES
     li   t0, 0x200160ac
     jalr ra, 0(t0)
+    j    feito
+
+# ---- le_externa: 2-3 = posição em unidades de 4 KB; traz 64800 bytes; pronto quando 04 14 disser ----
+le_externa:
+    lbu  s4, 2(s1)
+    lbu  t0, 3(s1)
+    slli t0, t0, 8
+    or   s4, s4, t0
+    li   t0, 0x7F1          # o trecho tem de caber nos 8 MB
+    bgeu s4, t0, recusa
+    jal  ra, livre
+    beqz a0, espere
+    slli a0, s4, 12
+    li   a1, BYTES
+    li   t0, 0x200160ac
+    jalr ra, 0(t0)
+    j    feito
+
+# ---- entrega: 2-3 = pedaço (0-2399) de 27 bytes do quadro na RAM, nos bytes 5-31 ----
+entrega:
+    lbu  t0, 2(s1)
+    lbu  t1, 3(s1)
+    slli t1, t1, 8
+    or   t0, t0, t1
+    li   t1, BYTES / 27
+    bgeu t0, t1, recusa
+    lbu  t1, DMA(gp)        # leitura ainda em andamento
+    bnez t1, espere
+    li   t1, 27
+    mul  t0, t0, t1
+    li   t2, QUADRO_RAM
+    add  t2, t2, t0
+    addi t3, s1, 5
+1:  lbu  t0, 0(t2)
+    sb   t0, 0(t3)
+    addi t2, t2, 1
+    addi t3, t3, 1
+    addi t1, t1, -1
+    bnez t1, 1b
+    j    feito
+
+# ---- luz_tecla: 2 = primeiro LED, 3 = quantos (1-9), 5.. = RGB de cada um ----
+.equ COR_TECLA, -596        # gp: 3 bytes por LED, usada pelo efeito 0x55
+.equ CONFIG, -736           # gp
+.equ LEDS, 85
+luz_tecla:
+    lbu  t0, 2(s1)
+    lbu  t1, 3(s1)
+    addi t2, t1, -1
+    li   t3, 9
+    bgeu t2, t3, recusa
+    add  t2, t0, t1
+    li   t3, LEDS
+    bltu t3, t2, recusa
+    li   t3, 3
+    mul  t0, t0, t3
+    mul  t1, t1, t3
+    addi t2, gp, COR_TECLA
+    add  t2, t2, t0
+    addi t3, s1, 5
+1:  lbu  t0, 0(t3)
+    sb   t0, 0(t2)
+    addi t3, t3, 1
+    addi t2, t2, 1
+    addi t1, t1, -1
+    bnez t1, 1b
+    j    feito
+
+# ---- luz_ajusta: 5 efeito, 6 brilho, 7 intervalo, 8 arco-íris, 9 cor (tabela), 10 branco ----
+luz_ajusta:
+    lbu  t0, 5(s1)
+    li   t1, 0x55           # cor por tecla
+    beq  t0, t1, 1f
+    li   t1, 19
+    bgeu t0, t1, recusa
+1:  lbu  t1, 6(s1)
+    li   t2, 10
+    bgeu t1, t2, recusa
+    lbu  t2, 7(s1)
+    li   t3, 5
+    bgeu t2, t3, recusa
+    lbu  t3, 8(s1)
+    li   t4, 2
+    bgeu t3, t4, recusa
+    addi t4, gp, CONFIG
+    sb   t0, 1(t4)
+    sb   t1, 2(t4)
+    sb   t2, 3(t4)
+    sb   t3, 5(t4)
+    lbu  t0, 9(s1)
+    sb   t0, 9(t4)
+    li   t1, 3
+    mul  t0, t0, t1
+    li   t1, 0x200211a4     # as 256 cores do firmware, como no VIA 07
+    add  t0, t0, t1
+    lbu  t1, 0(t0)
+    sb   t1, 6(t4)
+    lbu  t1, 1(t0)
+    sb   t1, 7(t4)
+    lbu  t1, 2(t0)
+    sb   t1, 8(t4)
+    lbu  t0, 10(s1)
+    sb   t0, 0x2f(t4)
+    li   t0, 0x2000cf70     # recomeça o efeito
+    jalr ra, 0(t0)
+    j    feito
+
+luz_le:
+    addi t4, gp, CONFIG
+    lbu  t0, 1(t4)
+    sb   t0, 5(s1)
+    lbu  t0, 2(t4)
+    sb   t0, 6(s1)
+    lbu  t0, 3(t4)
+    sb   t0, 7(s1)
+    lbu  t0, 5(t4)
+    sb   t0, 8(s1)
+    lbu  t0, 9(t4)
+    sb   t0, 9(s1)
+    lbu  t0, 0x2f(t4)
+    sb   t0, 10(s1)
     j    feito
 
 # ---- livre -> a0 = 1 se não há transferência em andamento e a memória está pronta ----

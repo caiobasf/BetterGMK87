@@ -16,7 +16,9 @@ mod confirma;
 mod cpu;
 mod flash;
 mod imagem;
+mod luzes;
 mod tela;
+mod video;
 
 use cpu::{Cpu, Parada};
 use flash::{sorteia, Fase, Flash};
@@ -324,6 +326,21 @@ fn main() -> Result<(), String> {
             .nth(i)
             .ok_or("uso: simulador V0111.bin IMAGEM.bin")
     };
+    if arg(1)? == "--luzes" {
+        let nova = std::fs::read(arg(2)?).map_err(|e| e.to_string())?;
+        let c = Cenario {
+            antigo: antigo_falso(0x3A34, 5),
+            novo_em: BANCO,
+            nova,
+            prefere: 0,
+        };
+        let mut f = c.recem_atualizado();
+        let mut cpu = Cpu::nova(&mut f, BANCO as u32);
+        cpu.roda(RELOGIO, &[SYS_INIT])
+            .map_err(|e| format!("{e:?}"))?;
+        let n = |i| arg(i)?.parse::<u8>().map_err(|e| e.to_string());
+        return luzes::explora(&mut cpu, &arg(3)?, n(4)?, n(5)?, n(6)?);
+    }
     if arg(1)? == "--imagens" {
         let nova = std::fs::read(arg(2)?).map_err(|e| e.to_string())?;
         let c = Cenario {
@@ -336,7 +353,8 @@ fn main() -> Result<(), String> {
         let mut cpu = Cpu::nova(&mut f, BANCO as u32);
         cpu.roda(RELOGIO, &[SYS_INIT])
             .map_err(|e| format!("{e:?}"))?;
-        return imagem::testa(&mut cpu);
+        imagem::testa(&mut cpu)?;
+        return video::testa(&mut cpu);
     }
     if arg(1)? == "--atualizacao" {
         let le = |i| std::fs::read(arg(i)?).map_err(|e| e.to_string());
@@ -474,9 +492,10 @@ fn main() -> Result<(), String> {
     config_antiga(&mut cpu).map_err(texto)?;
     tela::testa(&mut cpu).map_err(texto)?;
     imagem::testa(&mut cpu)?;
+    video::testa(&mut cpu)?;
     // O programa de cópia de verdade, pelo mesmo tratador.
     let mut porta = PortaSimulada(&mut cpu, None);
-    assert_eq!(identifica(&mut porta)?, 4);
+    assert_eq!(identifica(&mut porta)?, 6);
     let (copia, crc) = le_firmware(&mut porta, 0, |_| {})?;
     assert!(copia == c.antigo && crc == CRC_V0105, "cópia diferente");
     assert!(le_firmware(&mut porta, 0x8_0000, |_| {}).is_err());

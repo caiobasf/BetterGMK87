@@ -15,6 +15,7 @@ pub mod error;
 pub mod frame_codec;
 pub mod image;
 pub mod keyboard;
+pub mod lighting;
 pub mod mock;
 pub mod packet;
 pub mod project;
@@ -22,6 +23,7 @@ pub mod project_upload;
 pub mod transport;
 pub mod upload;
 pub mod via;
+pub mod video;
 
 pub use config::{Config, DeviceInfo, DisplayMode, Window, CONFIG_LEN, INFO_LEN};
 pub use device::{

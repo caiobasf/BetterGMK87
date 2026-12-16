@@ -1,4 +1,4 @@
-//! Envio de imagens (`04 10`–`04 19`): o código de envio do app contra o firmware da imagem, com uma
+//! Envio e leitura de imagens (`04 10`–`04 1B`): o código de envio do app contra o firmware da imagem, com uma
 //! memória de 8 MB que cobra as regras da de verdade e um rádio que perde pacotes.
 
 use std::time::Duration;
@@ -6,6 +6,9 @@ use std::time::Duration;
 use gmk87_proto::frame_codec::FRAME_BYTES;
 use gmk87_proto::project_upload::{upload_frames, FrameWrite};
 use gmk87_proto::via::ViaPort;
+
+use gravador::copia::PortaVia;
+use gravador::desenhos::{self, le_imagens, ABERTURA, SISTEMA};
 
 use crate::cpu::{Cpu, Parada};
 use crate::flash::sorteia;
@@ -38,6 +41,8 @@ pub struct Teclado<'a, 'b> {
     pedidos: usize,
     /// O teclado desliga neste pedido.
     desliga_em: Option<usize>,
+    /// A tela estraga o quadro na RAM neste pedido.
+    suja_em: Option<usize>,
     apagados: usize,
 }
 
@@ -58,6 +63,7 @@ impl<'a, 'b> Teclado<'a, 'b> {
             resposta: None,
             pedidos: 0,
             desliga_em: None,
+            suja_em: None,
             apagados: 0,
         })
     }
@@ -214,6 +220,134 @@ impl ViaPort for Teclado<'_, '_> {
     }
 }
 
+/// O programa de cópia dos desenhos fala com este teclado.
+impl PortaVia for Teclado<'_, '_> {
+    fn envia(&mut self, p: &[u8; 32]) -> Result<(), String> {
+        ViaPort::write(self, p).map_err(|e| e.to_string())?;
+        // A tela desenha algo no meio da leitura: muda o quadro na RAM.
+        if self.suja_em == Some(self.pedidos) {
+            let b = self.cpu.le8(QUADRO + 60_000).unwrap();
+            self.cpu.grava8(QUADRO + 60_000, b ^ 1).unwrap();
+        }
+        Ok(())
+    }
+    fn recebe(&mut self, _: Duration) -> Result<Option<Vec<u8>>, String> {
+        Ok(self.resposta.take())
+    }
+}
+
+/// Copia os desenhos do sistema e a abertura, e confere byte a byte sem nada ter mudado.
+fn copia_desenhos(t: &mut Teclado) -> Result<(), String> {
+    let antes = t.externa.clone();
+    (t.perdas, t.pedidos, t.apagados) = (0, 0, 0);
+    assert_eq!(desenhos::identifica(t)?, 6);
+    let mut ultimo = 0;
+    let abertura = le_imagens(t, ABERTURA, |n| ultimo = n)?;
+    assert!(abertura == antes[ABERTURA] && ultimo == ABERTURA.len());
+    println!(
+        "cópia da abertura: {} bytes iguais, {} pacotes",
+        abertura.len(),
+        t.pedidos
+    );
+    for (nome, perdas, suja) in [
+        ("rádio perfeito", 0, None),
+        ("5% de perda", 50, None),
+        ("tela desenhando no meio", 0, Some(1000)),
+    ] {
+        (t.perdas, t.pedidos, t.suja_em) = (perdas, 0, suja);
+        let sistema = le_imagens(t, SISTEMA, |_| {})?;
+        assert!(sistema == antes[SISTEMA], "{nome}: cópia diferente");
+        println!(
+            "cópia dos desenhos, {nome}: {} bytes iguais, {} pacotes",
+            sistema.len(),
+            t.pedidos
+        );
+    }
+    (t.perdas, t.suja_em) = (0, None);
+    // Último trecho aceito: termina dentro dos 8 MB.
+    t.pede(&[4, 0x10]).map_err(|e| format!("{e:?}"))?;
+    assert_eq!(
+        t.pede(&[4, 0x1A, 0xF0, 0x07])
+            .map_err(|e| format!("{e:?}"))?[4],
+        0
+    );
+    // Antes de a leitura terminar, nenhum pedaço é entregue.
+    t.cpu.grava8(DMA, 0xFE).map_err(|e| format!("{e:?}"))?;
+    assert_eq!(t.pede(&[4, 0x1B]).map_err(|e| format!("{e:?}"))?[4], 2);
+    t.cpu.grava8(DMA, 0xFF).map_err(|e| format!("{e:?}"))?;
+    t.pede(&[4, 0x17]).map_err(|e| format!("{e:?}"))?;
+    assert!(
+        t.externa == antes && t.apagados == 0,
+        "a cópia mudou a memória"
+    );
+    Ok(())
+}
+
+/// Luzes e teclas pelos módulos do app: o que se grava é o que o firmware passa a usar.
+fn luzes_e_teclas(t: &mut Teclado) -> Result<(), String> {
+    use gmk87_proto::lighting::{self, Lighting, COLORS, LEDS, PER_KEY};
+    let erro = |e: gmk87_proto::Error| e.to_string();
+    t.perdas = 30;
+    let config = |t: &mut Teclado, i: u32| t.cpu.le8(0x8_0520 + i).unwrap();
+    for effect in (0..19).chain([PER_KEY]) {
+        let l = Lighting {
+            effect,
+            brightness: effect % 10,
+            speed: effect % 5,
+            rainbow: effect % 2 == 0,
+            color: COLORS[usize::from(effect) + 100],
+        };
+        lighting::apply(t, &l).map_err(erro)?;
+        assert_eq!(lighting::read(t).map_err(erro)?, l);
+        assert_eq!(std::array::from_fn(|i| config(t, 6 + i as u32)), l.color);
+    }
+    let cores: [[u8; 3]; LEDS] = std::array::from_fn(|i| [i as u8, 200 - i as u8, 7 * i as u8]);
+    lighting::set_key_colors(t, &cores).map_err(erro)?;
+    for (i, c) in cores.iter().flatten().enumerate() {
+        assert_eq!(t.cpu.le8(0x8_0800 - 596 + i as u32).unwrap(), *c);
+    }
+    t.perdas = 0;
+    for ruim in [
+        &[4, 0x1C, 80, 6][..],
+        &[4, 0x1C, 0, 0],
+        &[4, 0x1C, 0, 10],
+        &[4, 0x1D, 0, 0, 0, 19, 0, 0, 0],
+        &[4, 0x1D, 0, 0, 0, 1, 10, 0, 0],
+        &[4, 0x1D, 0, 0, 0, 1, 0, 5, 0],
+        &[4, 0x1D, 0, 0, 0, 1, 0, 0, 2],
+    ] {
+        assert_eq!(
+            t.pede(ruim).map_err(|e| format!("{e:?}"))?[4],
+            1,
+            "{ruim:?}"
+        );
+    }
+    // O caminho das versões antigas: comandos de luz do V0111.
+    t.cpu.grava8(0x8_0551, 11).map_err(|e| format!("{e:?}"))?;
+    let l = Lighting {
+        effect: 6,
+        brightness: 5,
+        speed: 3,
+        rainbow: false,
+        color: [255, 0, 0],
+    };
+    lighting::apply_via(t, &l).map_err(erro)?;
+    assert_eq!([1, 2, 3, 9, 47].map(|i| config(t, i)), [6, 5, 1, 0, 0]);
+    assert_eq!([6, 7, 8].map(|i| config(t, i)), [255, 0, 0]);
+    // Teclas das 4 camadas.
+    for (camada, base) in [(0u8, -196i32), (1, 44), (2, 284), (3, 524)] {
+        lighting::set_key(t, camada, 46, 0x1234).map_err(erro)?;
+        let a = (0x8_0800 + base) as u32 + 92;
+        assert_eq!(
+            [t.cpu.le8(a).unwrap(), t.cpu.le8(a + 1).unwrap()],
+            [0x12, 0x34]
+        );
+        lighting::set_key(t, camada, 46, 0x0004).map_err(erro)?;
+    }
+    println!("luzes e teclas: 20 ajustes, 85 cores e as 4 camadas conferidos na RAM; 7 pedidos inválidos recusados");
+    Ok(())
+}
+
 /// Quadros parecidos com os reais: fundo liso, um bloco que anda e, no último, ruído (foto).
 fn quadros() -> Vec<Vec<u8>> {
     let mut v: Vec<Vec<u8>> = (0..3)
@@ -244,7 +378,7 @@ pub fn testa(cpu: &mut Cpu) -> Result<(), String> {
     let original = t.externa.clone();
 
     // Fora de um envio, tudo é recusado, menos começar.
-    for sub in 0x11..=0x19 {
+    for sub in 0x11..=0x1B {
         assert_eq!(t.pede(&[4, sub, 1, 1]).map_err(texto)?[4], 1);
     }
     t.pede(&[4, 1, 2, 3, 2, 60, 0]).map_err(texto)?;
@@ -281,6 +415,9 @@ pub fn testa(cpu: &mut Cpu) -> Result<(), String> {
     t.perdas = 0;
     assert!(t.anima().map_err(texto)?.is_some(), "a animação não voltou");
 
+    copia_desenhos(&mut t)?;
+    luzes_e_teclas(&mut t)?;
+
     // Posições e pedaços inválidos.
     t.pede(&[4, 0x10]).map_err(texto)?;
     let antes = t.externa.clone();
@@ -305,6 +442,10 @@ pub fn testa(cpu: &mut Cpu) -> Result<(), String> {
         &[4, 0x19, 0, 15],
         &[4, 0x19, 250, 7],
         &[4, 0x19, 0, 0],
+        &[4, 0x1A, 0xF1, 0x07], // passa do fim dos 8 MB
+        &[4, 0x1A, 0xFF, 0xFF],
+        &[4, 0x1B, 0x60, 0x09], // pedaço 2400
+        &[4, 0x1B, 0xFF, 0xFF],
     ] {
         assert_eq!(t.pede(ruim).map_err(texto)?[4], 1, "aceitou {ruim:02x?}");
     }
@@ -374,6 +515,6 @@ pub fn testa(cpu: &mut Cpu) -> Result<(), String> {
         t.cpu.grava8(DMA, 0).map_err(texto)?;
     }
     assert!(t.cpu.flash.mem == flash, "mexeu na flash do chip");
-    println!("envio: 14 pedidos inválidos recusados, 20 mil pacotes de lixo contidos, tela volta sozinha, 6 quedas sem afetar os outros quadros");
+    println!("envio: 18 pedidos inválidos recusados, 20 mil pacotes de lixo contidos, tela volta sozinha, 6 quedas sem afetar os outros quadros");
     Ok(())
 }

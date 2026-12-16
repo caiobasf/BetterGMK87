@@ -205,6 +205,22 @@ impl Config {
         format!("{}/{}/20{} {}:{}:{}", f(d), f(mo), f(y), f(h), f(mi), f(s))
     }
 
+    /// Bytes de luz ([`crate::lighting`]). `interval`: 0 é o mais rápido.
+    pub(crate) fn set_lighting(
+        &mut self,
+        effect: u8,
+        brightness: u8,
+        interval: u8,
+        rainbow: bool,
+        color: [u8; 3],
+    ) {
+        self.bytes[offset::UNDERGLOW_EFFECT] = effect;
+        self.bytes[offset::UNDERGLOW_BRIGHTNESS] = brightness;
+        self.bytes[offset::UNDERGLOW_SPEED] = interval;
+        self.bytes[offset::UNDERGLOW_RAINBOW] = u8::from(rainbow);
+        self.bytes[offset::UNDERGLOW_RGB..offset::UNDERGLOW_RGB + 3].copy_from_slice(&color);
+    }
+
     pub fn byte(&self, offset: usize) -> u8 {
         self.bytes[offset]
     }
