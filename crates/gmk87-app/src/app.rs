@@ -197,6 +197,17 @@ impl GmkApp {
         matches!(self.conn, Conn::Connected | Conn::Simulated)
     }
 
+    /// Dá para trocar a tela?
+    pub fn can_show(&self) -> bool {
+        (self.online() || matches!(self.conn, Conn::Project { .. })) && self.busy.is_none()
+    }
+
+    /// Dá para enviar imagens?
+    pub fn can_upload(&self) -> bool {
+        (self.online() || matches!(self.conn, Conn::Project { upload: true, .. }))
+            && self.busy.is_none()
+    }
+
     fn uploading(&self) -> bool {
         self.busy.as_ref().is_some_and(|b| b.what == "Envio")
     }
@@ -309,8 +320,16 @@ impl GmkApp {
                 Conn::Simulated => (BLUE, "Teclado simulado (--sim)".to_string()),
                 Conn::Receiver => (
                     ORANGE,
-                    "Receptor 2.4 GHz encontrado: conecte o cabo USB para controlar a tela"
+                    "Receptor 2.4 GHz encontrado: aperte uma tecla para acordar o teclado, ou use o cabo"
                         .to_string(),
+                ),
+                Conn::Project { wireless: true, .. } => (
+                    GREEN,
+                    "Conectado pelo 2.4 GHz, com o firmware do projeto".to_string(),
+                ),
+                Conn::Project { wireless: false, .. } => (
+                    GREEN,
+                    "Conectado pelo cabo, com o firmware do projeto".to_string(),
                 ),
                 Conn::Unsupported => (
                     ORANGE,
@@ -332,12 +351,13 @@ impl GmkApp {
 
         ui.horizontal_wrapped(|ui| {
             let enabled = self.can_command();
+            let can_show = self.can_show();
             ui.label("Mostrar agora:");
             let screens = (0..self.layout.screens.len() as u8).map(Target::Screen);
             for target in std::iter::once(Target::Clock).chain(screens) {
                 let text = self.layout.target_label(target);
                 let button = egui::Button::selectable(self.current == Some(target), text);
-                if ui.add_enabled(enabled, button).clicked() {
+                if ui.add_enabled(can_show, button).clicked() {
                     self.worker.send(Request::Show(target));
                 }
             }
@@ -350,7 +370,7 @@ impl GmkApp {
                 self.worker.send(Request::SyncTime);
             }
             if ui
-                .add_enabled(enabled, egui::Button::new("Ler de novo"))
+                .add_enabled(can_show, egui::Button::new("Ler de novo"))
                 .clicked()
             {
                 self.worker.send(Request::Refresh);
@@ -378,11 +398,14 @@ impl GmkApp {
             let loading = self.drafts.iter().any(|d| d.slot.is_loading());
             let broken = self.drafts.iter().any(|d| d.slot.error().is_some());
             let ready =
-                self.can_command() && !over && !loading && !broken && !self.drafts.is_empty();
+                self.can_upload() && !over && !loading && !broken && !self.drafts.is_empty();
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let button = egui::Button::new(RichText::new("Enviar para o teclado").strong())
                     .min_size(Vec2::new(180.0, 30.0));
-                let hint = if !self.online() {
+                let project = matches!(self.conn, Conn::Project { upload: true, .. });
+                let hint = if matches!(self.conn, Conn::Project { upload: false, .. }) {
+                    "Esta versão do firmware do projeto só troca de tela"
+                } else if !project && !self.online() {
                     "Conecte o teclado pelo cabo USB"
                 } else if self.drafts.is_empty() {
                     "Adicione pelo menos uma tela"
@@ -401,10 +424,11 @@ impl GmkApp {
                 {
                     self.confirm_upload = true;
                 }
-                ui.weak(format!(
-                    "≈ {:.0} s de envio",
-                    total as f32 * UPLOAD_SECS_PER_FRAME
-                ));
+                ui.weak(if project {
+                    "só os quadros que mudaram são enviados".to_string()
+                } else {
+                    format!("≈ {:.0} s de envio", total as f32 * UPLOAD_SECS_PER_FRAME)
+                });
             });
         });
 
@@ -447,6 +471,7 @@ impl GmkApp {
             return;
         }
         let simulated = self.conn == Conn::Simulated;
+        let project = matches!(self.conn, Conn::Project { .. });
         let modal = egui::Modal::new(egui::Id::unique("confirm_upload")).show(ctx, |ui| {
             ui.set_width(380.0);
             ui.heading("Enviar para o teclado?");
@@ -455,12 +480,20 @@ impl GmkApp {
                 "O envio apaga todas as imagens que estão no teclado. Ele não deixa ler essas \
                  imagens de volta, então elas não podem ser recuperadas de lá.",
             );
-            ui.label(format!(
-                "{} tela(s), {total} quadros. Leva cerca de {:.0} s; não desconecte o teclado \
-                 nesse tempo.",
-                self.drafts.len(),
-                total as f32 * UPLOAD_SECS_PER_FRAME
-            ));
+            ui.label(if project {
+                format!(
+                    "{} tela(s), {total} quadros. Só os que mudaram são regravados, cerca de 1 s \
+                     cada (fotos, uns 10 s); não desligue o teclado nesse tempo.",
+                    self.drafts.len()
+                )
+            } else {
+                format!(
+                    "{} tela(s), {total} quadros. Leva cerca de {:.0} s; não desconecte o teclado \
+                     nesse tempo.",
+                    self.drafts.len(),
+                    total as f32 * UPLOAD_SECS_PER_FRAME
+                )
+            });
             if simulated {
                 ui.colored_label(BLUE, "Modo simulado: nada é gravado de verdade.");
             }

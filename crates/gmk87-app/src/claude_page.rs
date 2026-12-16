@@ -233,7 +233,7 @@ impl GmkApp {
                  junto com o status.",
             );
         }
-        let can = self.can_command() && self.usage.is_some() && self.recorded;
+        let can = self.can_upload() && self.usage.is_some() && self.recorded;
         if ui
             .add_enabled(can, egui::Button::new("Enviar status agora"))
             .on_hover_text(

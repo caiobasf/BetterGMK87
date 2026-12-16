@@ -161,6 +161,12 @@ impl Layout {
                 "as imagens do teclado mudaram fora do app; clique em \"Ler de novo\"".into(),
             ));
         }
+        self.place(config, target, step)
+    }
+
+    /// Como [`Self::apply`], sem conferir se a config combina com o envio: no firmware do projeto
+    /// as contagens voltam ao padrão ao religar, e as imagens continuam lá.
+    pub fn place(&self, config: &mut Config, target: Target, step: u8) -> Result<()> {
         match target {
             Target::Clock => config.set_display_mode(DisplayMode::Clock),
             Target::Screen(i) => {
@@ -306,5 +312,18 @@ mod tests {
         assert_eq!(clock_step(23, 50, 24), 0);
         assert_eq!(clock_step(12, 29, 12), 0);
         assert_eq!(clock_step(12, 30, 12), 1);
+    }
+
+    #[test]
+    fn place_works_from_the_default_counts() {
+        // O firmware do projeto liga com 73/17, que não combina com o envio.
+        let l = layout();
+        let mut c = Config::from_bytes([0; gmk87_proto::CONFIG_LEN]);
+        c.set_frame_counts(73, 17);
+        assert!(l.apply(&mut c.clone(), Target::Screen(1), 0).is_err());
+        l.place(&mut c, Target::Screen(1), 0).unwrap();
+        assert_eq!((c.slot0_frames(), c.slot1_frames()), (4, 1));
+        assert_eq!(l.locate(&c), Some((Target::Screen(1), 0)));
+        assert_eq!(c.frame_delay_ms(), 200);
     }
 }

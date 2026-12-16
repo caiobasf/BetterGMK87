@@ -7,7 +7,10 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use gmk87_proto::Animation;
+use gmk87_proto::frame_codec::FRAME_BYTES;
+use gmk87_proto::image::encode_frame;
+use gmk87_proto::project_upload::checksum;
+use gmk87_proto::{Animation, MAX_TOTAL_FRAMES};
 use serde::{Deserialize, Serialize};
 
 use crate::screens::{Layout, ScreenKind, ScreenMeta};
@@ -129,6 +132,82 @@ impl Sent {
     }
 }
 
+/// Pixels de todas as telas na ordem em que ficam no teclado. Com uma tela só, completa com um
+/// quadro preto, como no envio pelo cabo.
+pub fn frame_data(screens: &[Screen]) -> Vec<Vec<u8>> {
+    let mut frames: Vec<Vec<u8>> = screens
+        .iter()
+        .flat_map(|s| s.animation.frames())
+        .map(|f| {
+            let mut data = encode_frame(f);
+            data.truncate(FRAME_BYTES);
+            data
+        })
+        .collect();
+    if screens.len() == 1 {
+        frames.push(vec![0; FRAME_BYTES]);
+    }
+    frames
+}
+
+/// O que se sabe de cada um dos 90 quadros do teclado (CRC), para reenviar só os diferentes.
+/// Fica ao lado da pasta do envio, porque ela é trocada inteira.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Stored(Vec<Option<u32>>);
+
+impl Stored {
+    pub fn unknown() -> Self {
+        Self(vec![None; MAX_TOTAL_FRAMES])
+    }
+
+    pub fn from_sent(sent: &Sent) -> Self {
+        let mut s = Self::unknown();
+        let frames = frame_data(&sent.screens);
+        for (i, f) in frames.iter().take(MAX_TOTAL_FRAMES).enumerate() {
+            s.put(i, f);
+        }
+        s
+    }
+
+    fn path(dir: &Path) -> PathBuf {
+        dir.with_extension("quadros.json")
+    }
+
+    /// Sem o arquivo (envio feito por uma versão anterior do app), vale a cópia do envio.
+    pub fn load(dir: &Path) -> Self {
+        match std::fs::read_to_string(Self::path(dir)) {
+            Ok(text) => serde_json::from_str(&text)
+                .ok()
+                .filter(|s: &Self| s.0.len() == MAX_TOTAL_FRAMES)
+                .unwrap_or_else(Self::unknown),
+            Err(_) => Sent::load(dir).map_or_else(Self::unknown, |s| Self::from_sent(&s)),
+        }
+    }
+
+    pub fn save(&self, dir: &Path) {
+        let result = serde_json::to_string(self)
+            .map_err(io::Error::other)
+            .and_then(|text| std::fs::write(Self::path(dir), text));
+        if let Err(e) = result {
+            tracing::warn!(error = %e, "não deu para anotar os quadros do teclado");
+        }
+    }
+
+    pub fn has(&self, i: usize, data: &[u8]) -> bool {
+        self.0.get(i).copied().flatten() == Some(checksum(data))
+    }
+
+    pub fn put(&mut self, i: usize, data: &[u8]) {
+        self.0[i] = Some(checksum(data));
+    }
+
+    pub fn forget(&mut self, which: &[usize]) {
+        for &i in which {
+            self.0[i] = None;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -176,5 +255,31 @@ mod tests {
         .unwrap();
         assert!(!frame_path(&dir, 0, 1).exists());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn stored_frames_survive_and_tell_what_changed() {
+        let dir = std::env::temp_dir().join(format!("gmk87-stored-{}", std::process::id()));
+        let _ = std::fs::remove_file(Stored::path(&dir));
+        assert_eq!(Stored::load(&dir), Stored::unknown());
+        let sent = Sent {
+            screens: vec![Screen {
+                name: "a".into(),
+                kind: ScreenKind::Image,
+                animation: Animation::solid([1, 200, 3]),
+                delay_ms: 100,
+            }],
+            sent_at: String::new(),
+        };
+        let frames = frame_data(&sent.screens);
+        assert_eq!(frames.len(), 2, "uma tela só leva um quadro preto");
+        let mut s = Stored::from_sent(&sent);
+        s.save(&dir);
+        assert_eq!(Stored::load(&dir), s);
+        assert!(s.has(0, &frames[0]) && s.has(1, &frames[1]) && !s.has(0, &frames[1]));
+        assert!(!s.has(2, &frames[1]) && !s.has(90, &frames[1]));
+        s.forget(&[0]);
+        assert!(!s.has(0, &frames[0]) && s.has(1, &frames[1]));
+        let _ = std::fs::remove_file(Stored::path(&dir));
     }
 }

@@ -8,22 +8,32 @@ use std::time::{Duration, Instant};
 
 use chrono::Local;
 use gmk87_proto::mock::SimulatedKeyboard;
+use gmk87_proto::project_upload::{upload_frames, FrameWrite};
 use gmk87_proto::upload::{Progress, UploadRequest};
 use gmk87_proto::{
-    list_interfaces, open_keyboard, Animation, Config, DeviceState, DisplayMode, Error, Keyboard,
-    ListFilter, Packet, Transport, MAX_TOTAL_FRAMES, PRODUCT_ID,
+    list_interfaces, open_keyboard, open_project, project, Animation, Config, DeviceState,
+    DisplayMode, Error, Keyboard, ListFilter, Packet, Transport, DEFAULT_FRAME_DELAY_MS,
+    MAX_TOTAL_FRAMES, MAX_WRITABLE_REVISION, MIN_FRAME_DELAY_MS, PRODUCT_ID,
 };
 use tracing::{debug, info, warn};
 
 use crate::autoswitch::{AutoSwitch, Poll};
 use crate::claude::{ClaudeSettings, ClaudeState};
 use crate::screens::{Layout, ScreenKind, Target};
-use crate::sent::{layout_of, Screen, Sent};
+use crate::sent::{frame_data, layout_of, Screen, Sent, Stored};
 use crate::shortcuts::Action;
 use crate::status::{self, Usage};
 
 /// De quanto em quanto tempo procurar o teclado quando nada está acontecendo.
 const PROBE_INTERVAL: Duration = Duration::from_secs(2);
+
+/// Intervalo entre perguntas "você é o firmware do projeto?" quando o teclado não responde.
+const IDENTIFY_INTERVAL: Duration = Duration::from_secs(10);
+
+/// Depois deste tempo sem falar com o teclado sem fio, confere a tela antes de confiar nela: ele
+/// pode ter religado e voltado à configuração inicial. Só quando chega um estado do Claude, para
+/// não impedir o teclado de dormir.
+const PROJECT_STALE: Duration = Duration::from_secs(15);
 
 /// Depois do atalho de teclado, as trocas automáticas esperam este tempo.
 const HOTKEY_HOLD: Duration = Duration::from_secs(30);
@@ -64,8 +74,14 @@ pub enum Conn {
     Unknown,
     /// Interface de configuração presente (cabo USB).
     Connected,
-    /// Só o receptor 2.4G está ligado: a tela não responde sem o cabo.
+    /// Só o receptor 2.4G está ligado, e o teclado não respondeu como firmware do projeto.
     Receiver,
+    /// Firmware do projeto: troca de tela (e, nas versões que aceitam, envio de imagens) pelo 2.4G
+    /// ou pelo cabo.
+    Project {
+        wireless: bool,
+        upload: bool,
+    },
     /// Há um aparelho do fabricante, mas sem a interface de configuração.
     Unsupported,
     NotFound,
@@ -147,6 +163,9 @@ pub fn spawn(
                 usage: None,
                 status_last,
                 sent_dir,
+                plain: None,
+                identified_at: None,
+                project_io: None,
             }
             .run(rx)
         })
@@ -191,6 +210,12 @@ struct Worker {
     status_last: Option<(Instant, Usage)>,
     /// Onde fica a cópia do último envio.
     sent_dir: PathBuf,
+    /// Conexão em que o teclado respondeu que **não** é o firmware do projeto.
+    plain: Option<Conn>,
+    /// Última pergunta de identificação.
+    identified_at: Option<Instant>,
+    /// Última conversa que deu certo com o firmware do projeto.
+    project_io: Option<Instant>,
 }
 
 /// Quando foi o último envio da tela de status (pela data do registro), para não reenviar
@@ -252,9 +277,18 @@ impl Worker {
 
     /// Só lista interfaces (não abre nada). Ao conectar, lê o estado uma vez.
     fn probe(&mut self) {
+        let mut newer = false;
         let conn = match &self.backend {
             Backend::Sim(_) => Conn::Simulated,
             Backend::Hid => match list_interfaces(ListFilter::Vendor) {
+                Ok(list)
+                    if list
+                        .iter()
+                        .any(|i| i.is_config_interface() && i.revision > MAX_WRITABLE_REVISION) =>
+                {
+                    newer = true;
+                    Conn::Connected
+                }
                 Ok(list) if list.iter().any(|i| i.is_config_interface()) => Conn::Connected,
                 // Sem usage page preenchido, a interface 3 do PID do cabo também serve.
                 Ok(list)
@@ -272,10 +306,202 @@ impl Worker {
                 Err(e) => Conn::Error(e.to_string()),
             },
         };
+        if newer || conn == Conn::Receiver {
+            return self.probe_project(conn);
+        }
+        self.plain = None;
         let changed = self.set_conn(conn);
         if changed && matches!(self.conn, Conn::Connected | Conn::Simulated) {
             self.handle(Request::Refresh);
         }
+    }
+
+    /// Receptor 2.4G ou firmware novo no cabo: pode ser o do projeto. Pergunta uma vez por conexão;
+    /// se o teclado estiver dormindo, de novo a cada [`IDENTIFY_INTERVAL`].
+    fn probe_project(&mut self, base: Conn) {
+        let wireless = base == Conn::Receiver;
+        let known = matches!(self.conn, Conn::Project { wireless: w, .. } if w == wireless);
+        if known || self.plain.as_ref() == Some(&base) {
+            return;
+        }
+        if self.conn != base {
+            // Conexão nova: pergunta já.
+            self.identified_at = None;
+        }
+        let now = Instant::now();
+        if self
+            .identified_at
+            .is_some_and(|t| now < t + IDENTIFY_INTERVAL)
+        {
+            return;
+        }
+        self.identified_at = Some(now);
+        self.plain = None;
+        match open_project(wireless).and_then(|mut p| project::identify(&mut p)) {
+            Ok(info) => {
+                info!(version = info.version, wireless, "firmware do projeto");
+                self.set_conn(Conn::Project {
+                    wireless,
+                    upload: info.can_upload,
+                });
+                self.project_io = Some(Instant::now());
+                self.publish(info.config);
+            }
+            Err(e) => {
+                debug!(error = %e, ?base, "não é o firmware do projeto, ou não respondeu");
+                if matches!(e, Error::NotProjectFirmware) {
+                    self.plain = Some(base.clone());
+                }
+                if self.set_conn(base) && self.conn == Conn::Connected {
+                    self.handle(Request::Refresh);
+                }
+            }
+        }
+    }
+
+    fn is_project(&self) -> bool {
+        matches!(self.conn, Conn::Project { .. })
+    }
+
+    /// Dá para trocar a tela agora?
+    fn can_show(&self) -> bool {
+        self.is_project() || matches!(self.conn, Conn::Connected | Conn::Simulated)
+    }
+
+    fn publish(&mut self, config: Config) {
+        let event = Event::Config(config);
+        self.track(&event);
+        self.emit(event);
+    }
+
+    /// Lê do firmware do projeto o que a tela mostra.
+    fn project_config(&mut self) -> gmk87_proto::Result<Config> {
+        let Conn::Project { wireless, .. } = self.conn else {
+            return Err(Error::NotProjectFirmware);
+        };
+        let result = open_project(wireless).and_then(|mut p| project::identify(&mut p));
+        self.note_project(result.map(|i| i.config))
+    }
+
+    /// Anota o resultado de uma conversa com o firmware do projeto. Se quem respondeu foi outro
+    /// firmware (o teclado voltou ao original), a conexão deixa de valer como tal.
+    fn note_project<R>(&mut self, result: gmk87_proto::Result<R>) -> gmk87_proto::Result<R> {
+        match &result {
+            Ok(_) => self.project_io = Some(Instant::now()),
+            Err(Error::NotProjectFirmware) => {
+                let base = if matches!(self.conn, Conn::Project { wireless: true, .. }) {
+                    Conn::Receiver
+                } else {
+                    Conn::Connected
+                };
+                self.plain = Some(base.clone());
+                self.set_conn(base);
+            }
+            Err(_) => {}
+        }
+        result
+    }
+
+    /// Mostra uma tela já gravada, pelo caminho que a conexão permite.
+    fn show(&mut self, target: Target) -> gmk87_proto::Result<Config> {
+        let layout = self.layout.clone();
+        let Conn::Project { wireless, .. } = self.conn else {
+            return self.with_keyboard(|kb| show_target(kb, &layout, target));
+        };
+        let step = match target {
+            Target::Screen(i) => layout.step_now(i),
+            Target::Clock => 0,
+        };
+        let result = open_project(wireless).and_then(|mut port| {
+            let mut config = project::identify(&mut port)?.config;
+            layout.place(&mut config, target, step)?;
+            if config.frame_delay_ms() < MIN_FRAME_DELAY_MS {
+                config.set_frame_delay_ms(DEFAULT_FRAME_DELAY_MS)?;
+            }
+            project::show(&mut port, &config)?;
+            Ok(config)
+        });
+        self.note_project(result)
+    }
+
+    /// Dá para enviar imagens agora?
+    fn can_upload(&self) -> bool {
+        matches!(
+            self.conn,
+            Conn::Connected | Conn::Simulated | Conn::Project { upload: true, .. }
+        )
+    }
+
+    /// Envio pelo firmware do projeto: só os quadros diferentes dos que já estão no teclado.
+    fn project_upload(
+        &mut self,
+        screens: Vec<Screen>,
+        show: Target,
+    ) -> gmk87_proto::Result<Config> {
+        let Conn::Project {
+            wireless,
+            upload: true,
+        } = self.conn
+        else {
+            return Err(Error::InvalidValue(
+                "esta versão do firmware do projeto só troca de tela".into(),
+            ));
+        };
+        let frames = frame_data(&screens);
+        if frames.is_empty() {
+            return Err(Error::NoFrames);
+        }
+        if frames.len() > MAX_TOTAL_FRAMES {
+            return Err(Error::TooManyFrames {
+                total: frames.len(),
+                max: MAX_TOTAL_FRAMES,
+            });
+        }
+        let mut stored = Stored::load(&self.sent_dir);
+        let changed: Vec<usize> = (0..frames.len())
+            .filter(|&i| !stored.has(i, &frames[i]))
+            .collect();
+        let (all, new) = (frames.len(), changed.len());
+        info!(all, new, wireless, "envio pelo firmware do projeto");
+        if !changed.is_empty() {
+            let writes: Vec<FrameWrite> = changed
+                .iter()
+                .map(|&i| FrameWrite {
+                    index: i as u8,
+                    pixels: &frames[i],
+                })
+                .collect();
+            // Até terminar, não se sabe o que há nesses quadros.
+            stored.forget(&changed);
+            stored.save(&self.sent_dir);
+            let mut done = 0.0;
+            let mut last = 0;
+            let total = changed.len() * 1000;
+            let result = open_project(wireless).and_then(|mut port| {
+                upload_frames(&mut port, &writes, |p| {
+                    done = p;
+                    let sent = (p * 1000.0) as usize;
+                    if sent > last + total / 200 || sent == total {
+                        last = sent;
+                        self.emit(Event::Progress(Progress { sent, total }));
+                    }
+                })
+            });
+            for &i in &changed[..(done as usize).min(new)] {
+                stored.put(i, &frames[i]);
+            }
+            stored.save(&self.sent_dir);
+            self.note_project(result)?;
+        }
+        self.layout = layout_of(&screens);
+        let sent = Sent {
+            screens,
+            sent_at: Local::now().format("%d/%m %H:%M").to_string(),
+        };
+        if let Err(e) = sent.save(&self.sent_dir) {
+            warn!(error = %e, "não deu para guardar a cópia do envio");
+        }
+        self.show(show)
     }
 
     fn handle(&mut self, request: Request) {
@@ -309,46 +535,57 @@ impl Worker {
 
         let events = self.events.clone();
         let sent_dir = self.sent_dir.clone();
-        let layout = self.layout.clone();
-        let result = self.with_keyboard(|kb| match request {
-            Request::Refresh => kb.read_state().map(Event::State),
-            Request::SyncTime => kb.sync_time(Local::now().naive_local()).map(Event::Config),
-            Request::Show(target) => show_target(kb, &layout, target).map(Event::Config),
-            Request::Upload(job) => {
-                let UploadJob { screens, show } = *job;
-                let (first, rest) = join_screens(&screens)?;
-                let request = UploadRequest {
-                    slot0: &first,
-                    slot1: &rest,
-                    delay_ms: screens[0].delay_ms,
-                    show: match show {
-                        Target::Clock => DisplayMode::Clock,
-                        Target::Screen(_) => DisplayMode::Slot0,
-                    },
-                };
-                // Um evento por ~0,5% basta; são dezenas de milhares de pacotes.
-                let mut last = usize::MAX;
-                kb.upload(&request, Local::now().naive_local(), |p| {
-                    let step = (p.fraction() * 200.0) as usize;
-                    if step != last || p.sent == p.total {
-                        last = step;
-                        let _ = events.send(Event::Progress(p));
+        let result = match request {
+            Request::Show(target) => self.show(target).map(Event::Config),
+            Request::Refresh if self.is_project() => self.project_config().map(Event::Config),
+            Request::Upload(job) if self.is_project() => self
+                .project_upload(job.screens, job.show)
+                .map(Event::Config),
+            _ if self.is_project() => Err(Error::InvalidValue(
+                "acertar a hora ainda não funciona com o firmware do projeto".into(),
+            )),
+            request => self.with_keyboard(|kb| match request {
+                Request::Refresh => kb.read_state().map(Event::State),
+                Request::SyncTime => kb.sync_time(Local::now().naive_local()).map(Event::Config),
+                Request::Upload(job) => {
+                    let UploadJob { screens, show } = *job;
+                    // Se falhar no meio, não se sabe o que ficou.
+                    Stored::unknown().save(&sent_dir);
+                    let (first, rest) = join_screens(&screens)?;
+                    let request = UploadRequest {
+                        slot0: &first,
+                        slot1: &rest,
+                        delay_ms: screens[0].delay_ms,
+                        show: match show {
+                            Target::Clock => DisplayMode::Clock,
+                            Target::Screen(_) => DisplayMode::Slot0,
+                        },
+                    };
+                    // Um evento por ~0,5% basta; são dezenas de milhares de pacotes.
+                    let mut last = usize::MAX;
+                    kb.upload(&request, Local::now().naive_local(), |p| {
+                        let step = (p.fraction() * 200.0) as usize;
+                        if step != last || p.sent == p.total {
+                            last = step;
+                            let _ = events.send(Event::Progress(p));
+                        }
+                    })?;
+                    let layout = layout_of(&screens);
+                    let sent = Sent {
+                        screens,
+                        sent_at: Local::now().format("%d/%m %H:%M").to_string(),
+                    };
+                    match sent.save(&sent_dir) {
+                        Ok(()) => Stored::from_sent(&sent).save(&sent_dir),
+                        Err(e) => warn!(error = %e, "não deu para guardar a cópia do envio"),
                     }
-                })?;
-                let layout = layout_of(&screens);
-                let sent = Sent {
-                    screens,
-                    sent_at: Local::now().format("%d/%m %H:%M").to_string(),
-                };
-                if let Err(e) = sent.save(&sent_dir) {
-                    warn!(error = %e, "não deu para guardar a cópia do envio");
+                    // O envio deixa a primeira tela no slot 0 e o resto junto no slot 1.
+                    show_target(kb, &layout, show).map(Event::Config)
                 }
-                // O envio deixa a primeira tela no slot 0 e o resto junto no slot 1.
-                show_target(kb, &layout, show).map(Event::Config)
-            }
-            _ => unreachable!(),
-        });
-        if writes {
+                _ => unreachable!(),
+            }),
+        };
+        if writes && !self.is_project() {
             // Mesmo se falhou no meio, pode ter gravado algo: conta para o intervalo.
             self.auto.note_write(Instant::now());
         }
@@ -382,7 +619,7 @@ impl Worker {
         // O registro só vale se combinar com as contagens do teclado; senão outro programa
         // regravou as imagens e só dá para contar com os dois slots.
         self.layout = Sent::layout(&self.sent_dir)
-            .filter(|l| l.matches(config))
+            .filter(|l| self.is_project() || l.matches(config))
             .unwrap_or_else(|| Layout::from_config(config));
         self.current = self.layout.locate(config);
         let current = self.current.map(|(t, _)| t);
@@ -397,6 +634,7 @@ impl Worker {
         let hook = hook.unwrap_or_else(|| "?".into());
         let changed = self.last_state != Some(state);
         self.last_state = Some(state);
+        self.recheck_project();
         let target = self.auto.on_state(state);
         // PreToolUse/PostToolUse chegam aos montes; só registra mudanças.
         if changed {
@@ -422,6 +660,20 @@ impl Worker {
         self.emit(Event::Claude(text));
     }
 
+    /// Ver [`PROJECT_STALE`]. Sem resposta, fica como estava: a própria troca vai avisar.
+    fn recheck_project(&mut self) {
+        let fresh = self.project_io.is_some_and(|t| t.elapsed() < PROJECT_STALE);
+        if !self.is_project() || fresh {
+            return;
+        }
+        if let Ok(config) = self.project_config() {
+            if self.layout.locate(&config) != self.current {
+                info!("a tela do teclado mudou por fora do app");
+                self.publish(config);
+            }
+        }
+    }
+
     fn on_usage(&mut self, usage: Usage) {
         if self.usage.as_ref() == Some(&usage) {
             return;
@@ -440,7 +692,7 @@ impl Worker {
             return;
         }
         let say = |w: &Self, text: &str| w.emit(Event::Status(text.to_string()));
-        if !matches!(self.conn, Conn::Connected | Conn::Simulated) {
+        if !self.can_upload() {
             if force {
                 say(self, "Teclado não conectado.");
             }
@@ -537,7 +789,7 @@ impl Worker {
         let Some((target @ Target::Screen(i), step)) = self.current else {
             return;
         };
-        if !matches!(self.conn, Conn::Connected | Conn::Simulated) {
+        if !self.can_show() {
             return;
         }
         let next = self.layout.step_now(i);
@@ -545,8 +797,7 @@ impl Worker {
             return;
         }
         self.clock_tried = Some((target, next));
-        let layout = self.layout.clone();
-        match self.with_keyboard(|kb| show_target(kb, &layout, target)) {
+        match self.show(target) {
             Ok(config) => {
                 debug!(step = next, "relógio do app avançou");
                 let event = Event::Config(config);
@@ -559,7 +810,7 @@ impl Worker {
 
     /// Aplica a troca pendente quando o intervalo permite.
     fn drive_auto(&mut self) {
-        if !matches!(self.conn, Conn::Connected | Conn::Simulated) {
+        if !self.can_show() {
             return;
         }
         let Poll::WriteNow(target, state) = self.auto.poll(self.current_target(), Instant::now())
@@ -578,8 +829,15 @@ impl Worker {
             )));
             return;
         }
-        let result = self.with_keyboard(|kb| show_target(kb, &layout, target));
-        self.auto.note_write(Instant::now());
+        let result = self.show(target);
+        if self.is_project() {
+            // Só muda a RAM do teclado, sem desgaste: não precisa de intervalo entre trocas.
+            if result.is_err() {
+                self.auto.retry(target, state, Instant::now());
+            }
+        } else {
+            self.auto.note_write(Instant::now());
+        }
         let now = Local::now().format("%H:%M:%S");
         match result {
             Ok(config) => {

@@ -16,8 +16,12 @@ Code), mostra relógios e acerta a hora. É um `.exe` só, feito em Rust, sem in
 ## Requisitos
 
 - Windows 10 ou 11, 64 bits.
-- GMK87 ligado **pelo cabo USB**. Pelo receptor 2.4G e pelo Bluetooth a tela não é
-  configurável (com o receptor, o app avisa para conectar o cabo).
+- GMK87 ligado **pelo cabo USB**. Com o firmware original, pelo receptor 2.4G e pelo Bluetooth a
+  tela não é configurável.
+- Com o firmware modificado deste projeto (`firmware/`), a troca de tela, inclusive a automática do
+  Claude Code, e o envio de imagens e GIFs funcionam também pelo receptor 2.4G. Só os quadros que
+  mudaram são regravados: cerca de 1 s por quadro de animação e 9 s por foto. Acertar a hora ainda
+  não funciona com ele.
 - Firmware até a V0105. Os mais novos usam outro formato de configuração, e o app se recusa a
   gravar neles.
 - Não deixe o app oficial aberto ao mesmo tempo: os dois falariam com a mesma interface.

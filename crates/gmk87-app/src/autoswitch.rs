@@ -75,6 +75,13 @@ impl AutoSwitch {
         self.last_write = Some(at);
     }
 
+    /// A troca não chegou ao teclado (dormindo, sem cabo): tenta de novo depois do intervalo, se
+    /// nenhum estado mais novo aparecer antes.
+    pub fn retry(&mut self, target: Target, state: ClaudeState, at: Instant) {
+        self.pending.get_or_insert((target, state));
+        self.last_write = Some(at);
+    }
+
     /// O usuário escolheu um modo na mão: isso vale até o estado do Claude mudar.
     pub fn choose_manually(&mut self) {
         self.manual = true;
@@ -254,5 +261,27 @@ mod tests {
             a.poll(Some(Target::Screen(1)), t0 + 31 * s),
             Poll::WriteNow(Target::Screen(0), ClaudeState::Working)
         );
+    }
+
+    #[test]
+    fn failed_switch_is_retried_after_the_interval_unless_a_newer_state_came() {
+        let t0 = Instant::now();
+        let mut a = AutoSwitch::new(settings(10));
+        a.on_state(ClaudeState::Working);
+        let Poll::WriteNow(target, state) = a.poll(None, t0) else {
+            panic!("deveria trocar");
+        };
+        a.retry(target, state, t0);
+        assert_eq!(
+            a.poll(None, t0),
+            Poll::WaitUntil(t0 + Duration::from_secs(10))
+        );
+        assert_eq!(
+            a.poll(None, t0 + Duration::from_secs(10)),
+            Poll::WriteNow(target, state)
+        );
+        a.on_state(ClaudeState::Idle);
+        a.retry(target, state, t0);
+        assert_eq!(a.pending().map(|p| p.1), Some(ClaudeState::Idle));
     }
 }

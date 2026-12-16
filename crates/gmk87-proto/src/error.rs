@@ -37,6 +37,12 @@ pub enum Error {
     )]
     UnsupportedFirmware(u16),
 
+    #[error("este teclado não está com o firmware do projeto")]
+    NotProjectFirmware,
+
+    #[error("imagem recebida com erro pelo teclado ({0})")]
+    Checksum(String),
+
     #[error("erro na imagem: {0}")]
     Image(String),
 

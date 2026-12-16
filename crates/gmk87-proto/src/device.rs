@@ -14,7 +14,8 @@ pub const VENDOR_ID: u16 = 0x320F;
 /// PID do teclado ligado por cabo.
 pub const PRODUCT_ID: u16 = 0x5055;
 /// PID do receptor 2.4G. Ele mostra a interface de configuração, mas o firmware do teclado não
-/// atende os comandos da tela sem cabo (PROTOCOLO.md §8).
+/// atende os comandos da tela sem cabo (PROTOCOLO.md §8). Só o firmware do projeto troca a tela por
+/// ele ([`crate::project`]).
 pub const RECEIVER_PRODUCT_ID: u16 = 0x5088;
 /// Última revisão de firmware em que gravar a config de 48 bytes é sabidamente correto. As mais
 /// novas (V0111, V0112) têm 64 bytes (`docs/PESQUISA_HARDWARE.md`).
@@ -153,15 +154,28 @@ fn open_path(api: &HidApi, interface: &HidInterface) -> Result<HidDevice> {
 
 /// Abre a interface VIA do teclado ligado por cabo (só para ler, ver [`crate::via`]).
 pub fn open_via() -> Result<HidVia> {
+    open_via_of(PRODUCT_ID)
+}
+
+/// Abre a interface VIA para o firmware do projeto: a do cabo ou a do receptor 2.4G.
+pub fn open_project(wireless: bool) -> Result<HidVia> {
+    open_via_of(if wireless {
+        RECEIVER_PRODUCT_ID
+    } else {
+        PRODUCT_ID
+    })
+}
+
+fn open_via_of(product_id: u16) -> Result<HidVia> {
     let api = api()?;
     let chosen = api
         .device_list()
         .map(to_interface)
         .find(|i| {
-            i.vendor_id == VENDOR_ID && i.product_id == PRODUCT_ID && i.usage_page == VIA_USAGE_PAGE
+            i.vendor_id == VENDOR_ID && i.product_id == product_id && i.usage_page == VIA_USAGE_PAGE
         })
         .ok_or(Error::NotFound)?;
-    info!(path = %chosen.path, "abrindo interface VIA");
+    debug!(path = %chosen.path, "abrindo interface VIA");
     Ok(HidVia(open_path(&api, &chosen)?))
 }
 

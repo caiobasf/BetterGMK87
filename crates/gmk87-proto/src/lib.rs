@@ -12,19 +12,22 @@
 pub mod config;
 pub mod device;
 pub mod error;
+pub mod frame_codec;
 pub mod image;
 pub mod keyboard;
 pub mod mock;
 pub mod packet;
+pub mod project;
+pub mod project_upload;
 pub mod transport;
 pub mod upload;
 pub mod via;
 
 pub use config::{Config, DeviceInfo, DisplayMode, Window, CONFIG_LEN, INFO_LEN};
 pub use device::{
-    list_interfaces, open_keyboard, open_via, HidInterface, HidTransport, HidVia, ListFilter,
-    CONFIG_INTERFACE, CONFIG_USAGE_PAGE, MAX_WRITABLE_REVISION, PRODUCT_ID, RECEIVER_PRODUCT_ID,
-    VENDOR_ID,
+    list_interfaces, open_keyboard, open_project, open_via, HidInterface, HidTransport, HidVia,
+    ListFilter, CONFIG_INTERFACE, CONFIG_USAGE_PAGE, MAX_WRITABLE_REVISION, PRODUCT_ID,
+    RECEIVER_PRODUCT_ID, VENDOR_ID,
 };
 pub use error::{Error, Result};
 pub use image::{Animation, Fit, LoadOptions};
