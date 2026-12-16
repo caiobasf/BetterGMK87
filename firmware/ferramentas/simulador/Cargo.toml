@@ -1,0 +1,16 @@
+[package]
+name = "simulador"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+gmk87-proto = { path = "../../../crates/gmk87-proto" }
+gravador = { path = "../gravador" }
+
+[profile.release]
+debug-assertions = true
+overflow-checks = false
+
+# Fora do workspace do app: é ferramenta da frente de firmware.
+[workspace]

@@ -1,0 +1,149 @@
+//! Comandos `04 02` (confirmar) e `04 03` (voltar): em qualquer corte de energia, o banco que o chip
+//! escolher tem de ter um firmware inteiro, e o antigo tem de poder voltar.
+
+use crate::cpu::{Cpu, Parada};
+use crate::flash::{sorteia, Fase, Flash};
+use crate::{antigo_falso, via, Cenario, BANCO, MARCA, RELOGIO, SYS_INIT};
+
+const CONFIRMAR: [u8; 5] = [4, 2, b'S', b'I', b'M'];
+const VOLTAR: [u8; 5] = [4, 3, b'V', b'O', b'L'];
+
+impl Cenario {
+    /// Liga a imagem nova, manda o pedido (com corte opcional) e devolve a flash e a resposta.
+    fn pede(
+        &self,
+        f: Flash,
+        pedido: &[u8],
+        corte: Option<(usize, Fase, u64)>,
+    ) -> Result<(Flash, Option<u8>), String> {
+        let (mem, estado) = (f.mem, f.estado);
+        let mut f = Flash::nova(mem);
+        f.estado = estado;
+        let (n, a) = (self.novo_em, self.antigo_em());
+        f.permitido = vec![n..n + 0x1000, n + 0x3_0000..n + 0x3_2000, a..a + 0x1000];
+        let mut cpu = Cpu::nova(&mut f, n as u32);
+        cpu.roda(RELOGIO, &[SYS_INIT])
+            .map_err(|e| format!("{e:?}"))?;
+        cpu.flash.operacoes = 0;
+        cpu.flash.corte = corte;
+        match via(&mut cpu, pedido) {
+            Ok(r) => {
+                assert_eq!(r[..2], pedido[..2]);
+                Ok((f, Some(r[2])))
+            }
+            Err(Parada::Corte) => Ok((f, None)),
+            Err(Parada::Erro(e)) => Err(e),
+        }
+    }
+
+    fn novo_inteiro(&self, f: &Flash) -> bool {
+        let m = &f.mem[self.novo_em..][..self.nova.len()];
+        m[..MARCA] == self.nova[..MARCA] && m[MARCA + 1..] == self.nova[MARCA + 1..]
+    }
+
+    /// Onde o chip ligaria, com a garantia de que ali há um firmware inteiro.
+    fn liga_inteiro(&self, f: &Flash) -> Result<usize, String> {
+        let b = self.banco_de_boot(f).ok_or("MORTO: nenhum banco ativo")?;
+        let ok = if b == self.novo_em {
+            self.novo_inteiro(f)
+        } else {
+            self.antigo_perfeito(f)
+        };
+        // Único caso sem defesa, o mesmo da volta automática: marca lida 0x4B no meio do apagamento.
+        if ok || f.meio_apagado == Some(b) {
+            Ok(b)
+        } else {
+            Err(format!("banco {b:#x} ativo e incompleto"))
+        }
+    }
+
+    /// De qualquer estado em que a nova liga, pedir a volta tem de dar no antigo perfeito.
+    fn volta_de(&self, f: Flash) -> Result<(), String> {
+        let (f, r) = self.pede(f, &VOLTAR, None)?;
+        if r != Some(0) || !self.antigo_perfeito(&f) || f.mem[self.novo_em + MARCA] == 0x4B {
+            return Err(format!("a volta pedida falhou: {r:?}"));
+        }
+        Ok(())
+    }
+}
+
+pub fn testa(nova: &[u8], novo_em: usize, prefere: usize) -> Result<(), String> {
+    let c = Cenario {
+        nova: nova.to_vec(),
+        antigo: antigo_falso(0x3A34, 11),
+        novo_em,
+        prefere,
+    };
+    let mut s = 0xBEEF ^ (novo_em + prefere / 2) as u64;
+
+    // Palavra errada não faz nada.
+    for ruim in [
+        [4, 2, b'V', b'O', b'L'],
+        [4, 3, b'S', b'I', b'M'],
+        [4, 2, 0, 0, 0],
+    ] {
+        let (f, r) = c.pede(c.recem_atualizado(), &ruim, None)?;
+        assert_eq!((r, f.operacoes), (Some(1), 0));
+    }
+    // Confirmar, religar três vezes, voltar.
+    let (mut f, r) = c.pede(c.recem_atualizado(), &CONFIRMAR, None)?;
+    assert_eq!(r, Some(0));
+    let ops_confirma = f.operacoes;
+    let mut guardado = c.antigo.clone();
+    guardado[MARCA] = 0;
+    for _ in 0..3 {
+        assert_eq!(c.liga_inteiro(&f)?, novo_em);
+        assert!(
+            f.mem[c.antigo_em()..][..guardado.len()] == guardado,
+            "antigo não preservado"
+        );
+        f = c.liga(f, None)?.0;
+        assert_eq!(f.operacoes, 0, "gravou ao ligar depois de confirmada");
+    }
+    let confirmado = || Ok::<_, String>(c.pede(c.recem_atualizado(), &CONFIRMAR, None)?.0);
+    let (f, r) = c.pede(f, &VOLTAR, None)?;
+    assert_eq!(r, Some(0));
+    let ops_volta = f.operacoes;
+    assert!(c.antigo_perfeito(&f) && c.liga_inteiro(&f)? == c.antigo_em());
+
+    // Cortes em todas as operações dos dois comandos.
+    let mut cortes = 0;
+    for (pedido, total) in [(&CONFIRMAR, ops_confirma), (&VOLTAR, ops_volta)] {
+        for op in 0..total {
+            for fase in [Fase::Antes, Fase::Durante, Fase::Durante, Fase::Depois] {
+                let inicio = if pedido == &CONFIRMAR {
+                    c.recem_atualizado()
+                } else {
+                    confirmado()?
+                };
+                let (f, r) = c.pede(inicio, pedido, Some((op, fase, sorteia(&mut s))))?;
+                assert_eq!(r, None);
+                let onde = |e| format!("{pedido:?} operação {op} {fase:?}: {e}");
+                if c.liga_inteiro(&f).map_err(onde)? == novo_em {
+                    // A nova liga: ou confirmada, ou ainda em teste (e aí volta sozinha).
+                    let (f, _) = c.liga(f, None).map_err(onde)?;
+                    if c.liga_inteiro(&f).map_err(onde)? == novo_em {
+                        c.volta_de(f).map_err(onde)?;
+                    }
+                }
+                cortes += 1;
+            }
+        }
+    }
+    println!("confirmar/voltar, nova em {novo_em:#x}, chip prefere {prefere:#x}: {ops_confirma}+{ops_volta} operações, {cortes} cortes; sempre um firmware inteiro, e a volta funciona");
+    Ok(())
+}
+
+/// Sem o antigo para garantir, confirmar é recusado sem gravar.
+pub fn sem_antigo(nova: &[u8], outro: &[u8]) -> Result<(), String> {
+    let c = Cenario {
+        nova: nova.to_vec(),
+        antigo: outro.to_vec(),
+        novo_em: BANCO,
+        prefere: 0,
+    };
+    let (f, r) = c.pede(c.recem_atualizado(), &CONFIRMAR, None)?;
+    assert_eq!((r, f.operacoes), (Some(1), 0));
+    println!("confirmar sem o V0105 no chip: recusado, nada gravado");
+    Ok(())
+}
