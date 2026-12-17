@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = ["crates/gmk87-proto", "crates/gmk87-cli", "crates/gmk87-app"]
+exclude = ["firmware"]
 
 [workspace.package]
 version = "0.1.0"

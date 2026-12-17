@@ -57,7 +57,31 @@ pub const FACTORY: [u16; 120] = [
 pub const NONE: u16 = 0;
 
 /// Nome curto, para a tecla desenhada.
+/// Primeiro código de macro: `0x5F12` no VIA 9 e `0x7702` no 11 (lido no V0111, `0x2000C430`).
+const MACRO_V9: u16 = 0x5F12;
+const MACRO_V11: u16 = 0x7702;
+
+/// Código da macro `i` (0–15) no protocolo VIA do teclado.
+pub fn macro_code(protocol: u16, i: u8) -> u16 {
+    if protocol >= 11 {
+        MACRO_V11 + u16::from(i)
+    } else {
+        MACRO_V9 + u16::from(i)
+    }
+}
+
+/// Qual macro o código toca, nos dois protocolos.
+pub fn macro_index(code: u16) -> Option<u8> {
+    [MACRO_V9, MACRO_V11]
+        .into_iter()
+        .find(|&base| (base..base + 16).contains(&code))
+        .map(|base| (code - base) as u8)
+}
+
 pub fn short(code: u16) -> String {
+    if let Some(i) = macro_index(code) {
+        return format!("M{}", i + 1);
+    }
     let s = match code {
         0 => "",
         0x04..=0x1D => return char::from(b'A' + (code - 4) as u8).to_string(),
@@ -121,6 +145,9 @@ pub fn short(code: u16) -> String {
 
 /// Nome por extenso, para a lista.
 pub fn long(code: u16) -> String {
+    if let Some(i) = macro_index(code) {
+        return format!("Macro {}", i + 1);
+    }
     let s = match code {
         NONE => "Sem função",
         0x2C => "Espaço",
@@ -168,6 +195,17 @@ pub fn long(code: u16) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn macro_codes_follow_the_protocol() {
+        assert_eq!(macro_code(9, 0), 0x5F12);
+        assert_eq!(macro_code(11, 15), 0x7711);
+        assert_eq!(macro_index(0x5F21), Some(15));
+        assert_eq!(macro_index(0x5F22), None);
+        assert_eq!(short(0x7702), "M1");
+        // O Fn do VIA 9 (0x5F10) não é macro.
+        assert_eq!(macro_index(0x5F10), None);
+    }
 
     #[test]
     fn every_offered_key_has_a_name() {

@@ -1532,6 +1532,7 @@ name = "gmk87-proto"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "gravador",
  "hidapi",
  "image",
  "thiserror 2.0.21",
@@ -1547,6 +1548,13 @@ dependencies = [
  "glib-sys",
  "libc",
  "system-deps",
+]
+
+[[package]]
+name = "gravador"
+version = "0.1.0"
+dependencies = [
+ "hidapi",
 ]
 
 [[package]]

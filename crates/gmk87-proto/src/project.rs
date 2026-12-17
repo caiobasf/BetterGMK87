@@ -18,9 +18,15 @@ const IDENTIFY: u8 = 0x00;
 const SHOW: u8 = 0x01;
 const SIGNATURE: &[u8] = b"KS";
 const FEATURE_SHOW: u8 = 1;
+/// Leitura da flash do chip (VIA `0x03`).
+const FEATURE_READ_FLASH: u8 = 2;
+/// Leitura da memória de imagens (`04 1A`/`04 1B`, v5).
+const FEATURE_READ_IMAGES: u8 = 16;
 const FEATURE_UPLOAD: u8 = 8;
 const FEATURE_LIGHTS: u8 = 32;
 const FEATURE_VIDEO: u8 = 64;
+/// LED lateral e regravação dos desenhos do sistema (v7).
+const FEATURE_SIDE: u8 = 128;
 /// Ida e volta medida no 2.4G: 5–19 ms. Sem resposta, o teclado costuma estar dormindo.
 const TIMEOUT: Duration = Duration::from_millis(400);
 
@@ -38,6 +44,16 @@ pub struct ProjectInfo {
     pub can_play: bool,
     /// Config da tela em uso: só modo, contagens e atraso; o resto é zero.
     pub config: Config,
+    /// Muda o LED lateral na hora.
+    pub can_side: bool,
+    /// Regrava os desenhos do sistema (fundo e relógio).
+    pub can_system: bool,
+    /// Lê a flash do chip, para a cópia de segurança.
+    pub can_read_flash: bool,
+    /// Lê a memória de imagens.
+    pub can_read_images: bool,
+    /// Recursos da v8 em diante (byte 12); zero nas anteriores.
+    pub features2: crate::project_store::Features2,
 }
 
 /// Pergunta quem é. [`Error::NotProjectFirmware`] se o teclado respondeu, mas é outro firmware.
@@ -58,6 +74,11 @@ pub fn identify(port: &mut impl ViaPort) -> Result<ProjectInfo> {
         can_upload: r[5] & FEATURE_UPLOAD != 0,
         can_light: r[5] & FEATURE_LIGHTS != 0,
         can_play: r[5] & FEATURE_VIDEO != 0,
+        can_side: r[5] & FEATURE_SIDE != 0,
+        can_read_flash: r[5] & FEATURE_READ_FLASH != 0,
+        can_read_images: r[5] & FEATURE_READ_IMAGES != 0,
+        can_system: r[5] & FEATURE_SIDE != 0 && r[5] & FEATURE_UPLOAD != 0,
+        features2: crate::project_store::Features2(if r[4] >= 8 { r[12] } else { 0 }),
         config,
     })
 }

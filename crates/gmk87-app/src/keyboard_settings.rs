@@ -1,8 +1,10 @@
 //! Luzes e teclas escolhidas pelo usuário. O firmware do projeto não as grava: o app guarda e aplica
 //! de novo quando o teclado reconecta.
 
-use gmk87_proto::lighting::{Lighting, Rgb, LEDS};
+use gmk87_proto::lighting::{Lighting, Rgb, SideLight, LEDS};
 use serde::{Deserialize, Serialize};
+
+use crate::gradient::Gradient;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Remap {
@@ -11,6 +13,48 @@ pub struct Remap {
     pub code: u16,
     /// Função que a tecla tinha, para restaurar.
     pub original: u16,
+}
+
+/// LED lateral, embaixo do Page Down.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SideSettings {
+    /// O usuário já escolheu aqui. Antes disso, o app não mexe nele.
+    pub set: bool,
+    pub mode: u8,
+    pub brightness: u8,
+    pub rainbow: bool,
+    pub color: Rgb,
+}
+
+impl Default for SideSettings {
+    fn default() -> Self {
+        let mut s = Self {
+            set: false,
+            mode: 0,
+            brightness: 0,
+            rainbow: false,
+            color: [0; 3],
+        };
+        s.set_light(&SideLight::default());
+        s
+    }
+}
+
+impl SideSettings {
+    pub fn light(&self) -> SideLight {
+        SideLight {
+            mode: self.mode,
+            brightness: self.brightness,
+            rainbow: self.rainbow,
+            color: self.color,
+        }
+    }
+
+    pub fn set_light(&mut self, l: &SideLight) {
+        (self.mode, self.brightness, self.rainbow, self.color) =
+            (l.mode, l.brightness, l.rainbow, l.color);
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -26,6 +70,9 @@ pub struct KeyboardSettings {
     /// Cor de cada tecla, na ordem dos LEDs.
     key_colors: Vec<Rgb>,
     pub remaps: Vec<Remap>,
+    /// Último degradê usado na pintura por tecla.
+    pub gradient: Gradient,
+    pub side: SideSettings,
 }
 
 impl Default for KeyboardSettings {
@@ -39,6 +86,8 @@ impl Default for KeyboardSettings {
             color: [0; 3],
             key_colors: vec![[0, 160, 170]; LEDS],
             remaps: Vec::new(),
+            gradient: Gradient::default(),
+            side: SideSettings::default(),
         };
         s.set_lighting(&Lighting::default());
         s

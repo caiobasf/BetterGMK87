@@ -1,9 +1,13 @@
 //! Página "Luzes": efeitos, cor, brilho e velocidade, e a pintura tecla a tecla.
 
 use eframe::egui::{self, vec2, Align2, Color32, CornerRadius, Sense, Stroke, StrokeKind};
-use gmk87_proto::lighting::{Lighting, Rgb, EFFECTS, LEDS, MAX_BRIGHTNESS, MAX_SPEED, PER_KEY};
+use gmk87_proto::lighting::{
+    Lighting, Rgb, EFFECTS, LEDS, MAX_BRIGHTNESS, MAX_SPEED, PER_KEY, SIDE_BREATHING, SIDE_MODES,
+    SIDE_OFF, SIDE_SPECTRUM, SIDE_STEADY, SIDE_WAVE,
+};
 
 use crate::app::GmkApp;
+use crate::gradient::{Direction, MAX_STOPS, PRESETS};
 use crate::worker::Conn;
 use crate::{board, effects, theme};
 
@@ -69,7 +73,38 @@ impl GmkApp {
         )
     }
 
+    /// Cor do LED lateral agora, para o teclado desenhado. O ritmo é aproximado.
+    pub fn side_color(&self) -> Color32 {
+        let s = &self.settings.keyboard.side;
+        let t = self.clock.elapsed().as_secs_f32();
+        let base = match s.mode {
+            SIDE_OFF => return Color32::BLACK,
+            SIDE_SPECTRUM => crate::gradient::hue(t * 60.0),
+            SIDE_BREATHING if s.rainbow => crate::gradient::hue((t / std::f32::consts::PI).floor() * 50.0),
+            SIDE_WAVE if s.rainbow => crate::gradient::hue(t * 90.0),
+            _ if s.rainbow => [255, 60, 200],
+            _ => s.color,
+        };
+        // Fixo com uma cor: o firmware usa o brilho das teclas.
+        let brightness = if s.mode == SIDE_STEADY && !s.rainbow {
+            self.settings.keyboard.brightness
+        } else {
+            s.brightness
+        };
+        let mut level = (f32::from(brightness) / f32::from(MAX_BRIGHTNESS)).powf(0.6);
+        match s.mode {
+            SIDE_BREATHING => level *= 0.5 - 0.5 * (t * 2.0).cos(),
+            SIDE_WAVE => level *= 0.55 + 0.45 * (t * 3.0).sin(),
+            _ => {}
+        }
+        let [r, g, b] = base.map(|v| (f32::from(v) * level) as u8);
+        Color32::from_rgb(r, g, b)
+    }
+
     pub fn lights_touch(&mut self, touch: &board::Touch) {
+        if touch.side {
+            self.side_focus = true;
+        }
         let k = &mut self.settings.keyboard;
         let led = touch
             .pressed
@@ -99,11 +134,17 @@ impl GmkApp {
                 });
                 ui.add_space(6.0);
                 ui.allocate_ui(vec2(side, 0.0), |ui| {
-                    ui.vertical(|ui| self.light_controls(ui, support, &mut l));
+                    ui.vertical(|ui| {
+                        self.light_controls(ui, support, &mut l);
+                        ui.add_space(10.0);
+                        self.side_controls(ui, support);
+                    });
                 });
             });
         } else {
             self.light_controls(ui, support, &mut l);
+            ui.add_space(8.0);
+            self.side_controls(ui, support);
             ui.add_space(8.0);
             self.effect_grid(ui, support, &mut l);
         }
@@ -230,6 +271,7 @@ impl GmkApp {
             }
         });
         ui.add_space(8.0);
+        self.saved_note(ui);
         match (&self.keyboard_error, support) {
             (Some(e), _) => ui.colored_label(theme::RED, format!("O teclado não aceitou: {e}")),
             (None, Support::None) => ui.colored_label(
@@ -237,10 +279,83 @@ impl GmkApp {
                 "Sem teclado: a escolha vale assim que ele conectar.",
             ),
             (None, Support::Config) => ui.weak("Gravado no teclado pelo cabo."),
+            (None, _) if matches!(self.conn, Conn::Project { features2, .. } if features2.save()) => {
+                ui.weak("Salvo no teclado alguns segundos depois da última mudança.")
+            }
             (None, _) => {
                 ui.weak("O teclado esquece isto ao desligar. Com o app aberto, ele volta sozinho.")
             }
         };
+    }
+
+    /// LED lateral, embaixo do Page Down.
+    fn side_controls(&mut self, ui: &mut egui::Ui, support: Support) {
+        let before = self.settings.keyboard.side;
+        let mut s = before;
+        let response = theme::card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                let (rect, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
+                theme::icon(ui.painter(), rect, theme::Icon::Side, theme::MUTED);
+                ui.label(egui::RichText::new("LED lateral").font(theme::legend(15.5)));
+                ui.label(egui::RichText::new("embaixo do Page Down").small().color(theme::MUTED));
+            });
+            ui.horizontal_wrapped(|ui| {
+                for (mode, name) in SIDE_MODES {
+                    ui.selectable_value(&mut s.mode, mode, name);
+                }
+            });
+            if s.mode != SIDE_OFF {
+                if s.mode == SIDE_STEADY && !s.rainbow {
+                    ui.weak("No modo fixo com uma cor, o brilho é o das teclas.");
+                } else {
+                    theme::steps(ui, "Brilho", &mut s.brightness, 0..=MAX_BRIGHTNESS);
+                }
+            }
+            if s.mode != SIDE_OFF && s.mode != SIDE_SPECTRUM {
+                ui.horizontal(|ui| {
+                    ui.selectable_value(&mut s.rainbow, false, "Uma cor");
+                    ui.selectable_value(&mut s.rainbow, true, "Arco-íris");
+                });
+                if s.rainbow {
+                    ui.weak(match s.mode {
+                        SIDE_WAVE => "O arco-íris passa pelos 3 LEDs.",
+                        SIDE_BREATHING => "A cor muda a cada respiração.",
+                        _ => "Os 3 LEDs ficam com cores diferentes.",
+                    });
+                } else {
+                    let mut color = s.color;
+                    if swatches(ui, &mut color) {
+                        s.color = color;
+                    }
+                }
+            }
+            match (&self.side_error, support) {
+                (Some(e), _) => {
+                    ui.colored_label(theme::RED, format!("O teclado não aceitou: {e}"));
+                }
+                (None, Support::Config) => {
+                    ui.weak("Gravado na config pelo cabo; pode só aparecer depois de religar o teclado.");
+                }
+                (None, Support::Full | Support::Basic) if !self.side_live() => {
+                    ui.colored_label(
+                        theme::ORANGE,
+                        "Este firmware do projeto não muda o LED lateral (precisa da v7). A \
+                         escolha fica guardada; no teclado, use Fn+Page Up e Fn+Page Down.",
+                    );
+                }
+                _ => {}
+            }
+        });
+        if std::mem::take(&mut self.side_focus) {
+            response.response.scroll_to_me(Some(egui::Align::Center));
+            response.response.highlight();
+        }
+        if s != before {
+            s.set = true;
+            self.settings.keyboard.side = s;
+            self.keyboard_dirty = true;
+        }
     }
 
     fn paint_tools(&mut self, ui: &mut egui::Ui) {
@@ -267,6 +382,94 @@ impl GmkApp {
                 self.settings.keyboard.paint(led, color);
             }
             self.lights_changed();
+        }
+        ui.add_space(10.0);
+        ui.separator();
+        ui.add_space(4.0);
+        self.gradient_tools(ui);
+    }
+
+    /// Degradê ou arco-íris parado, pintado pela posição de cada tecla.
+    fn gradient_tools(&mut self, ui: &mut egui::Ui) {
+        theme::section(ui, "Degradê", "cores paradas, pela posição da tecla");
+        let mut g = self.settings.keyboard.gradient.clone();
+        ui.horizontal_wrapped(|ui| {
+            for (name, stops) in PRESETS {
+                let selected = if stops.is_empty() {
+                    g.rainbow
+                } else {
+                    !g.rainbow && g.stops == stops
+                };
+                if ui.selectable_label(selected, name).clicked() {
+                    g.rainbow = stops.is_empty();
+                    if !stops.is_empty() {
+                        g.stops = stops.to_vec();
+                    }
+                }
+            }
+        });
+        if !g.rainbow {
+            ui.horizontal(|ui| {
+                ui.label("Cores");
+                ui.spacing_mut().interact_size = vec2(34.0, 28.0);
+                let mut remove = None;
+                let n = g.stops.len();
+                for (i, stop) in g.stops.iter_mut().enumerate() {
+                    let r = ui.color_edit_button_srgb(stop);
+                    if n > 2 && r.secondary_clicked() {
+                        remove = Some(i);
+                    }
+                    r.on_hover_text("Clique para mudar; botão direito tira a cor");
+                }
+                if let Some(i) = remove {
+                    g.stops.remove(i);
+                }
+                if g.stops.len() < MAX_STOPS && ui.button("+").on_hover_text("Mais uma cor").clicked()
+                {
+                    let last = *g.stops.last().unwrap_or(&[255, 255, 255]);
+                    g.stops.push(last);
+                }
+            });
+        }
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Direção");
+            for d in Direction::ALL {
+                ui.selectable_value(&mut g.direction, d, d.label());
+            }
+            ui.checkbox(&mut g.reverse, "Inverter");
+        });
+        // Faixa com o degradê, para ver antes de aplicar.
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 14.0), Sense::hover());
+        let steps = 48;
+        for k in 0..steps {
+            let t0 = k as f32 / steps as f32;
+            let c = g.at(t0 + 0.5 / steps as f32);
+            let x0 = rect.left() + rect.width() * t0;
+            let x1 = rect.left() + rect.width() * (k + 1) as f32 / steps as f32 + 0.5;
+            let part = egui::Rect::from_min_max(egui::pos2(x0, rect.top()), egui::pos2(x1, rect.bottom()));
+            ui.painter().rect_filled(part, 0.0, Color32::from_rgb(c[0], c[1], c[2]));
+        }
+        ui.painter().rect_stroke(rect, 3.0, Stroke::new(1.0, theme::LINE), StrokeKind::Outside);
+        let mut apply = None;
+        ui.horizontal_wrapped(|ui| {
+            if ui.add(theme::primary("Aplicar em todas")).clicked() {
+                apply = Some((0..LEDS as u8).collect::<Vec<u8>>());
+            }
+            for (name, leds) in GROUPS {
+                if ui.button(name).clicked() {
+                    apply = Some(leds.to_vec());
+                }
+            }
+        });
+        if let Some(leds) = apply {
+            for (led, color) in g.paint(&leds) {
+                self.settings.keyboard.paint(led, color);
+            }
+            self.lights_changed();
+        }
+        if g != self.settings.keyboard.gradient {
+            self.settings.keyboard.gradient = g;
+            self.keyboard_dirty = true;
         }
     }
 }

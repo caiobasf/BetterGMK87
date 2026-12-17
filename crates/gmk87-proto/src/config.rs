@@ -221,6 +221,13 @@ impl Config {
         self.bytes[offset::UNDERGLOW_RGB..offset::UNDERGLOW_RGB + 3].copy_from_slice(&color);
     }
 
+    pub(crate) fn set_side_light(&mut self, mode: u8, level: u8, rainbow: u8, color: u8) {
+        self.bytes[offset::LED_MODE] = mode;
+        self.bytes[offset::LED_SATURATION] = level;
+        self.bytes[offset::LED_RAINBOW] = rainbow;
+        self.bytes[offset::LED_COLOR] = color;
+    }
+
     pub fn byte(&self, offset: usize) -> u8 {
         self.bytes[offset]
     }

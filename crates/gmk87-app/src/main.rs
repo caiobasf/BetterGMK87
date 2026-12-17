@@ -1,13 +1,13 @@
 //! GMK87 Screen — controla a tela do teclado Zuoya GMK87.
 //!
 //! ```text
-//! gmk87-claude [--sim] [--background] [--page NOME] [--slot0 ARQ] [--slot1 ARQ] [-v|-vv]
+//! gmk87-claude [--sim | --sim-ausente] [--background] [--page NOME] [--slot0 ARQ] [--slot1 ARQ] [-v|-vv]
 //! gmk87-claude event <working|waiting|idle>
 //! gmk87-claude hooks [status|install|remove]
 //! gmk87-claude statusline
 //! ```
 //!
-//! - `--sim`: teclado simulado. `--slot0`/`--slot1`: já põe imagens na lista (nada é enviado sem
+//! - `--sim`: teclado simulado; `--sim-ausente`, simulado mas desligado até escolher um dispositivo. `--slot0`/`--slot1`: já põe imagens na lista (nada é enviado sem
 //!   confirmação). `--background`: começa só com o ícone na bandeja.
 //! - `event`: usado pelos hooks do Claude Code. Avisa o app que está rodando (e o inicia em
 //!   segundo plano, se preciso). Sempre termina rápido e com código 0, para nunca atrapalhar
@@ -22,8 +22,12 @@ mod board;
 mod claude;
 mod claude_page;
 mod clock;
+mod clock_face;
 mod effects;
+mod firmware_backup;
+mod firmware_page;
 mod font;
+mod gradient;
 mod hooks;
 mod hotkey;
 mod ipc;
@@ -82,6 +86,21 @@ fn main() -> eframe::Result {
                 }
             });
         }
+        Some("export-relogio") => {
+            args.next();
+            let from = PathBuf::from(args.next().unwrap_or_default());
+            let out = PathBuf::from(args.next().unwrap_or_else(|| "relogios.png".into()));
+            std::process::exit(match export_clock_faces(&from, &out) {
+                Ok(()) => {
+                    println!("prévias gravadas em {}", out.display());
+                    0
+                }
+                Err(e) => {
+                    eprintln!("erro: {e}");
+                    1
+                }
+            });
+        }
         Some("statusline") => {
             args.next();
             let code = match args.next() {
@@ -94,6 +113,7 @@ fn main() -> eframe::Result {
     }
 
     let mut simulated = false;
+    let mut absent = false;
     let mut background = false;
     let mut page = None;
     let mut verbose = 0u8;
@@ -101,6 +121,7 @@ fn main() -> eframe::Result {
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--sim" => simulated = true,
+            "--sim-ausente" => (simulated, absent) = (true, true),
             "--background" => background = true,
             "--page" => page = args.next(),
             "-v" => verbose += 1,
@@ -158,7 +179,7 @@ fn main() -> eframe::Result {
 
     let settings = AppSettings::load();
     let notify_slot = ctx_slot.clone();
-    let worker = worker::spawn(simulated, &settings, move || {
+    let worker = worker::spawn(simulated, absent, &settings, move || {
         if let Some(ctx) = notify_slot.get() {
             ctx.request_repaint();
         }
@@ -329,6 +350,31 @@ fn run_hooks(action: Option<&str>) -> i32 {
             1
         }
     }
+}
+
+/// `gmk87-claude export-relogio SISTEMA.bin SAIDA.png`: folha com as prévias do relógio do teclado,
+/// uma linha por paleta e uma coluna por estilo de algarismo. Só lê a cópia dos desenhos.
+fn export_clock_faces(from: &std::path::Path, out: &std::path::Path) -> anyhow::Result<()> {
+    use clock_face::{ClockFace, DigitStyle, PALETTES};
+    let original = gmk87_proto::system_image::SystemImage::parse(std::fs::read(from)?)?;
+    let now = chrono::NaiveDate::from_ymd_opt(2026, 12, 17)
+        .and_then(|d| d.and_hms_opt(21, 47, 0))
+        .ok_or_else(|| anyhow::anyhow!("data"))?;
+    let (cols, rows) = (DigitStyle::ALL.len() as u32, PALETTES.len() as u32);
+    let mut sheet = image::RgbImage::from_pixel(cols * 244 + 4, rows * 139 + 4, image::Rgb([40, 40, 40]));
+    for (r, (_, palette)) in PALETTES.iter().enumerate() {
+        for (c, digits) in DigitStyle::ALL.into_iter().enumerate() {
+            let face = ClockFace {
+                palette: *palette,
+                digits,
+                decor: true,
+            };
+            let img = clock_face::preview(&clock_face::build(&original, &face), now);
+            image::imageops::replace(&mut sheet, &img, 4 + c as i64 * 244, 4 + r as i64 * 139);
+        }
+    }
+    sheet.save(out)?;
+    Ok(())
 }
 
 /// `gmk87-claude export-anim PASTA`: grava as cenas do mascote do Claude como GIF (e uma folha com

@@ -17,8 +17,18 @@ pub struct Key {
     w: f32,
 }
 
+impl Key {
+    /// Centro da tecla, em teclas a partir do canto de cima à esquerda.
+    pub fn center(&self) -> (f32, f32) {
+        (self.x + self.w / 2.0, self.y + 0.5)
+    }
+}
+
 /// Botão giratório (a função de apertar).
 pub const KNOB: u8 = 14;
+/// Largura e altura do teclado, em teclas.
+pub const WIDTH_KEYS: f32 = SIZE.x;
+pub const HEIGHT_KEYS: f32 = SIZE.y;
 /// Tamanho em teclas, sem a borda.
 const SIZE: Vec2 = vec2(18.25, 6.25);
 const EDGE: f32 = 0.35;
@@ -86,10 +96,14 @@ pub struct View<'a> {
     pub screen: Option<&'a TextureHandle>,
     /// O que desenhar se não houver imagem: hora do relógio original.
     pub clock: String,
+    /// Cor do LED lateral, embaixo do Page Down (`None`: não desenhar).
+    pub side: Option<Color32>,
 }
 
 #[derive(Default)]
 pub struct Touch {
+    /// Clicou no LED lateral.
+    pub side: bool,
     /// Tecla clicada agora.
     pub clicked: Option<u8>,
     /// Tecla sob o cursor com o botão apertado (para pintar arrastando).
@@ -123,9 +137,9 @@ pub fn show(ui: &mut egui::Ui, width: f32, view: &View<'_>) -> Touch {
     };
 
     // Corpo: lateral e placa.
-    painter.rect_filled(rect, radius(0.3), Color32::from_rgb(47, 53, 55));
+    painter.rect_filled(rect, radius(0.3), Color32::from_rgb(46, 46, 50));
     let plate = rect.shrink(0.11 * unit);
-    painter.rect_filled(plate, radius(0.22), Color32::from_rgb(14, 16, 17));
+    painter.rect_filled(plate, radius(0.22), Color32::from_rgb(13, 13, 14));
 
     let pointer = response.hover_pos().or(response.interact_pointer_pos());
     let down = ui.input(|i| i.pointer.primary_down()) && response.is_pointer_button_down_on();
@@ -161,16 +175,16 @@ pub fn show(ui: &mut egui::Ui, width: f32, view: &View<'_>) -> Touch {
             hovered = Some(key.position);
         }
         let press = if over && down { 0.02 * unit } else { 0.0 };
-        let side = mix(Color32::from_rgb(29, 33, 35), light, 0.34 * l);
+        let side = mix(Color32::from_rgb(30, 30, 33), light, 0.34 * l);
         painter.rect_filled(cap, radius(0.14), side);
         let top = Rect::from_min_max(
             cap.min + vec2(0.09 * unit, 0.05 * unit + press),
             cap.max - vec2(0.09 * unit, 0.15 * unit - press),
         );
         let base = if over {
-            Color32::from_rgb(66, 73, 76)
+            Color32::from_rgb(70, 70, 75)
         } else {
-            Color32::from_rgb(50, 56, 59)
+            Color32::from_rgb(52, 52, 57)
         };
         painter.rect_filled(top, radius(0.1), mix(base, light, 0.13 * l));
         let text = (view.labels)(key.position);
@@ -203,6 +217,32 @@ pub fn show(ui: &mut egui::Ui, width: f32, view: &View<'_>) -> Touch {
                 cap,
                 radius(0.14),
                 Stroke::new(2.0, theme::ACCENT),
+                StrokeKind::Outside,
+            );
+        }
+    }
+
+    // LED lateral: a faixa no vão embaixo do Page Down.
+    let mut side_over = false;
+    if let Some(light) = view.side {
+        let bar = at(17.3, 3.42, 0.9, 0.2);
+        let l = level(light);
+        if l > 0.02 {
+            let glow = Shadow {
+                offset: [0, 0],
+                blur: (0.4 * unit) as u8,
+                spread: (0.06 * unit) as u8,
+                color: light.gamma_multiply(0.85 * l.sqrt()),
+            };
+            painter.add(glow.as_shape(bar, radius(0.1)));
+        }
+        painter.rect_filled(bar, radius(0.1), mix(Color32::from_rgb(40, 40, 44), light, l.sqrt()));
+        side_over = pointer.is_some_and(|p| bar.expand(0.15 * unit).contains(p));
+        if side_over {
+            painter.rect_stroke(
+                bar.expand(2.0),
+                radius(0.12),
+                Stroke::new(1.5, theme::ACCENT),
                 StrokeKind::Outside,
             );
         }
@@ -242,14 +282,14 @@ pub fn show(ui: &mut egui::Ui, width: f32, view: &View<'_>) -> Touch {
     if over {
         hovered = Some(KNOB);
     }
-    painter.circle_filled(c, r, Color32::from_rgb(32, 36, 38));
+    painter.circle_filled(c, r, Color32::from_rgb(34, 34, 37));
     for k in 0..28 {
         let a = std::f32::consts::TAU * k as f32 / 28.0;
         let d = vec2(a.cos(), a.sin());
         painter.line_segment([c + d * r * 0.86, c + d * r], Stroke::new(1.0, theme::LINE));
     }
     let face = if over { 84 } else { 68 };
-    painter.circle_filled(c, r * 0.8, Color32::from_rgb(face, face + 6, face + 8));
+    painter.circle_filled(c, r * 0.8, Color32::from_rgb(face, face, face + 3));
     painter.line_segment(
         [c + vec2(0.0, -r * 0.72), c + vec2(0.0, -r * 0.42)],
         Stroke::new(2.0, theme::TEXT),
@@ -261,7 +301,7 @@ pub fn show(ui: &mut egui::Ui, width: f32, view: &View<'_>) -> Touch {
         painter.circle_filled(c + vec2(r, -r) * 0.7, 0.055 * unit, theme::ACCENT);
     }
 
-    if hovered.is_some() || screen_over {
+    if hovered.is_some() || screen_over || side_over {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     if down {
@@ -270,6 +310,7 @@ pub fn show(ui: &mut egui::Ui, width: f32, view: &View<'_>) -> Touch {
     if response.clicked() {
         touch.clicked = hovered;
         touch.screen = screen_over;
+        touch.side = side_over;
     }
     touch
 }
@@ -300,7 +341,7 @@ pub fn miniature(painter: &egui::Painter, rect: Rect, lights: &[Color32; LEDS]) 
         painter.rect_filled(
             r,
             1.0,
-            mix(Color32::from_rgb(43, 50, 53), light, level(light).sqrt()),
+            mix(Color32::from_rgb(48, 48, 52), light, level(light).sqrt()),
         );
     }
 }

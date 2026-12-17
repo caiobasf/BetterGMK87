@@ -9,9 +9,11 @@
 //! - toda escrita de config é ler → modificar → gravar;
 //! - comando sem ACK vira erro, sem reenvio automático.
 
+pub mod chip;
 pub mod config;
 pub mod device;
 pub mod error;
+pub mod firmware_update;
 pub mod frame_codec;
 pub mod image;
 pub mod keyboard;
@@ -19,7 +21,9 @@ pub mod lighting;
 pub mod mock;
 pub mod packet;
 pub mod project;
+pub mod project_store;
 pub mod project_upload;
+pub mod system_image;
 pub mod transport;
 pub mod upload;
 pub mod via;
@@ -27,7 +31,8 @@ pub mod video;
 
 pub use config::{Config, DeviceInfo, DisplayMode, Window, CONFIG_LEN, INFO_LEN};
 pub use device::{
-    list_interfaces, open_keyboard, open_project, open_via, HidInterface, HidTransport, HidVia,
+    list_interfaces, open_keyboard, open_keyboard_on, open_project, open_project_on, open_via,
+    summarize, DeviceId, DeviceSummary, HidInterface, HidTransport, HidVia,
     ListFilter, CONFIG_INTERFACE, CONFIG_USAGE_PAGE, MAX_WRITABLE_REVISION, PRODUCT_ID,
     RECEIVER_PRODUCT_ID, VENDOR_ID,
 };

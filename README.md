@@ -32,17 +32,22 @@ Rust, sem instalador.
 
 ### O que funciona em cada firmware
 
-| Recurso | Original (V0105), no cabo | Projeto v5 | Projeto v6 |
-|---|---|---|---|
-| Telas, GIFs e troca de tela | sim | sim, também sem cabo | sim, também sem cabo |
-| Efeitos, brilho, velocidade e cor | sim | sim, também sem cabo | sim, também sem cabo |
-| Arco-íris nos efeitos | sim | não | sim |
-| Cor por tecla | não | não | sim |
-| Trocar a função das teclas | não | sim, também sem cabo | sim, também sem cabo |
-| Acertar a hora | sim | não | não |
-| Vídeo na tela | não | não | só no cabo, ainda sem uso no app |
+| Recurso | Original (V0105), no cabo | Projeto v5 | Projeto v6 | Projeto v7 | Projeto v8 |
+|---|---|---|---|---|---|
+| Telas, GIFs e troca de tela | sim | sim, também sem cabo | sim, também sem cabo | sim, também sem cabo | sim, também sem cabo |
+| Efeitos, brilho, velocidade e cor | sim | sim, também sem cabo | sim, também sem cabo | sim, também sem cabo | sim, também sem cabo |
+| Arco-íris nos efeitos | sim | não | sim | sim | sim |
+| Cor por tecla e degradês | não | não | sim | sim | sim |
+| LED lateral | na config, pelo cabo | não | não | sim, também sem cabo | sim, também sem cabo |
+| Relógio do teclado personalizado | não | não | não | sim, também sem cabo | sim, também sem cabo |
+| Trocar a função das teclas | não | sim, também sem cabo | sim, também sem cabo | sim, também sem cabo | sim, também sem cabo |
+| Acertar a hora | sim | não | não | não | sim, também sem cabo |
+| Vídeo na tela | não | não | só no cabo, ainda sem uso no app | só no cabo, ainda sem uso no app | só no cabo, ainda sem uso no app |
+| Ajustes, teclas e macros salvos no teclado | só as luzes, na config | não | não | não | sim |
+| Macros pelo app | não | não | não | não | sim, também sem cabo |
+| Atualizar firmware pelo app, com volta | não | não | não | não | só no cabo |
 
-A **v6 só foi testada no simulador**: nunca foi gravada num teclado. Os controles de luzes e de teclas
+A **v6, a v7 e a v8 só foram testadas no simulador**: nunca foram gravadas num teclado. Os controles de luzes e de teclas
 também foram conferidos só no simulador. As versões e a situação de cada uma estão em
 [`firmware/VERSOES.txt`](firmware/VERSOES.txt).
 
@@ -107,9 +112,21 @@ relógio original e os dois trechos configurados por último.
 
 ![Ícone](assets/icon/gmk87-claude.png)
 
-Abra o `gmk87-claude.exe`. No topo ficam as páginas e, à direita, a conexão. Em **Luzes** e
+Abra o `gmk87-claude.exe`. À esquerda fica a barra com o aparelho conectado e as páginas: as do
+**Teclado** (Luzes, Teclas, Telas, Relógios) e as do **App** (Atalhos, Claude Code). Em **Luzes** e
 **Teclas**, o teclado aparece desenhado com as 85 teclas, a tela e o botão giratório; clicar na
 tela desenhada abre a página **Telas**.
+
+### Sem teclado e escolha do dispositivo
+
+Enquanto nenhum teclado é reconhecido, as páginas do teclado ficam apagadas e não mostram nenhum
+ajuste: só o motivo (não encontrado, dormindo no 2.4 GHz, interface errada) e o botão **Selecionar
+dispositivo**. O mesmo botão abre ao clicar no cartão do aparelho, no alto da barra.
+
+A lista mostra os aparelhos HID ligados (marque **Mostrar todos** para ver os que não parecem
+teclado), com VID:PID e as interfaces que o app sabe usar: a da tela (`0xFF1C`) e a VIA (`0xFF60`).
+Escolhido um, o app só fala com ele, e a escolha fica salva; **Automático** volta a procurar o GMK87
+sozinho, pelo cabo ou pelo receptor.
 
 ### Luzes
 
@@ -121,12 +138,30 @@ Nos efeitos, o teclado usa a mais próxima das 256 cores que conhece.
 Em **Cor por tecla**, escolha a cor e clique ou arraste sobre as teclas. Há botões para pintar todas,
 WASD, setas, fileira F, números ou letras.
 
+**Degradê:** ainda em Cor por tecla, escolha um pronto (Arco-íris, Pôr do sol, Oceano, Fogo, Aurora,
+Doce) ou monte o seu com 2 a 4 cores (botão direito tira uma cor), a direção (horizontal, vertical,
+diagonal ou do centro) e se inverte. A faixa mostra o resultado; **Aplicar em todas** ou num grupo
+pinta cada tecla com a cor do lugar dela. As cores ficam paradas.
+
+**LED lateral** (os 3 LEDs embaixo do Page Down; clicar nele no teclado desenhado leva aos ajustes):
+Fixo, Respiração, Onda, Arco-íris girando ou Apagado, com brilho e uma cor ou arco-íris. No modo
+fixo com uma cor, o brilho é o das teclas. Muda na hora só com o firmware do projeto **v7**; nas
+outras versões do projeto a escolha fica guardada (no teclado, Fn+Page Up troca o modo e Fn+Page
+Down, a cor). No firmware original vai na config, pelo cabo, e pode só aparecer depois de religar.
+
 ### Teclas
 
 Clique em uma tecla, ou no botão giratório, e escolha o que ela faz, com e sem Fn. Um ponto marca as
 trocadas; dá para restaurar uma ou todas. A tecla Fn não pode ser trocada.
 
-Com o firmware do projeto, luzes e teclas ficam só na memória temporária do teclado e se perdem ao
+**Macros:** a página Teclas lista as 16 macros do teclado; cada uma digita um texto (letras sem acento,
+números e sinais). Com a v8, **Gravar macros** manda as novas, e "Macro N" aparece na lista de funções
+de cada tecla. Macros com ações além de texto (teclas apertadas, esperas) ficam como estão, a menos que
+sejam trocadas por texto.
+
+Com a **v8**, luzes, LED lateral, cor por tecla, teclas trocadas e macros são salvos no próprio teclado
+uns segundos depois da última mudança e ficam ao desligar; a página mostra quando foi salvo. Com as
+versões anteriores do projeto, luzes e teclas ficam só na memória temporária do teclado e se perdem ao
 desligar. O app guarda as escolhas e as manda de novo quando o teclado reconecta, então precisa estar
 aberto (pode ser na bandeja). No firmware original, as luzes são gravadas no teclado.
 
@@ -151,11 +186,49 @@ mudar a ordem, ajustar a velocidade de cada GIF e remover.
 
 ### Relógios
 
-Quatro estilos para usar como tela: ponteiro escuro, ponteiro claro, por extenso e anel. Eles
-mostram a **hora aproximada**, avançando a cada 10, 15, 30 ou 60 minutos (72, 48, 24 ou 12
-quadros), com o app aberto. O relógio original é o único que marca os minutos. Este app não muda o
-visual dele: os desenhos de fábrica já podem ser copiados (firmware do projeto v5, ferramenta
-`desenhos`), mas ainda não há como gravá-los de volta.
+**Relógio do teclado:** o relógio de fábrica, o único que marca os minutos, com outro visual. O app
+parte da cópia dos desenhos originais (`backup\desenhos-originais\sistema_000000.bin`, feita com o
+firmware do projeto v5; na primeira vez, **Abrir a cópia dos desenhos…**) e troca a paleta de todos
+os desenhos (fundo, números, ícones, bateria): Original, Grafite, Âmbar, Terminal, Meia-noite, Vinho,
+Papel, Laranja ou cores suas. Os algarismos podem ficar como os originais, só em contorno, com
+sombra, em sete segmentos ou em pixels grandes. A prévia mostra a hora de agora. **Salvar arquivo…**
+grava a cópia nova (e uma prévia em PNG).
+
+**Gravar no teclado** (e **Voltar ao original**, que regrava a cópia de fábrica) só funciona com o
+firmware do projeto **v7**, pelo cabo ou pelo 2.4 GHz: regrava as 4 páginas dos desenhos do sistema,
+conferindo cada uma por CRC; quadros das telas e abertura não mudam. Leva por volta de 1 minuto sem
+fio; se for interrompido, é só gravar de novo.
+
+**Relógios do app:** quatro estilos para usar como tela: ponteiro escuro, ponteiro claro, por extenso
+e anel. Eles mostram a **hora aproximada**, avançando a cada 10, 15, 30 ou 60 minutos (72, 48, 24 ou
+12 quadros), com o app aberto.
+
+### Firmware e cópias de segurança
+
+A página **Firmware** mostra o que está no teclado e as cópias guardadas no computador, em
+`%APPDATA%\gmk87-claude\firmware\copias`. **Fazer cópia de segurança** (firmware do projeto conectado)
+lê a flash inteira do chip (os dois bancos de firmware, a config, as teclas e os pareamentos, com a
+área de dados lida duas vezes) e os desenhos do relógio, e guarda tudo com um `manifesto.json`. Cada
+firmware achado é conferido pelo CRC32 de dentro da imagem e identificado por ele: V0105, V0111,
+versões do projeto ou "desconhecido". Cada teclado pode ter vindo com outra versão de fábrica, e uma
+desconhecida é guardada como de fábrica. Nada é gravado no teclado.
+
+**Importar de uma pasta…** junta uma cópia já feita (por exemplo `backup\v0105` e
+`backup\desenhos-originais`). Uma cópia só vale enquanto os arquivos baterem com o manifesto; o
+quadro **Proteção** diz o que já está guardado.
+
+Sem uma cópia conferida dos desenhos do relógio, o app não deixa gravar o relógio do teclado.
+
+**Atualizar firmware** (com a v8 no teclado, pelo cabo): mostra a versão em uso e a do outro banco, e
+**Gravar firmware…** escolhe um `.bin`, confere a imagem e pede para digitar GRAVAR. Só libera com
+uma cópia de segurança com o firmware de fábrica e a flash, e com a versão atual confirmada. A nova
+reinicia em teste: **Confirmar esta versão** a deixa ficar; desligar antes (ou **Voltar à
+anterior**) volta à versão de antes. Gravar um firmware de fábrica também é possível, mas ele fica
+sem volta e apaga o outro banco ao ligar. A primeira instalação da v8 é pelo `gravador`, com os passos
+mostrados na página. O
+firmware de fábrica não deixa ler o chip: a cópia é feita depois da primeira instalação do firmware
+do projeto, enquanto o de fábrica continua no outro banco. A flash contém as chaves de pareamento:
+não compartilhe essas cópias.
 
 ### Atalhos
 
@@ -244,14 +317,18 @@ se passou o intervalo (padrão 30 min) e algum número mudou 2 pontos ou mais. O
 ### Opções de linha de comando
 
 ```
-gmk87-claude.exe [--sim] [--background] [--page NOME] [--slot0 ARQUIVO] [--slot1 ARQUIVO] [-v | -vv]
+gmk87-claude.exe [--sim | --sim-ausente] [--background] [--page NOME] [--slot0 ARQUIVO] [--slot1 ARQUIVO] [-v | -vv]
 gmk87-claude.exe event working|waiting|idle
 gmk87-claude.exe hooks status|install|remove
 gmk87-claude.exe statusline [status|install|remove]
+gmk87-claude.exe export-relogio SISTEMA.bin SAIDA.png
 ```
 
 - `--sim`: usa um teclado simulado (nada é gravado), bom para experimentar. Os ajustes ficam em
   `settings-sim.json`, separados dos seus.
+- `--sim-ausente`: simulado, mas sem teclado até escolher um dispositivo (para ver a tela vazia).
+- `export-relogio`: folha com as prévias do relógio do teclado, uma linha por paleta e uma coluna
+  por estilo de algarismo. Só lê a cópia dos desenhos.
 - `--background`: abre só na bandeja, sem janela.
 - `--page`: página inicial, pelo nome no menu (ex.: `--page Teclas`).
 - `event`: manda um estado ao app (é o que os hooks usam).

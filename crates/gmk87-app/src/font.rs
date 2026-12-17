@@ -6,6 +6,10 @@ use image::{Rgb, RgbImage};
 pub const GLYPH_W: u32 = 5;
 pub const GLYPH_H: u32 = 7;
 
+pub fn glyph_rows(c: char) -> [u8; 7] {
+    glyph(normalize(c))
+}
+
 fn glyph(c: char) -> [u8; 7] {
     match c {
         '0' => [0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E],

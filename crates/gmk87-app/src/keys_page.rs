@@ -1,6 +1,7 @@
 //! Página "Teclas": troca a função de uma tecla, na camada normal ou na do Fn.
 
-use eframe::egui::{self, vec2};
+use eframe::egui::{self, vec2, RichText};
+use gmk87_proto::project_store::macros::{self, Part};
 
 use crate::app::GmkApp;
 use crate::worker::{Conn, Request};
@@ -73,6 +74,7 @@ impl GmkApp {
         if let Some(e) = &self.keyboard_error {
             ui.colored_label(theme::RED, format!("O teclado não aceitou: {e}"));
         }
+        self.saved_note(ui);
         ui.add_space(4.0);
 
         let Some(position) = self.key else {
@@ -81,6 +83,8 @@ impl GmkApp {
                 ui.heading("Clique em uma tecla");
                 ui.weak("Depois escolha aqui o que ela faz. O ponto marca as teclas trocadas.");
             });
+            ui.add_space(10.0);
+            self.macros_section(ui);
             return;
         };
         let code = self.key_code(self.layer, position);
@@ -94,6 +98,127 @@ impl GmkApp {
                 .keyboard
                 .set_key(self.layer, position, c, code);
             self.keyboard_dirty = true;
+        }
+        ui.add_space(10.0);
+        self.macros_section(ui);
+    }
+
+    /// Com a v8, diz se os ajustes já foram salvos no teclado.
+    pub fn saved_note(&self, ui: &mut egui::Ui) {
+        let v8 = matches!(self.conn, Conn::Project { features2, .. } if features2.save());
+        match (&self.keyboard_saved, v8) {
+            (Some(Ok(text)), true) => {
+                ui.colored_label(theme::GREEN, format!("Ajustes {text}; ficam ao desligar."));
+            }
+            (Some(Err(e)), true) => {
+                ui.colored_label(theme::RED, format!("Não deu para salvar no teclado: {e}"));
+            }
+            _ => {}
+        }
+    }
+
+    fn can_edit_macros(&self) -> bool {
+        match self.conn {
+            Conn::Project { features2, .. } => features2.macros() && self.macro_buffer.is_some(),
+            Conn::Simulated => true,
+            _ => false,
+        }
+    }
+
+    /// As 16 macros: texto que a tecla digita.
+    fn macros_section(&mut self, ui: &mut egui::Ui) {
+        theme::section(ui, "Macros", "cada uma digita um texto; ponha \"Macro N\" numa tecla acima");
+        let editable = self.can_edit_macros();
+        let decoded = macros::decode(self.macro_buffer.as_deref().unwrap_or(&[]));
+        if self.macro_drafts.is_none() {
+            self.macro_drafts = Some(
+                decoded
+                    .iter()
+                    .map(|m| {
+                        let only_text = m.iter().all(|p| matches!(p, Part::Text(_)));
+                        let text: String = m
+                            .iter()
+                            .map(|p| match p {
+                                Part::Text(t) => t.clone(),
+                                Part::Action(_) => "[ação]".into(),
+                            })
+                            .collect();
+                        (text, only_text)
+                    })
+                    .collect(),
+            );
+        }
+        let mut write = false;
+        theme::card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            if !editable {
+                ui.colored_label(
+                    theme::ORANGE,
+                    "Editar macros precisa do firmware do projeto v8. As teclas de macro tocam o \
+                     que está gravado no teclado.",
+                );
+            }
+            let Some(drafts) = self.macro_drafts.as_mut() else {
+                return;
+            };
+            egui::Grid::new("macros")
+                .num_columns(2)
+                .spacing([10.0, 6.0])
+                .show(ui, |ui| {
+                    for (i, (text, free)) in drafts.iter_mut().enumerate() {
+                        ui.label(format!("Macro {}", i + 1));
+                        ui.horizontal(|ui| {
+                            let edit = egui::TextEdit::singleline(text)
+                                .desired_width(360.0)
+                                .hint_text("vazia");
+                            ui.add_enabled(editable && *free, edit);
+                            if !*free
+                                && ui
+                                    .add_enabled(editable, egui::Button::new("Trocar por texto"))
+                                    .on_hover_text("Esta tem ações além de texto (teclas apertadas, esperas)")
+                                    .clicked()
+                            {
+                                text.retain(|_| false);
+                                *free = true;
+                            }
+                        });
+                        ui.end_row();
+                    }
+                });
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                write = ui
+                    .add_enabled(editable && self.busy.is_none(), theme::primary("Gravar macros"))
+                    .clicked();
+                ui.label(
+                    RichText::new("Só letras sem acento, números e sinais do teclado americano.")
+                        .small()
+                        .color(theme::MUTED),
+                );
+            });
+        });
+        if write {
+            let drafts = self.macro_drafts.clone().unwrap_or_default();
+            let parts: Vec<Vec<Part>> = drafts
+                .iter()
+                .zip(decoded)
+                .map(|((text, free), old)| {
+                    if !free {
+                        old
+                    } else if text.is_empty() {
+                        Vec::new()
+                    } else {
+                        vec![Part::Text(text.clone())]
+                    }
+                })
+                .collect();
+            match macros::encode(&parts) {
+                Ok(buffer) => {
+                    self.keyboard_error = None;
+                    self.worker.send(Request::WriteMacros(buffer));
+                }
+                Err(e) => self.keyboard_error = Some(e.to_string()),
+            }
         }
     }
 
@@ -140,6 +265,24 @@ impl GmkApp {
                     });
                 });
             }
+            ui.horizontal_top(|ui| {
+                let layout = egui::Layout::left_to_right(egui::Align::Center);
+                ui.allocate_ui_with_layout(vec2(150.0, 28.0), layout, |ui| {
+                    ui.set_min_width(150.0);
+                    ui.weak("Macros");
+                });
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(5.0, 5.0);
+                    ui.spacing_mut().button_padding = vec2(9.0, 4.0);
+                    for i in 0..16u8 {
+                        let c = keycodes::macro_code(self.via_protocol, i);
+                        let selected = keycodes::macro_index(code) == Some(i);
+                        if ui.selectable_label(selected, keycodes::long(c)).clicked() {
+                            *choice = Some(c);
+                        }
+                    }
+                });
+            });
             let off = code == keycodes::NONE;
             if ui.selectable_label(off, "Desligar esta tecla").clicked() {
                 *choice = Some(keycodes::NONE);

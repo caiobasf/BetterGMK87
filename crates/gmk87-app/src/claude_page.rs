@@ -13,9 +13,7 @@ use crate::{hooks, statusline};
 
 impl GmkApp {
     pub fn claude_page(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        ui.heading("Claude Code");
-        ui.weak("Opcional: mostra no teclado o que o Claude Code está fazendo.");
-        ui.add_space(8.0);
+        crate::theme::section(ui, "Integração", "Opcional: troca a tela conforme o estado do Claude Code.");
         self.claude_panel(ui);
         ui.add_space(8.0);
         if ui
@@ -29,7 +27,7 @@ impl GmkApp {
             self.add_mascot(ctx);
         }
         ui.separator();
-        ui.heading("Tela de status");
+        crate::theme::section(ui, "Tela de status", "Uso da sessão desenhado na tela do teclado.");
         self.usage_panel(ui);
     }
 

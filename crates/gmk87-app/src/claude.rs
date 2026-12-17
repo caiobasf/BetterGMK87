@@ -193,11 +193,42 @@ pub struct AppSettings {
     pub claude: ClaudeSettings,
     pub shortcuts: Vec<Shortcut>,
     pub keyboard: KeyboardSettings,
+    /// Aparelho escolhido à mão; sem ele, o app procura o GMK87 sozinho.
+    pub device: Option<SavedDevice>,
+    /// Visual escolhido para o relógio do próprio teclado.
+    pub clock_face: crate::clock_face::ClockFace,
+}
+
+/// VID/PID guardados do aparelho escolhido.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedDevice {
+    pub vendor_id: u16,
+    pub product_id: u16,
+}
+
+impl From<SavedDevice> for gmk87_proto::DeviceId {
+    fn from(d: SavedDevice) -> Self {
+        Self {
+            vendor_id: d.vendor_id,
+            product_id: d.product_id,
+        }
+    }
+}
+
+impl From<gmk87_proto::DeviceId> for SavedDevice {
+    fn from(d: gmk87_proto::DeviceId) -> Self {
+        Self {
+            vendor_id: d.vendor_id,
+            product_id: d.product_id,
+        }
+    }
 }
 
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
+            device: None,
+            clock_face: crate::clock_face::ClockFace::default(),
             claude: ClaudeSettings::default(),
             shortcuts: vec![Shortcut::default()],
             keyboard: KeyboardSettings::default(),
@@ -214,7 +245,7 @@ pub fn app_dir() -> PathBuf {
 impl AppSettings {
     fn path() -> PathBuf {
         // O simulador não mexe nos ajustes do app de verdade.
-        let simulated = std::env::args().any(|a| a == "--sim");
+        let simulated = std::env::args().any(|a| a == "--sim" || a == "--sim-ausente");
         app_dir().join(if simulated {
             "settings-sim.json"
         } else {

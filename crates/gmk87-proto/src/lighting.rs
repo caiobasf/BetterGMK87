@@ -97,6 +97,110 @@ impl Lighting {
     }
 }
 
+/// LED lateral, embaixo do Page Down: 3 LEDs (85–87 no quadro de cores do firmware). Config: 28
+/// modo, 29 brilho, 31 arco-íris, 32 índice da cor (`firmware/README.md`, "LED lateral").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SideLight {
+    /// Ver [`SIDE_MODES`]; 4 e 5 não acendem e 7 ou mais congela os LEDs, então são recusados.
+    pub mode: u8,
+    /// 0–9. No modo fixo com uma cor, o firmware usa o brilho das teclas.
+    pub brightness: u8,
+    pub rainbow: bool,
+    /// O teclado usa a cor mais próxima da tabela dele ([`nearest`]).
+    pub color: Rgb,
+}
+
+pub const SIDE_OFF: u8 = 6;
+pub const SIDE_STEADY: u8 = 3;
+pub const SIDE_BREATHING: u8 = 2;
+pub const SIDE_WAVE: u8 = 0;
+/// Arco-íris girando: ignora a cor e o arco-íris.
+pub const SIDE_SPECTRUM: u8 = 1;
+
+/// Modos que acendem (e o apagado), na ordem da interface.
+pub const SIDE_MODES: [(u8, &str); 5] = [
+    (SIDE_STEADY, "Fixo"),
+    (SIDE_BREATHING, "Respiração"),
+    (SIDE_WAVE, "Onda"),
+    (SIDE_SPECTRUM, "Arco-íris girando"),
+    (SIDE_OFF, "Apagado"),
+];
+
+const SIDE_SET: u8 = 0x1F;
+const SIDE_GET: u8 = 0x20;
+
+impl Default for SideLight {
+    fn default() -> Self {
+        Self {
+            mode: SIDE_STEADY,
+            brightness: MAX_BRIGHTNESS,
+            rainbow: false,
+            color: [255, 96, 0],
+        }
+    }
+}
+
+impl SideLight {
+    fn check(&self) -> Result<()> {
+        if !SIDE_MODES.iter().any(|(m, _)| *m == self.mode) || self.brightness > MAX_BRIGHTNESS {
+            return Err(Error::InvalidValue(format!(
+                "LED lateral fora dos limites: {self:?}"
+            )));
+        }
+        Ok(())
+    }
+
+    /// Lê da config do firmware original.
+    pub fn from_config(config: &Config) -> Self {
+        Self {
+            mode: config.byte(offset::LED_MODE),
+            brightness: config.byte(offset::LED_SATURATION).min(MAX_BRIGHTNESS),
+            rainbow: config.byte(offset::LED_RAINBOW) != 0,
+            color: COLORS[usize::from(config.byte(offset::LED_COLOR))],
+        }
+    }
+
+    /// Muda só os bytes do LED lateral da config. Arco-íris ligado vale `FF`, como grava o Fn.
+    pub fn write_to(&self, config: &mut Config) -> Result<()> {
+        self.check()?;
+        config.set_side_light(
+            self.mode,
+            self.brightness,
+            if self.rainbow { 0xFF } else { 0 },
+            nearest(self.color),
+        );
+        Ok(())
+    }
+}
+
+/// LED lateral na hora, pelo firmware do projeto v7. Só muda a RAM.
+pub fn apply_side(port: &mut impl ViaPort, side: &SideLight) -> Result<()> {
+    side.check()?;
+    let args = [
+        COMMAND,
+        SIDE_SET,
+        0,
+        0,
+        0,
+        side.mode,
+        side.brightness,
+        u8::from(side.rainbow),
+        nearest(side.color),
+    ];
+    send(port, &args, 4).map(|_| ())
+}
+
+/// LED lateral em uso (v7).
+pub fn read_side(port: &mut impl ViaPort) -> Result<SideLight> {
+    let r = send(port, &[COMMAND, SIDE_GET], 4)?;
+    Ok(SideLight {
+        mode: r[5],
+        brightness: r[6].min(MAX_BRIGHTNESS),
+        rainbow: r[7] != 0,
+        color: COLORS[usize::from(r[8])],
+    })
+}
+
 /// Índice da cor da tabela do firmware mais parecida com `c`.
 pub fn nearest(c: Rgb) -> u8 {
     let distance = |p: &Rgb| -> i32 {
@@ -487,6 +591,28 @@ mod tests {
             ([255, 255, 255], 7),
         ] {
             assert_eq!(nearest(c), i);
+        }
+    }
+
+    #[test]
+    fn side_light_touches_only_its_bytes_and_refuses_dead_modes() {
+        let before = Config::from_bytes(CAPTURED_CONFIG);
+        let side = SideLight {
+            mode: SIDE_BREATHING,
+            brightness: 5,
+            rainbow: true,
+            color: [0, 0, 255],
+        };
+        let mut c = before.clone();
+        side.write_to(&mut c).unwrap();
+        assert_eq!(SideLight::from_config(&c), side);
+        assert_eq!(c.byte(31), 0xFF);
+        assert_eq!(c.byte(32), 5);
+        for i in (0..CONFIG_LEN).filter(|i| ![28, 29, 31, 32].contains(i)) {
+            assert_eq!(c.byte(i), before.byte(i), "byte {i}");
+        }
+        for mode in [4, 5, 7] {
+            assert!(SideLight { mode, ..side }.write_to(&mut c).is_err());
         }
     }
 

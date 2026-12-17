@@ -1,26 +1,34 @@
-//! Cores, letras e controles próprios. A paleta parte do teclado: grafite, marfim das legendas e o
-//! verde-água do relógio original.
+//! Cores, letras e controles próprios. Visual de app de periféricos: barra lateral quase preta,
+//! conteúdo grafite em cartões arredondados, botão principal branco e destaque laranja.
 
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 use eframe::egui::{
-    self, pos2, Align2, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Rect,
-    Sense, Stroke, StrokeKind, TextStyle, Vec2,
+    self, pos2, vec2, Align2, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId,
+    Pos2, Rect, Sense, Stroke, StrokeKind, TextStyle, Vec2,
 };
 
-pub const BG: Color32 = Color32::from_rgb(20, 24, 26);
-pub const PANEL: Color32 = Color32::from_rgb(28, 34, 36);
-pub const RAISED: Color32 = Color32::from_rgb(39, 47, 50);
-pub const LINE: Color32 = Color32::from_rgb(60, 71, 74);
-pub const TEXT: Color32 = Color32::from_rgb(234, 229, 217);
-pub const MUTED: Color32 = Color32::from_rgb(150, 162, 160);
-pub const ACCENT: Color32 = Color32::from_rgb(112, 214, 196);
-pub const ON_ACCENT: Color32 = Color32::from_rgb(13, 30, 28);
-pub const GREEN: Color32 = Color32::from_rgb(126, 200, 145);
-pub const ORANGE: Color32 = Color32::from_rgb(229, 178, 88);
-pub const RED: Color32 = Color32::from_rgb(230, 112, 98);
-pub const BLUE: Color32 = Color32::from_rgb(128, 176, 222);
+/// Fundo do conteúdo.
+pub const BG: Color32 = Color32::from_rgb(25, 25, 27);
+/// Barra lateral.
+pub const SIDEBAR: Color32 = Color32::from_rgb(17, 17, 19);
+/// Cartões e linhas de lista.
+pub const PANEL: Color32 = Color32::from_rgb(38, 38, 41);
+/// Botões, item escolhido, cartão sob o cursor.
+pub const RAISED: Color32 = Color32::from_rgb(50, 50, 54);
+pub const LINE: Color32 = Color32::from_rgb(62, 62, 67);
+pub const TEXT: Color32 = Color32::from_rgb(237, 237, 239);
+pub const MUTED: Color32 = Color32::from_rgb(145, 145, 151);
+pub const ACCENT: Color32 = Color32::from_rgb(255, 122, 26);
+pub const ON_ACCENT: Color32 = Color32::from_rgb(30, 16, 4);
+/// Botão principal: branco com letra escura.
+pub const PRIMARY: Color32 = Color32::from_rgb(244, 244, 245);
+pub const ON_PRIMARY: Color32 = Color32::from_rgb(20, 20, 22);
+pub const GREEN: Color32 = Color32::from_rgb(110, 205, 135);
+pub const ORANGE: Color32 = Color32::from_rgb(240, 186, 84);
+pub const RED: Color32 = Color32::from_rgb(235, 104, 92);
+pub const BLUE: Color32 = Color32::from_rgb(120, 172, 236);
 
 /// Letra das legendas e títulos (Bahnschrift, parecida com a gravação das teclas).
 pub fn legend(size: f32) -> FontId {
@@ -64,16 +72,16 @@ pub fn apply(ctx: &egui::Context) {
             (TextStyle::Monospace, FontId::monospace(13.0)),
         ]
         .into();
-        s.spacing.item_spacing = Vec2::new(8.0, 7.0);
-        s.spacing.button_padding = Vec2::new(12.0, 5.0);
-        s.spacing.interact_size.y = 28.0;
+        s.spacing.item_spacing = Vec2::new(8.0, 8.0);
+        s.spacing.button_padding = Vec2::new(14.0, 6.0);
+        s.spacing.interact_size.y = 30.0;
         s.spacing.slider_width = 160.0;
         let v = &mut s.visuals;
         v.panel_fill = BG;
         v.window_fill = PANEL;
         v.window_stroke = Stroke::new(1.0, LINE);
-        v.window_corner_radius = CornerRadius::same(8);
-        v.extreme_bg_color = Color32::from_rgb(15, 18, 20);
+        v.window_corner_radius = CornerRadius::same(10);
+        v.extreme_bg_color = Color32::from_rgb(19, 19, 21);
         v.faint_bg_color = PANEL;
         v.weak_text_color = Some(MUTED);
         v.hyperlink_color = ACCENT;
@@ -86,15 +94,15 @@ pub fn apply(ctx: &egui::Context) {
         for (w, fill, line) in [
             (&mut w.noninteractive, PANEL, LINE),
             (&mut w.inactive, RAISED, none),
-            (&mut w.hovered, Color32::from_rgb(52, 62, 66), MUTED),
-            (&mut w.active, Color32::from_rgb(62, 74, 78), ACCENT),
+            (&mut w.hovered, Color32::from_rgb(62, 62, 67), none),
+            (&mut w.active, Color32::from_rgb(74, 74, 80), ACCENT),
             (&mut w.open, RAISED, ACCENT),
         ] {
             w.bg_fill = fill;
             w.weak_bg_fill = fill;
             w.bg_stroke = Stroke::new(1.0, line);
             w.fg_stroke = Stroke::new(1.0, TEXT);
-            w.corner_radius = CornerRadius::same(5);
+            w.corner_radius = CornerRadius::same(6);
             w.expansion = 0.0;
         }
     });
@@ -104,33 +112,170 @@ pub fn card() -> egui::Frame {
     egui::Frame::new()
         .fill(PANEL)
         .corner_radius(CornerRadius::same(8))
-        .inner_margin(14.0)
+        .inner_margin(16.0)
 }
 
+/// Linha de lista, como as do cartão de configurações: fundo um pouco mais claro, cantos redondos.
+pub fn row() -> egui::Frame {
+    egui::Frame::new()
+        .fill(PANEL)
+        .corner_radius(CornerRadius::same(6))
+        .inner_margin(egui::Margin::symmetric(14, 10))
+}
+
+/// Botão principal: branco, letra escura.
 pub fn primary(text: &str) -> egui::Button<'static> {
-    egui::Button::new(egui::RichText::new(text).color(ON_ACCENT).strong()).fill(ACCENT)
+    egui::Button::new(egui::RichText::new(text).color(ON_PRIMARY).strong()).fill(PRIMARY)
 }
 
-/// Aba do menu de cima: o traço marca a página aberta.
-pub fn tab(ui: &mut egui::Ui, selected: bool, text: &str) -> egui::Response {
-    let galley = ui
-        .painter()
-        .layout_no_wrap(text.into(), legend(16.0), Color32::PLACEHOLDER);
-    let size = Vec2::new(galley.size().x + 22.0, 42.0);
-    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, selected, text));
-    let lit = selected || response.hovered() || response.has_focus();
-    let pos = rect.center() - galley.size() / 2.0;
-    ui.painter()
-        .galley(pos, galley, if lit { TEXT } else { MUTED });
-    if selected || response.has_focus() {
-        let line = Rect::from_min_max(
-            pos2(rect.left() + 11.0, rect.bottom() - 3.0),
-            pos2(rect.right() - 11.0, rect.bottom()),
-        );
-        ui.painter().rect_filled(line, 1.0, ACCENT);
+/// Título de seção com a explicação curta ao lado, em cinza.
+pub fn section(ui: &mut egui::Ui, title: &str, note: &str) {
+    ui.horizontal_wrapped(|ui| {
+        ui.label(egui::RichText::new(title).font(legend(15.5)).color(TEXT));
+        if !note.is_empty() {
+            ui.label(egui::RichText::new(note).small().color(MUTED));
+        }
+    });
+}
+
+/// Ícones da interface, desenhados (a letra não tem esses sinais).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Icon {
+    Light,
+    Keys,
+    Screen,
+    Clock,
+    Bolt,
+    Spark,
+    Chevron,
+    Plug,
+    Side,
+    Chip,
+}
+
+pub fn icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
+    let c = rect.center();
+    let r = rect.width().min(rect.height()) / 2.0;
+    let s = Stroke::new((r * 0.16).max(1.3), color);
+    let p = |x: f32, y: f32| c + vec2(x, y) * r;
+    match icon {
+        Icon::Light => {
+            painter.circle_stroke(c, r * 0.38, s);
+            for k in 0..8 {
+                let a = std::f32::consts::TAU * k as f32 / 8.0;
+                let d = vec2(a.cos(), a.sin());
+                painter.line_segment([c + d * r * 0.62, c + d * r * 0.92], s);
+            }
+        }
+        Icon::Keys => {
+            let body = Rect::from_center_size(c, vec2(r * 1.9, r * 1.3));
+            painter.rect_stroke(body, r * 0.2, s, StrokeKind::Middle);
+            for (x, y) in [(-0.5, -0.25), (0.0, -0.25), (0.5, -0.25)] {
+                painter.circle_filled(p(x, y), r * 0.09, color);
+            }
+            painter.line_segment([p(-0.45, 0.3), p(0.45, 0.3)], s);
+        }
+        Icon::Screen => {
+            let body = Rect::from_min_max(p(-0.9, -0.7), p(0.9, 0.45));
+            painter.rect_stroke(body, r * 0.15, s, StrokeKind::Middle);
+            painter.line_segment([p(0.0, 0.45), p(0.0, 0.8)], s);
+            painter.line_segment([p(-0.4, 0.85), p(0.4, 0.85)], s);
+        }
+        Icon::Clock => {
+            painter.circle_stroke(c, r * 0.82, s);
+            painter.line_segment([c, p(0.0, -0.5)], s);
+            painter.line_segment([c, p(0.38, 0.15)], s);
+        }
+        Icon::Bolt => {
+            let pts = vec![
+                p(0.2, -0.95),
+                p(-0.5, 0.12),
+                p(0.0, 0.12),
+                p(-0.2, 0.95),
+                p(0.5, -0.15),
+                p(0.0, -0.15),
+                p(0.2, -0.95),
+            ];
+            painter.add(egui::Shape::line(pts, s));
+        }
+        Icon::Spark => {
+            for k in 0..4 {
+                let a = std::f32::consts::FRAC_PI_4 * k as f32;
+                let d = vec2(a.cos(), a.sin()) * r * 0.85;
+                painter.line_segment([c - d, c + d], s);
+            }
+        }
+        Icon::Chevron => {
+            painter.add(egui::Shape::line(
+                vec![p(-0.45, -0.2), p(0.0, 0.25), p(0.45, -0.2)],
+                s,
+            ));
+        }
+        Icon::Plug => {
+            painter.line_segment([p(-0.3, -0.9), p(-0.3, -0.45)], s);
+            painter.line_segment([p(0.3, -0.9), p(0.3, -0.45)], s);
+            let body = Rect::from_min_max(p(-0.6, -0.45), p(0.6, 0.25));
+            painter.rect_stroke(body, r * 0.2, s, StrokeKind::Middle);
+            painter.line_segment([p(0.0, 0.25), p(0.0, 0.9)], s);
+        }
+        Icon::Chip => {
+            let body = Rect::from_center_size(c, vec2(r * 1.15, r * 1.15));
+            painter.rect_stroke(body, r * 0.15, s, StrokeKind::Middle);
+            for k in [-0.3, 0.3] {
+                painter.line_segment([p(k, -0.58), p(k, -0.92)], s);
+                painter.line_segment([p(k, 0.58), p(k, 0.92)], s);
+                painter.line_segment([p(-0.58, k), p(-0.92, k)], s);
+                painter.line_segment([p(0.58, k), p(0.92, k)], s);
+            }
+        }
+        Icon::Side => {
+            let body = Rect::from_min_max(p(-0.9, -0.55), p(0.9, 0.55));
+            painter.rect_stroke(body, r * 0.15, s, StrokeKind::Middle);
+            let bar = Rect::from_min_max(p(0.25, 0.05), p(0.7, 0.3));
+            painter.rect_filled(bar, r * 0.08, color);
+        }
     }
-    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// Item da barra lateral: ícone e nome; o escolhido ganha fundo.
+pub fn nav_item(ui: &mut egui::Ui, selected: bool, enabled: bool, icon_kind: Icon, text: &str) -> egui::Response {
+    let size = vec2(ui.available_width(), 36.0);
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let (rect, response) = ui.allocate_exact_size(size, sense);
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, enabled, selected, text));
+    let p = ui.painter();
+    if selected {
+        p.rect_filled(rect, 7.0, RAISED);
+    } else if enabled && response.hovered() {
+        p.rect_filled(rect, 7.0, Color32::from_rgb(30, 30, 33));
+    }
+    let color = match (enabled, selected) {
+        (false, _) => Color32::from_rgb(78, 78, 84),
+        (true, true) => TEXT,
+        _ => Color32::from_rgb(196, 196, 202),
+    };
+    let ic = Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), Vec2::splat(16.0));
+    icon(p, ic, icon_kind, color);
+    p.text(
+        pos2(rect.left() + 38.0, rect.center().y),
+        Align2::LEFT_CENTER,
+        text,
+        FontId::proportional(14.0),
+        color,
+    );
+    if response.has_focus() {
+        p.rect_stroke(rect, 7.0, Stroke::new(1.0, MUTED), StrokeKind::Inside);
+    }
+    if enabled {
+        response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        response
+    }
+}
+
+/// Ponto de estado (conexão).
+pub fn dot(painter: &egui::Painter, at: Pos2, color: Color32) {
+    painter.circle_filled(at, 4.0, color);
 }
 
 /// Escala de degraus (brilho, velocidade): clique, arraste ou use as setas.
