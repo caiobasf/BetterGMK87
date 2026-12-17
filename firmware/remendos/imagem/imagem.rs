@@ -12,6 +12,15 @@
 //! desenhos do sistema) para a RAM e o entregam em pedaços de 27 bytes.
 //!
 //! `04 1C` a `04 1E` são as luzes: cor por tecla, ajuste e leitura. Só mudam a RAM.
+//!
+//! Versão 7:
+//! - `04 1F`/`04 20`: LED lateral (3 LEDs RGB embaixo do Page Down, números 85–87), ajuste e leitura.
+//!   Só mudam a RAM (bytes 28, 29, 31 e 32 da config).
+//! - `04 21`/`04 22`: apagam e gravam os desenhos do sistema (relógio, ícones; páginas 0–3), um
+//!   pedaço de 4 KB de cada vez, a partir da RAM. Exigem `'S' 'Y' 'S'` nos bytes 5–7.
+//! - `04 12` aceita, nos bytes 2–3, quantos bytes do começo da RAM somar (0 = os 64 800).
+//! - `guarda_desenho`: o relógio só desenha um item se o cabeçalho couber na tela. Com uma gravação
+//!   interrompida, um cabeçalho estragado deixaria a tela presa.
 #![feature(no_core, lang_items, rustc_attrs)]
 #![allow(internal_features)]
 #![no_core]
@@ -82,8 +91,16 @@ imagem_via:
     beq  s2, t0, luz_ajusta
     li   t0, 0x1E
     beq  s2, t0, luz_le
+    li   t0, 0x1F
+    beq  s2, t0, lateral_ajusta
+    li   t0, 0x20
+    beq  s2, t0, lateral_le
     lw   t0, 0(s3)
     beqz t0, recusa         # só durante um envio
+    li   t0, 0x21
+    beq  s2, t0, apaga_sis
+    li   t0, 0x22
+    beq  s2, t0, grava_sis
     li   t0, 0x11
     beq  s2, t0, pixels
     li   t0, 0x12
@@ -260,12 +277,21 @@ cor:                        # t3 = próximo pixel; volta por t6; usa t4
     jr   t6
 
 # ---- soma: CRC32 (sem inversão no fim) do quadro na RAM, nos bytes 5-8 ----
+# 2-3 = quantos bytes do começo somar (0 = todos)
 soma:
+    lbu  t1, 2(s1)
+    lbu  t0, 3(s1)
+    slli t0, t0, 8
+    or   t1, t1, t0
+    li   t0, BYTES
+    bltu t0, t1, recusa
+    bnez t1, 1f
+    mv   t1, t0
+1:  mv   s4, t1
     jal  ra, livre
     beqz a0, espere
     li   t0, QUADRO_RAM
-    li   t1, BYTES
-    add  t1, t1, t0
+    add  t1, s4, t0
     li   a0, -1
     la   t4, meia_tabela
 1:  lbu  t2, 0(t0)
@@ -299,6 +325,7 @@ pagina:
     li   t0, 90
     bgeu s4, t0, recusa
     addi s4, s4, 0x26
+pagina_livre:
     addi sp, sp, -16
     sw   ra, 12(sp)
     jal  ra, livre
@@ -307,8 +334,47 @@ pagina:
     beqz a0, espere
     ret
 
+# ---- página do sistema (0-3) do byte 2 -> s4, com 'S' 'Y' 'S' nos bytes 5-7 ----
+pagina_sis:
+    lbu  t0, 5(s1)
+    li   t1, 'S'
+    bne  t0, t1, recusa
+    lbu  t0, 6(s1)
+    li   t1, 'Y'
+    bne  t0, t1, recusa
+    lbu  t0, 7(s1)
+    li   t1, 'S'
+    bne  t0, t1, recusa
+    lbu  s4, 2(s1)
+    li   t0, 4
+    bgeu s4, t0, recusa
+    j    pagina_livre
+
+apaga_sis:                  # 04 21 página 0 0 'S' 'Y' 'S'
+    jal  ra, pagina_sis
+    j    apaga_s4
+
+grava_sis:                  # 04 22 página pedaço(0-15) origem(0-14) 'S' 'Y' 'S': 4 KB da RAM
+    jal  ra, pagina_sis
+    lbu  t0, 3(s1)
+    li   t1, 16
+    bgeu t0, t1, recusa
+    lbu  t2, 4(s1)
+    li   t1, 15             # 15 x 4 KB cabem nos 64 800 bytes
+    bgeu t2, t1, recusa
+    slli t0, t0, 12
+    slli a0, s4, 16
+    or   a0, a0, t0
+    li   a1, 4096
+    slli t2, t2, 12
+    li   a2, QUADRO_RAM
+    add  a2, a2, t2
+    jal  ra, grava_ext
+    j    feito
+
 apaga:                      # só começa; quem chama pergunta com 04 14
     jal  ra, pagina
+apaga_s4:
     li   t0, 0x20014a64     # permite gravar
     jalr ra, 0(t0)
     li   a0, 2
@@ -473,6 +539,56 @@ luz_le:
     sb   t0, 10(s1)
     j    feito
 
+# ---- LED lateral: 5 modo (0-6), 6 brilho (0-9), 7 arco-íris (0/1), 8 cor (índice da tabela) ----
+lateral_ajusta:
+    lbu  t0, 5(s1)
+    li   t1, 7
+    bgeu t0, t1, recusa
+    lbu  t1, 6(s1)
+    li   t2, 10
+    bgeu t1, t2, recusa
+    lbu  t2, 7(s1)
+    li   t3, 2
+    bgeu t2, t3, recusa
+    addi t4, gp, CONFIG
+    sb   t0, 28(t4)
+    sb   t1, 29(t4)
+    neg  t2, t2             # 1 -> 0xFF, como o Fn+Page Down grava
+    sb   t2, 31(t4)
+    lbu  t0, 8(s1)
+    sb   t0, 32(t4)
+    li   t0, 0x2000cf2c     # recomeça a animação do LED lateral (o mesmo que o Fn faz)
+    jalr ra, 0(t0)
+    j    feito
+
+lateral_le:
+    addi t4, gp, CONFIG
+    lbu  t0, 28(t4)
+    sb   t0, 5(s1)
+    lbu  t0, 29(t4)
+    sb   t0, 6(s1)
+    lbu  t0, 31(t4)
+    snez t0, t0
+    sb   t0, 7(s1)
+    lbu  t0, 32(t4)
+    sb   t0, 8(s1)
+    j    feito
+
+# ---- no desenho de cada item do relógio (0x20007670, roda em RAM) ----
+# Substitui "addi a4, gp, 7460" + "jal 0x20007514". a0-a3 = x0, y0, x1, y1 já com o deslocamento.
+# Só desenha se 0 <= x0 < x1 <= 240 e 0 <= y0 < y1 <= 135; senão não desenha nada.
+guarda_desenho:
+    li   a4, QUADRO_RAM + 8  # gp + 7460: os pixels, depois do cabeçalho
+    bgeu a0, a2, 1f
+    bgeu a1, a3, 1f
+    li   t0, 240
+    bltu t0, a2, 1f
+    li   t0, 135
+    bltu t0, a3, 1f
+    li   t0, 0x7464         # 0x20007514 (leva o retângulo ao LCD), em RAM
+    jr   t0
+1:  ret
+
 # ---- livre -> a0 = 1 se não há transferência em andamento e a memória está pronta ----
 livre:
     addi sp, sp, -16
@@ -533,5 +649,6 @@ meia_tabela:
 
 .globl gancho_anima
 .globl imagem_via
+.globl guarda_desenho
 "#
 );

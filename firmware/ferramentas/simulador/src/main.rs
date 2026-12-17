@@ -1,22 +1,29 @@
 //! Testa a imagem com volta automática sem teclado.
 //!
 //! uso: simulador ORIGINAL_V0111.bin IMAGEM.bin
-//!      simulador --atualizacao ORIGINAL_V0111.bin IMAGEM_PARA_V0111.bin
+//!      simulador --atualizacao ORIGINAL_V0111.bin IMAGEM.bin
 //!
 //!      simulador --imagens IMAGEM.bin      (só o envio de imagens)
+//!      simulador --ab V0111.bin IMAGEM.bin (só atualização A/B, volta genérica e ajustes salvos)
+//!      simulador --ajustes IMAGEM.bin      (só ajustes salvos, hora, macros e teclas)
 //!
-//! `--atualizacao` usa o V0111 no papel do firmware antigo (é o único que temos); a imagem dele é
-//! montada com `monta.py ... --crc-antigo B8904DD7`.
+//! `--atualizacao` usa o V0111 original no papel do firmware que está no teclado e grava a imagem.
 //!
 //! Executa o código real da imagem, do primeiro byte até o gancho terminar (só o `sys_init`, que
-//! mexe no relógio do chip, é pulado). O firmware "antigo" é falso, feito para ter o mesmo CRC32 do V0105.
+//! mexe no relógio do chip, é pulado). Nos cortes, o firmware "antigo" é falso (com o CRC32 que se
+//! quiser); os reais (V0105, V0111, v7) são lidos de `firmware/oficial` e `firmware/projeto`, ao lado
+//! do V0111 passado. A partir da v8, qualquer firmware íntegro no outro banco serve para a volta.
 
+mod ab;
+mod ajustes;
 mod atualiza;
 mod confirma;
 mod cpu;
 mod flash;
 mod imagem;
+mod lateral;
 mod luzes;
+mod relogio;
 mod tela;
 mod video;
 
@@ -27,6 +34,7 @@ use gravador::copia::{identifica, le_firmware, le_flash, PortaVia};
 const CRC_V0105: u32 = 0x7A1B_C5FC;
 const BANCO: usize = 0x4_0000;
 const RESERVA: usize = 0x3_0000;
+const CONFIRMA: usize = 0x3_1000;
 const SYS_INIT: u32 = 0x548C;
 const RELOGIO: u32 = 0x51B4;
 /// Pausa de N × 10 µs, usada pelas rotinas de flash de cima.
@@ -41,14 +49,19 @@ fn crc(d: &[u8], inicio: u32) -> u32 {
     })
 }
 
-/// Firmware falso com tamanho e CRC32 escolhidos.
+/// Firmware falso com tamanho e CRC32 do V0105.
 fn antigo_falso(tam: usize, semente: u64) -> Vec<u8> {
+    antigo_falso_crc(tam, semente, CRC_V0105)
+}
+
+/// Firmware falso com tamanho e CRC32 escolhidos.
+fn antigo_falso_crc(tam: usize, semente: u64, alvo: u32) -> Vec<u8> {
     let mut s = semente;
     let mut d: Vec<u8> = (0..tam - 8).map(|_| sorteia(&mut s) as u8).collect();
     d[0x18..0x1C].copy_from_slice(&(tam as u32).to_le_bytes());
     d[0x20..0x24].copy_from_slice(b"KNLT");
-    // 4 bytes que levam o CRC ao valor do V0105 (desfaz 32 passos a partir dele).
-    let volta = (0..32).fold(CRC_V0105, |c, _| {
+    // 4 bytes que levam o CRC ao valor pedido (desfaz 32 passos a partir dele).
+    let volta = (0..32).fold(alvo, |c, _| {
         if c >> 31 == 1 {
             (c ^ 0xEDB8_8320) << 1 | 1
         } else {
@@ -57,11 +70,26 @@ fn antigo_falso(tam: usize, semente: u64) -> Vec<u8> {
     });
     let ajuste = crc(&d, u32::MAX) ^ volta;
     d.extend(ajuste.to_le_bytes());
-    assert_eq!(crc(&d, u32::MAX), CRC_V0105);
-    d.extend(CRC_V0105.to_le_bytes());
+    assert_eq!(crc(&d, u32::MAX), alvo);
+    d.extend(alvo.to_le_bytes());
     d
 }
 
+/// A mesma imagem com outro CRC32: troca a marca "GMK87-AB1" por "GMK87-AB2" (o código não a lê).
+pub fn outra_versao(img: &[u8]) -> Vec<u8> {
+    let mut d = img.to_vec();
+    let p = d
+        .windows(9)
+        .position(|w| w == b"GMK87-AB1")
+        .expect("imagem sem a marca da volta genérica");
+    d[p + 8] = b'2';
+    let n = d.len() - 4;
+    let c = crc(&d[..n], u32::MAX);
+    d[n..].copy_from_slice(&c.to_le_bytes());
+    d
+}
+
+#[derive(Clone)]
 struct Cenario {
     nova: Vec<u8>,
     antigo: Vec<u8>,
@@ -89,10 +117,11 @@ impl Cenario {
         f
     }
 
-    fn permitido(&self) -> Vec<std::ops::Range<usize>> {
+    pub(crate) fn permitido(&self) -> Vec<std::ops::Range<usize>> {
         let (n, a) = (self.novo_em, self.antigo_em());
         vec![
             n + RESERVA..n + RESERVA + 0x1000,
+            n + CONFIRMA..n + CONFIRMA + 0x1000, // v8: só sem firmware íntegro no outro banco
             a..a + 0x1000,
             n + MARCA..n + MARCA + 1,
         ]
@@ -264,9 +293,10 @@ fn le_via(cpu: &mut Cpu, endereco: u32, n: u8) -> Result<Vec<u8>, Parada> {
 /// Corta a energia em cada operação da volta e confere que o teclado sempre acaba no antigo.
 fn cortes(nova: &[u8], novo_em: usize, prefere: usize) -> Result<(), String> {
     let mut semente = 0x1234_5678_9ABC_DEF1 ^ (novo_em + prefere / 2) as u64;
+    // Um CRC que não é o do V0105: desde a v8 a volta aceita qualquer firmware íntegro.
     let c = Cenario {
         nova: nova.to_vec(),
-        antigo: antigo_falso(0x2_1A34, 7 + novo_em as u64),
+        antigo: antigo_falso_crc(0x2_1A34, 7 + novo_em as u64, 0x0BAD_C0DE),
         novo_em,
         prefere,
     };
@@ -274,7 +304,7 @@ fn cortes(nova: &[u8], novo_em: usize, prefere: usize) -> Result<(), String> {
     assert!(c.antigo_perfeito(&f) && f.mem[novo_em + MARCA] == 0);
     // Daqui em diante, um antigo pequeno: o CRC domina o tempo e o caminho é o mesmo.
     let c = Cenario {
-        antigo: antigo_falso(0x3A34, 7 + novo_em as u64),
+        antigo: antigo_falso_crc(0x3A34, 7 + novo_em as u64, 0x5EED_1234),
         ..c
     };
     // Sem corte.
@@ -341,6 +371,41 @@ fn main() -> Result<(), String> {
         let n = |i| arg(i)?.parse::<u8>().map_err(|e| e.to_string());
         return luzes::explora(&mut cpu, &arg(3)?, n(4)?, n(5)?, n(6)?);
     }
+    if arg(1)? == "--relogio" {
+        let nova = std::fs::read(arg(2)?).map_err(|e| e.to_string())?;
+        let sistema = std::fs::read(arg(3)?).map_err(|e| e.to_string())?;
+        let c = Cenario {
+            antigo: antigo_falso(0x3A34, 5),
+            novo_em: BANCO,
+            nova,
+            prefere: 0,
+        };
+        let mut f = c.recem_atualizado();
+        let mut cpu = Cpu::nova(&mut f, BANCO as u32);
+        cpu.roda(RELOGIO, &[SYS_INIT])
+            .map_err(|e| format!("{e:?}"))?;
+        relogio::mapa(&mut cpu, &sistema)?;
+        return relogio::guarda(&mut cpu, &sistema, std::env::args().any(|a| a == "--v7"));
+    }
+    if arg(1)? == "--lateral" {
+        let nova = std::fs::read(arg(2)?).map_err(|e| e.to_string())?;
+        let c = Cenario {
+            antigo: antigo_falso(0x3A34, 5),
+            novo_em: BANCO,
+            nova,
+            prefere: 0,
+        };
+        let mut f = c.recem_atualizado();
+        let mut cpu = Cpu::nova(&mut f, BANCO as u32);
+        cpu.roda(RELOGIO, &[SYS_INIT])
+            .map_err(|e| format!("{e:?}"))?;
+        lateral::explora(&mut cpu)?;
+        return if std::env::args().any(|a| a == "--v7") {
+            lateral::testa(&mut cpu)
+        } else {
+            Ok(())
+        };
+    }
     if arg(1)? == "--imagens" {
         let nova = std::fs::read(arg(2)?).map_err(|e| e.to_string())?;
         let c = Cenario {
@@ -354,7 +419,18 @@ fn main() -> Result<(), String> {
         cpu.roda(RELOGIO, &[SYS_INIT])
             .map_err(|e| format!("{e:?}"))?;
         imagem::testa(&mut cpu)?;
+        lateral::testa(&mut cpu)?;
         return video::testa(&mut cpu);
+    }
+    if arg(1)? == "--ajustes" {
+        let nova = std::fs::read(arg(2)?).map_err(|e| e.to_string())?;
+        return ajustes::testa(&nova);
+    }
+    if arg(1)? == "--ab" {
+        let original = std::fs::read(arg(2)?).map_err(|e| e.to_string())?;
+        let nova = std::fs::read(arg(3)?).map_err(|e| e.to_string())?;
+        ab::tudo(&arg(2)?, &original, &nova)?;
+        return ajustes::testa(&nova);
     }
     if arg(1)? == "--atualizacao" {
         let le = |i| std::fs::read(arg(i)?).map_err(|e| e.to_string());
@@ -391,7 +467,9 @@ fn main() -> Result<(), String> {
             .try_for_each(|h| h.join().map_err(|_| "teste falhou".to_string())?)
     })?;
 
-    confirma::sem_antigo(&nova, &original)?;
+    confirma::sem_antigo(&nova)?;
+    ab::tudo(&arg(1)?, &original, &nova)?;
+    ajustes::testa(&nova)?;
     // Flash travada, como o firmware a deixa depois de ligar.
     for estado in [[0x30, 0], [0x7C, 0x42], [0, 0x40]] {
         let c = Cenario {
@@ -411,16 +489,6 @@ fn main() -> Result<(), String> {
     }
     println!("flash travada: destrava e volta");
 
-    // Antigo que não é o V0105: a rotina não pode gravar nada.
-    let c = Cenario {
-        nova: nova.clone(),
-        antigo: original,
-        novo_em: BANCO,
-        prefere: 0,
-    };
-    let (f, _) = c.liga(c.recem_atualizado(), None)?;
-    assert_eq!(f.operacoes, 0);
-    println!("antigo desconhecido: nenhuma gravação");
 
     // Copiar o antigo inteiro pelo VIA, depois da volta.
     let c = Cenario {
@@ -492,10 +560,11 @@ fn main() -> Result<(), String> {
     config_antiga(&mut cpu).map_err(texto)?;
     tela::testa(&mut cpu).map_err(texto)?;
     imagem::testa(&mut cpu)?;
+    lateral::testa(&mut cpu)?;
     video::testa(&mut cpu)?;
     // O programa de cópia de verdade, pelo mesmo tratador.
     let mut porta = PortaSimulada(&mut cpu, None);
-    assert_eq!(identifica(&mut porta)?, 6);
+    assert_eq!(identifica(&mut porta)?, 8);
     let (copia, crc) = le_firmware(&mut porta, 0, |_| {})?;
     assert!(copia == c.antigo && crc == CRC_V0105, "cópia diferente");
     assert!(le_firmware(&mut porta, 0x8_0000, |_| {}).is_err());

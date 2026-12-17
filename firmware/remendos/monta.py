@@ -1,6 +1,11 @@
 """Monta a imagem V0111 com a volta automática, a troca de tela e o envio de imagens. Não fala com o teclado.
 
-uso: python monta.py V0111.bin SAIDA.bin [--crc-antigo HEX]   (--crc-antigo: só para o simulador)
+uso: python monta.py V0111.bin SAIDA.bin                      a versão atual (v8)
+     python monta.py V0111.bin SAIDA.bin --v7 [--crc-antigo HEX]
+                                                             a v7 exata (CRC32 0x47C153FA), com v7/volta.rs e
+                                                             v7/tela.rs; --crc-antigo só serve ao simulador
+
+Na v8 a volta aceita qualquer firmware íntegro no outro banco: não há CRC esperado para trocar.
 """
 import os
 import pathlib
@@ -92,12 +97,17 @@ def pula(de, para):
 
 
 def main():
+    args = sys.argv[3:]
+    v7 = "--v7" in args
+    esperado = int(args[args.index("--crc-antigo") + 1], 16) if "--crc-antigo" in args else CRC_V0105
+    assert v7 or "--crc-antigo" not in args, "--crc-antigo só existe com --v7"
     orig = pathlib.Path(sys.argv[1]).read_bytes()
-    esperado = int(sys.argv[4], 16) if len(sys.argv) > 4 and sys.argv[3] == "--crc-antigo" else CRC_V0105
     assert struct.unpack("<I", orig[-4:])[0] == crc(orig[:-4]) == CRC_V0111, "não é o V0111 esperado"
-    codigo, sim = monta_codigo("volta/volta.rs")
-    tela, sim_tela = monta_codigo("tela/tela.rs")
-    struct.pack_into("<I", codigo, sim["esperado_rel"], esperado)
+    pasta = "v7/" if v7 else ""
+    codigo, sim = monta_codigo(f"{pasta or 'volta/'}volta.rs")
+    tela, sim_tela = monta_codigo(f"{pasta or 'tela/'}tela.rs")
+    if v7:
+        struct.pack_into("<I", codigo, sim["esperado_rel"], esperado)
 
     img = bytearray(orig[:-4])
     ini = len(img)
@@ -112,7 +122,10 @@ def main():
     assert len(codigo) % 16 == 0
     sim |= {n: len(codigo) + v for n, v in sim_video.items()}
     codigo += video
-    for de, para in (("vai_confirma", "pede_confirma"), ("vai_volta", "pede_volta"), ("vai_imagem", "imagem_via")):
+    saltos = [("vai_confirma", "pede_confirma"), ("vai_volta", "pede_volta"), ("vai_imagem", "imagem_via")]
+    if not v7:
+        saltos.append(("vai_ajustes", "ajustes_via"))
+    for de, para in saltos:
         alvo, p = BASE + ini + sim[para], sim[de]
         curto = bytes(codigo[p:p + 2]) == bytes.fromhex("8142")  # c.li t0, 0: montador encurtou
         assert not curto and struct.unpack_from("<I", codigo, p)[0] == 0x2B7, codigo[p:p + 10].hex()
@@ -141,6 +154,18 @@ def main():
           struct.pack("<II", hi | 0x2B7, ((alvo - hi) & 0xFFF) << 20 | 5 << 15 | 0x67))  # lui t0; jr t0
     # comando 0x10 da FF1C (vídeo): era um dos que só respondem erro
     troca(img, 0x21110 + 4 * 0x10, struct.pack("<I", 0x8E44), struct.pack("<I", end("video")))
+    # desenho de cada item do relógio (roda em RAM): só se o cabeçalho couber na tela
+    troca(img, 0x7670, bytes.fromhex("0b175252eff01fea"), chama_longe(end("guarda_desenho")))
+    if not v7:
+        # v8: macros e teclas pela RAM (0x0E, 0x0F, 0x10, 0x12), que é o que se salva
+        for n, velho, novo in ((0x0E, 0x2001BA50, "macro_le"), (0x0F, 0x2001BA80, "macro_grava"),
+                               (0x10, 0x2001B9F0, "macro_zera"), (0x12, 0x2001BB10, "teclas_le")):
+            troca(img, 0x20B3C + 4 * n, struct.pack("<I", velho), struct.pack("<I", end(novo)))
+        # tocar uma macro relia as macros da flash (0x8A000) para a RAM: agora vale a RAM
+        troca(img, 0x14170, bytes.fromhex("efb0cff4"), struct.pack("<I", 0x13))
+        # 0x06 da FF1C: a gravação na flash é recusada e o laço principal recarregaria a config de um
+        # registro velho (0x83000 + posição que só anda), estragando a RAM; o app não o usa nestas imagens
+        troca(img, 0x21110 + 4 * 6, struct.pack("<I", 0x8D84), struct.pack("<I", 0x8E44))
     # comando VIA 0x04
     troca(img, 0x20B3C + 4 * 4, struct.pack("<I", 0x2001BDC4), struct.pack("<I", end("tela_via")))
     while len(img) % 16:
@@ -149,8 +174,9 @@ def main():
     img += struct.pack("<I", crc(img))
     pathlib.Path(sys.argv[2]).write_bytes(img)
     dif = [i for i in range(ini) if img[i] != orig[i]]
-    print(f"{sys.argv[2]}: {len(img):#x} bytes, CRC32 {crc(img[:-4]):#010x}, antigo esperado {esperado:#010x}")
-    print("código novo:", len(codigo), "bytes em", hex(BASE + ini), {k: hex(BASE + ini + v) for k, v in sim.items() if k in ("volta_gancho", "le_flash", "tela_via", "gancho_anima", "imagem_via", "video")})
+    extra = f", antigo esperado {esperado:#010x}" if v7 else ", volta para qualquer firmware íntegro"
+    print(f"{sys.argv[2]}: {len(img):#x} bytes, CRC32 {crc(img[:-4]):#010x}{extra}")
+    print("código novo:", len(codigo), "bytes em", hex(BASE + ini), {k: hex(BASE + ini + v) for k, v in sim.items() if k in ("volta_gancho", "le_flash", "tela_via", "gancho_anima", "imagem_via", "guarda_desenho", "video")})
     print("bytes alterados no original:", " ".join(hex(i) for i in dif))
 
 

@@ -4,7 +4,11 @@
 //! Identificar: pedido `04 00`. Resposta `04 00 'K' 'S' versão recursos conexão modo q0 q1 atraso(2)`.
 //!   recursos: bit 0 = troca de tela, bit 1 = leitura da flash (0x03), bit 2 = confirmar/voltar,
 //!   bit 3 = envio de imagens, bit 4 = leitura da memória de imagens,
-//!   bit 5 = luzes, bit 6 = vídeo pelo cabo. conexão: 2 cabo, 1 2.4G.
+//!   bit 5 = luzes, bit 6 = vídeo pelo cabo, bit 7 = LED lateral e gravação dos desenhos do
+//!   sistema (v7). conexão: 2 cabo, 1 2.4G.
+//!   Byte 12 (v8), recursos 2: bit 0 = volta genérica (atualizar sem o V0105), bit 1 = salvar
+//!   ajustes (04 23-04 25), bit 2 = acertar a hora (04 26), bit 3 = macros e teclas lidas da RAM,
+//!   bit 4 = estado do firmware e dos bancos (04 27). Pedidos 04 23 em diante: volta.rs.
 //! Trocar: pedido `04 01 modo q0 q1 atraso(2)`, campos como na config da tela (PROTOCOLO.md §6 e
 //!   §7.1), atraso em ms com o byte baixo primeiro. Resposta: o byte 2 vira 0 = feito, 1 = recusado.
 //!   Aceita modo 0–2, contagens de 1 ou mais somando até 90 e atraso de 60 ms ou mais.
@@ -47,6 +51,8 @@ tela_via:
     beq  t0, t1, vai_confirma
     li   t1, 3
     beq  t0, t1, vai_volta
+    li   t1, 0x23           # ajustes salvos e hora: volta.rs
+    bgeu t0, t1, vai_ajustes
     li   t1, 0x10           # envio de imagens: imagem.rs
     bgeu t0, t1, vai_imagem
     li   t0, 0x2001bdc4     # "comando não tratado"
@@ -66,6 +72,13 @@ vai_volta:
     addi t0, t0, 0
     .option pop
     jr   t0
+vai_ajustes:
+    .option push
+    .option norvc
+    lui  t0, 0              # e aqui o de ajustes_via
+    addi t0, t0, 0
+    .option pop
+    jr   t0
 vai_imagem:
     .option push
     .option norvc
@@ -79,10 +92,12 @@ identifica:
     sb   t0, 2(s1)
     li   t0, 'S'
     sb   t0, 3(s1)
-    li   t0, 6
+    li   t0, 8
     sb   t0, 4(s1)
-    li   t0, 127
+    li   t0, 255
     sb   t0, 5(s1)
+    li   t0, 0x1F
+    sb   t0, 12(s1)
     lbu  t0, 1039(gp)
     sb   t0, 6(s1)
     lbu  t0, MODO(s2)
@@ -135,5 +150,6 @@ responde:
 .globl vai_confirma
 .globl vai_volta
 .globl vai_imagem
+.globl vai_ajustes
 "#
 );

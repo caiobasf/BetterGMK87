@@ -5,12 +5,12 @@ use crate::cpu::{Cpu, Parada};
 use crate::flash::{sorteia, Fase, Flash};
 use crate::{antigo_falso, via, Cenario, BANCO, MARCA, RELOGIO, SYS_INIT};
 
-const CONFIRMAR: [u8; 5] = [4, 2, b'S', b'I', b'M'];
-const VOLTAR: [u8; 5] = [4, 3, b'V', b'O', b'L'];
+pub(crate) const CONFIRMAR: [u8; 5] = [4, 2, b'S', b'I', b'M'];
+pub(crate) const VOLTAR: [u8; 5] = [4, 3, b'V', b'O', b'L'];
 
 impl Cenario {
     /// Liga a imagem nova, manda o pedido (com corte opcional) e devolve a flash e a resposta.
-    fn pede(
+    pub(crate) fn pede(
         &self,
         f: Flash,
         pedido: &[u8],
@@ -36,13 +36,13 @@ impl Cenario {
         }
     }
 
-    fn novo_inteiro(&self, f: &Flash) -> bool {
+    pub(crate) fn novo_inteiro(&self, f: &Flash) -> bool {
         let m = &f.mem[self.novo_em..][..self.nova.len()];
         m[..MARCA] == self.nova[..MARCA] && m[MARCA + 1..] == self.nova[MARCA + 1..]
     }
 
     /// Onde o chip ligaria, com a garantia de que ali há um firmware inteiro.
-    fn liga_inteiro(&self, f: &Flash) -> Result<usize, String> {
+    pub(crate) fn liga_inteiro(&self, f: &Flash) -> Result<usize, String> {
         let b = self.banco_de_boot(f).ok_or("MORTO: nenhum banco ativo")?;
         let ok = if b == self.novo_em {
             self.novo_inteiro(f)
@@ -134,16 +134,60 @@ pub fn testa(nova: &[u8], novo_em: usize, prefere: usize) -> Result<(), String> 
     Ok(())
 }
 
-/// Sem o antigo para garantir, confirmar é recusado sem gravar.
-pub fn sem_antigo(nova: &[u8], outro: &[u8]) -> Result<(), String> {
-    let c = Cenario {
-        nova: nova.to_vec(),
-        antigo: outro.to_vec(),
-        novo_em: BANCO,
-        prefere: 0,
-    };
-    let (f, r) = c.pede(c.recem_atualizado(), &CONFIRMAR, None)?;
-    assert_eq!((r, f.operacoes), (Some(1), 0));
-    println!("confirmar sem o V0105 no chip: recusado, nada gravado");
+/// v8: sem firmware íntegro no outro banco, a imagem nunca se desativa. Ao ligar ela só se dá por
+/// confirmada (grava o próprio CRC no registro de confirmação); confirmar faz o mesmo; voltar recusa.
+pub fn sem_antigo(nova: &[u8]) -> Result<(), String> {
+    let mut quebrado = antigo_falso(0x3A34, 13);
+    quebrado[0x2345] ^= 4;
+    let mut s = 0xC0FFEE;
+    let mut lixo = vec![0u8; 0x3A34];
+    lixo.iter_mut().for_each(|b| *b = sorteia(&mut s) as u8);
+    lixo[0x18..0x1C].copy_from_slice(&0x3A34u32.to_le_bytes());
+    let mut casos = 0;
+    for (nome, outro) in [
+        ("apagado", vec![0xFF; 0x3A34]),
+        ("um bit trocado", quebrado),
+        ("lixo com tamanho certo", lixo),
+    ] {
+        for novo_em in [0, BANCO] {
+            let c = Cenario {
+                nova: nova.to_vec(),
+                antigo: outro.clone(),
+                novo_em,
+                prefere: novo_em,
+            };
+            let a = c.antigo_em();
+            let inicio = c.recem_atualizado();
+            let outro_antes = inicio.mem[a..a + 0x4_0000].to_vec();
+            let (f, _) = c.liga(c.recem_atualizado(), None)?;
+            assert_eq!(f.mem[novo_em + MARCA], 0x4B, "{nome}: desativou sem ter para onde voltar");
+            assert!(f.mem[a..a + 0x4_0000] == outro_antes[..], "{nome}: mexeu no outro banco");
+            assert_eq!(f.operacoes, 2, "{nome}: só o registro de confirmação");
+            let total = f.operacoes;
+            let (f, _) = c.liga(f, None)?;
+            assert_eq!(f.operacoes, 0, "{nome}: gravou de novo ao religar");
+            assert_eq!(c.banco_de_boot(&f), Some(novo_em));
+            // Cortes no registro de confirmação: a imagem continua ativa e se confirma depois.
+            for op in 0..total {
+                for fase in [Fase::Antes, Fase::Durante, Fase::Depois] {
+                    let (f, cortou) =
+                        c.liga(c.recem_atualizado(), Some((op, fase, sorteia(&mut s))))?;
+                    assert!(cortou && f.mem[novo_em + MARCA] == 0x4B);
+                    let (f, _) = c.liga(f, None)?;
+                    let (f, _) = c.liga(f, None)?;
+                    assert_eq!((f.operacoes, c.banco_de_boot(&f)), (0, Some(novo_em)));
+                    casos += 1;
+                }
+            }
+            // Confirmar: dá certo e não encosta no outro banco; voltar: recusado.
+            let (f, r) = c.pede(c.recem_atualizado(), &CONFIRMAR, None)?;
+            assert_eq!(r, Some(0), "{nome}: confirmar");
+            assert!(f.mem[a..a + 0x4_0000] == outro_antes[..] && f.mem[novo_em + MARCA] == 0x4B);
+            let (f, r) = c.pede(c.recem_atualizado(), &VOLTAR, None)?;
+            assert_eq!(r, Some(1), "{nome}: voltar sem ter para onde");
+            assert!(f.mem[a..a + 0x4_0000] == outro_antes[..] && f.mem[novo_em + MARCA] == 0x4B);
+        }
+    }
+    println!("sem firmware íntegro no outro banco (apagado, 1 bit trocado, lixo), nos dois bancos: nunca se desativa, só se dá por confirmada; {casos} cortes; confirmar aceito, voltar recusado");
     Ok(())
 }

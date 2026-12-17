@@ -27,6 +27,8 @@ const QUADRO: u32 = 0x8_251C;
 const DMA: u32 = 0x8_0800 + 1452;
 const ANIMA: u32 = 0x767C;
 const USUARIO: std::ops::Range<usize> = 0x26_0000..0x80_0000;
+/// Desenhos do sistema (relógio, ícones): só `04 21`/`04 22` mexem aqui.
+const SISTEMA_: std::ops::Range<usize> = 0..0x4_0000;
 
 pub struct Teclado<'a, 'b> {
     cpu: &'a mut Cpu<'b>,
@@ -44,6 +46,8 @@ pub struct Teclado<'a, 'b> {
     /// A tela estraga o quadro na RAM neste pedido.
     suja_em: Option<usize>,
     apagados: usize,
+    /// Aceita apagar e gravar nos desenhos do sistema (só no teste deles).
+    sistema: bool,
 }
 
 impl<'a, 'b> Teclado<'a, 'b> {
@@ -65,6 +69,7 @@ impl<'a, 'b> Teclado<'a, 'b> {
             desliga_em: None,
             suja_em: None,
             apagados: 0,
+            sistema: false,
         })
     }
 
@@ -101,8 +106,9 @@ impl<'a, 'b> Teclado<'a, 'b> {
                         (6, 1) => self.permitido = true,
                         (0xD8, 4) => {
                             let a = self.endereco()?;
+                            let lugar = USUARIO.contains(&a) || self.sistema && SISTEMA_.contains(&a);
                             assert!(
-                                self.permitido && a % 0x1_0000 == 0 && USUARIO.contains(&a),
+                                self.permitido && a % 0x1_0000 == 0 && lugar,
                                 "apagar {a:#x}"
                             );
                             self.externa[a..a + 0x1_0000].fill(0xFF);
@@ -118,8 +124,9 @@ impl<'a, 'b> Teclado<'a, 'b> {
                         (0, 1, BUFFER, 2)
                     );
                     let (a, n) = (self.endereco()?, a2 as usize - 4);
+                    let lugar = USUARIO.contains(&a) || self.sistema && SISTEMA_.contains(&a);
                     assert!(
-                        self.permitido && USUARIO.contains(&a) && a % 256 + n <= 256,
+                        self.permitido && lugar && a % 256 + n <= 256,
                         "gravar {a:#x}"
                     );
                     for i in 0..n {
@@ -240,7 +247,7 @@ impl PortaVia for Teclado<'_, '_> {
 fn copia_desenhos(t: &mut Teclado) -> Result<(), String> {
     let antes = t.externa.clone();
     (t.perdas, t.pedidos, t.apagados) = (0, 0, 0);
-    assert_eq!(desenhos::identifica(t)?, 6);
+    assert_eq!(desenhos::identifica(t)?, 8);
     let mut ultimo = 0;
     let abertura = le_imagens(t, ABERTURA, |n| ultimo = n)?;
     assert!(abertura == antes[ABERTURA] && ultimo == ABERTURA.len());
@@ -416,6 +423,7 @@ pub fn testa(cpu: &mut Cpu) -> Result<(), String> {
     assert!(t.anima().map_err(texto)?.is_some(), "a animação não voltou");
 
     copia_desenhos(&mut t)?;
+    desenhos_do_sistema(&mut t)?;
     luzes_e_teclas(&mut t)?;
 
     // Posições e pedaços inválidos.
@@ -516,5 +524,182 @@ pub fn testa(cpu: &mut Cpu) -> Result<(), String> {
     }
     assert!(t.cpu.flash.mem == flash, "mexeu na flash do chip");
     println!("envio: 18 pedidos inválidos recusados, 20 mil pacotes de lixo contidos, tela volta sozinha, 6 quedas sem afetar os outros quadros");
+    Ok(())
+}
+
+// ---- Desenhos do sistema (v7): o procedimento que o app deve seguir, como referência ----
+
+/// Pede e espera a resposta do mesmo pedido (bytes 0-3), repetindo se ela não vier.
+fn pedido(t: &mut Teclado, p: &[u8]) -> Result<[u8; 32], String> {
+    let mut q = [0u8; 32];
+    q[..p.len()].copy_from_slice(p);
+    for _ in 0..8 {
+        ViaPort::write(t, &q).map_err(|e| e.to_string())?;
+        if let Some(r) = ViaPort::read(t, Duration::from_millis(50)).map_err(|e| e.to_string())? {
+            if r[..4] == q[..4] {
+                return Ok(r.try_into().unwrap());
+            }
+        }
+    }
+    Err(format!("sem resposta a {:02x?}", &q[..4]))
+}
+
+/// Espera a memória ficar livre (`04 14`) e faz o pedido; `2` (ocupada) faz esperar de novo.
+fn quando_livre(t: &mut Teclado, p: &[u8]) -> Result<u8, String> {
+    for _ in 0..1000 {
+        if pedido(t, &[4, 0x14])?[4] == 0 {
+            let r = pedido(t, p)?;
+            if r[4] != 2 {
+                return Ok(r[4]);
+            }
+        }
+    }
+    Err("memória sempre ocupada".into())
+}
+
+fn aceito(r: u8, o_que: &str) -> Result<(), String> {
+    (r == 0).then_some(()).ok_or(format!("{o_que}: recusado ({r})"))
+}
+
+/// Põe 64 800 bytes na RAM do teclado (o mesmo codificador dos quadros).
+fn carrega(t: &mut Teclado, dados: &[u8]) -> Result<(), String> {
+    let e = gmk87_proto::frame_codec::encode(dados, None);
+    if let Some(p) = &e.palette {
+        for (i, cores) in p.chunks(14).enumerate() {
+            let mut q = vec![4, 0x19, (i * 14) as u8, cores.len() as u8];
+            cores.iter().for_each(|c| q.extend_from_slice(c));
+            aceito(pedido(t, &q)?[4], "paleta")?;
+        }
+    }
+    let sub = if e.palette.is_some() { 0x18 } else { 0x11 };
+    for (inicio, ops) in &e.chunks {
+        let mut q = vec![4, sub];
+        q.extend_from_slice(&inicio.to_le_bytes());
+        q.extend_from_slice(ops);
+        aceito(pedido(t, &q)?[4], "pixels")?;
+    }
+    Ok(())
+}
+
+/// CRC32 (sem inversão no fim) dos `n` primeiros bytes da RAM, pelo `04 12` com tamanho.
+fn soma_ram(t: &mut Teclado, n: u16) -> Result<u32, String> {
+    let [a, b] = n.to_le_bytes();
+    quando_livre(t, &[4, 0x12, a, b])?;
+    let r = pedido(t, &[4, 0x12, a, b])?;
+    aceito(r[4], "soma")?;
+    Ok(u32::from_le_bytes([r[5], r[6], r[7], r[8]]))
+}
+
+/// Grava as 4 páginas (256 KB) dos desenhos do sistema e confere cada uma relendo da memória.
+fn grava_sistema(t: &mut Teclado, novo: &[u8]) -> Result<(), String> {
+    use gmk87_proto::project_upload::checksum;
+    const A: usize = 15 * 4096;
+    assert_eq!(novo.len(), 0x4_0000);
+    aceito(pedido(t, &[4, 0x10])?[4], "começar")?;
+    for p in 0..4u8 {
+        let pag = &novo[usize::from(p) * 0x1_0000..][..0x1_0000];
+        // Pedaços 0-14 cabem juntos na RAM.
+        carrega(t, &pag[..FRAME_BYTES])?;
+        if soma_ram(t, A as u16)? != checksum(&pag[..A]) {
+            return Err("RAM diferente".into());
+        }
+        aceito(quando_livre(t, &[4, 0x21, p, 0, 0, b'S', b'Y', b'S'])?, "apagar")?;
+        for k in 0..15u8 {
+            aceito(quando_livre(t, &[4, 0x22, p, k, k, b'S', b'Y', b'S'])?, "gravar")?;
+        }
+        // Pedaço 15, do começo da RAM.
+        let mut resto = pag[A..].to_vec();
+        resto.resize(FRAME_BYTES, 0);
+        carrega(t, &resto)?;
+        if soma_ram(t, 4096)? != checksum(&pag[A..]) {
+            return Err("RAM diferente (pedaço 15)".into());
+        }
+        aceito(quando_livre(t, &[4, 0x22, p, 15, 0, b'S', b'Y', b'S'])?, "gravar 15")?;
+        // Confere relendo da memória: pedaços 0-14 e depois o 15.
+        for (pos, n, parte) in [(u16::from(p) * 16, A, &pag[..A]), (u16::from(p) * 16 + 15, 4096, &pag[A..])] {
+            let [a, b] = pos.to_le_bytes();
+            aceito(quando_livre(t, &[4, 0x1A, a, b])?, "reler")?;
+            if soma_ram(t, n as u16)? != checksum(parte) {
+                return Err(format!("página {p} gravada diferente"));
+            }
+        }
+    }
+    aceito(pedido(t, &[4, 0x17])?[4], "terminar")
+}
+
+fn desenhos_do_sistema(t: &mut Teclado) -> Result<(), String> {
+    let texto = |e: Parada| format!("{e:?}");
+    let original = t.externa.clone();
+    let mut s = 777;
+    let novo: Vec<u8> = (0..0x4_0000).map(|_| sorteia(&mut s) as u8).collect();
+    // Sem a permissão do teste, a memória simulada recusaria (pânico) qualquer escrita no sistema.
+    t.sistema = true;
+    // Fora de um envio, e com pedidos errados, nada acontece.
+    for ruim in [
+        &[4, 0x21, 0, 0, 0, b'S', b'Y', b'S'][..],
+        &[4, 0x22, 0, 0, 0, b'S', b'Y', b'S'],
+    ] {
+        assert_eq!(t.pede(ruim).map_err(texto)?[4], 1, "fora do envio: {ruim:02x?}");
+    }
+    t.pede(&[4, 0x10]).map_err(texto)?;
+    for ruim in [
+        &[4, 0x21, 4, 0, 0, b'S', b'Y', b'S'][..], // página 4 é a abertura
+        &[4, 0x21, 0, 0, 0, b'S', b'Y', b'X'],
+        &[4, 0x21, 0],
+        &[4, 0x22, 4, 0, 0, b'S', b'Y', b'S'],
+        &[4, 0x22, 0, 16, 0, b'S', b'Y', b'S'],
+        &[4, 0x22, 0, 0, 15, b'S', b'Y', b'S'], // 15 x 4 KB passa dos 64 800 bytes
+        &[4, 0x22, 0, 0, 0, b'S', 0, b'S'],
+        &[4, 0x12, 0x21, 0xFD], // soma de 64 801 bytes
+    ] {
+        assert_eq!(t.pede(ruim).map_err(texto)?[4], 1, "aceitou {ruim:02x?}");
+    }
+    t.pede(&[4, 0x17]).map_err(texto)?;
+    assert!(t.externa == original, "pedido recusado mudou a memória");
+
+    let mut total = 0;
+    for (nome, perdas) in [("rádio perfeito", 0), ("5% de perda em cada sentido", 50)] {
+        t.externa.copy_from_slice(&original);
+        (t.perdas, t.pedidos, t.apagados) = (perdas, 0, 0);
+        grava_sistema(t, &novo)?;
+        if perdas == 0 {
+            total = t.pedidos;
+        }
+        assert!(t.externa[..0x4_0000] == novo[..], "{nome}: desenhos diferentes");
+        assert!(t.externa[0x4_0000..] == original[0x4_0000..], "{nome}: mexeu na abertura ou nos quadros");
+        assert!(t.apagados >= 4); // com perda, um apagar pode ser repetido (sem dano: nada gravado ainda)
+        println!("desenhos do sistema, {nome}: 256 KB gravados e conferidos, abertura e quadros intactos, {} pacotes", t.pedidos);
+    }
+    t.perdas = 0;
+
+    // Cortes de energia em pontos diferentes: só a página em andamento pode estragar, e repetir
+    // o procedimento inteiro conserta.
+    let mut cortes = 0;
+    for corte in (5..total).step_by(total / 40) {
+        t.externa.copy_from_slice(&original);
+        (t.pedidos, t.desliga_em) = (0, Some(corte));
+        assert!(grava_sistema(t, &novo).is_err());
+        assert!(t.externa[0x4_0000..] == original[0x4_0000..], "corte {corte}: mexeu fora do sistema");
+        let estragadas = (0..4)
+            .filter(|&p| {
+                let r = p * 0x1_0000..(p + 1) * 0x1_0000;
+                t.externa[r.clone()] != original[r.clone()] && t.externa[r.clone()] != novo[r]
+            })
+            .count();
+        assert!(estragadas <= 1, "corte {corte}: {estragadas} páginas pela metade");
+        // Religar: a RAM se perde (sem envio, sem leitura, memória livre).
+        (t.desliga_em, t.ocupada, t.permitido, t.leitura) = (None, 0, false, None);
+        t.cpu.grava8(DMA, 0).map_err(texto)?;
+        for i in 0..8 {
+            t.cpu.grava8(0x9_3000 + i, 0).map_err(texto)?;
+        }
+        t.pedidos = 0;
+        grava_sistema(t, &novo)?;
+        assert!(t.externa[..0x4_0000] == novo[..] && t.externa[0x4_0000..] == original[0x4_0000..]);
+        cortes += 1;
+    }
+    t.externa.copy_from_slice(&original);
+    t.sistema = false;
+    println!("desenhos do sistema: 10 pedidos inválidos recusados; {cortes} cortes de energia, no máximo 1 página pela metade, e repetir conserta");
     Ok(())
 }

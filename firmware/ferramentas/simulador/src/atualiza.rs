@@ -8,7 +8,7 @@ use gravador::{crc_do_teclado, envia_imagem, pacotes, Porta};
 
 use crate::cpu::{Cpu, Parada};
 use crate::flash::{sorteia, Fase, Flash};
-use crate::{BANCO, ESPERA, MARCA, RELOGIO, SYS_INIT};
+use crate::{BANCO, CONFIRMA, ESPERA, MARCA, RELOGIO, SYS_INIT};
 
 const TRATADOR: u32 = 0x2001_C508;
 const PACOTE: u32 = 0x9_2504;
@@ -33,6 +33,8 @@ fn permitido(banco: usize) -> Vec<std::ops::Range<usize>> {
     vec![
         destino..destino + 0x3_F000,
         banco + MARCA..banco + MARCA + 1,
+        // v8 sem firmware íntegro no outro banco: ao ligar, só grava o próprio registro de confirmação
+        banco + CONFIRMA..banco + CONFIRMA + 0x1000,
     ]
 }
 

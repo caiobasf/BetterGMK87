@@ -24,7 +24,19 @@ V0111  oficial/v0111/gmk87_v0111.bin
 
 DO PROJETO (V0111 + firmware/remendos) - firmware/projeto/
 
-Todas mantêm o V0105 guardado no chip. O teclado aparece no USB como revisão 0111.
+Até a v7, todas mantêm o V0105 guardado no chip e só voltam para ele. A v8 volta para qualquer
+firmware íntegro no outro banco (atualização A/B). O teclado aparece no USB como revisão 0111.
+
+v8   projeto/gmk87_projeto_v8_2EE78D02.bin       ainda não gravada, só testada no simulador
+  SHA-256 8ec785676bbab5d7f185d3e0d748e3de1c44de2591f45630577b8dd2ecb4fa04
+  Igual à v7, mais: volta e confirmar com qualquer firmware íntegro no outro banco (atualizar sem
+  passar pelo V0105); ajustes salvos na flash do chip (0xC0000/0xC1000, 04 23-04 25); hora pelo
+  cabo e pelo 2.4G (04 26); estado dos bancos (04 27); macros e camadas lidas e gravadas na RAM.
+
+v7   projeto/gmk87_projeto_v7_47C153FA.bin       ainda não gravada, só testada no simulador
+  SHA-256 9ce7e852ac3057658cd35492440ebaefb51a2cfd0b4923e64e849eae3b27074c
+  Igual à v6, mais o LED lateral na hora (04 1F/04 20), a regravação dos desenhos do sistema
+  (relógio e ícones, 04 21/04 22) e a proteção contra cabeçalho de desenho estragado.
 
 v6   projeto/gmk87_projeto_v6_5E68635B.bin       ainda não gravada, só testada no simulador
   SHA-256 9390954d4157cc38f1abae035dc54870e92347721658caabe1bae08e1f28be4b
@@ -54,6 +66,8 @@ v1   projeto/gmk87_projeto_v1_5DCC7862.bin       usada em 2026-12-16
   SHA-256 a85b2a2d3f3335c18295a1725f733dbe0f7418693bc2382aaac6e4448f28bb93
   Volta automática ao V0105, leitura do chip e troca de tela. Defeito: Fn não funciona.
 
-O código no git gera a v6:
+O código no git gera a v8:
   python firmware/remendos/monta.py firmware/oficial/v0111/gmk87_v0111.bin SAIDA.bin
+e a v7 exata (com firmware/remendos/v7/volta.rs e v7/tela.rs):
+  python firmware/remendos/monta.py firmware/oficial/v0111/gmk87_v0111.bin SAIDA.bin --v7
 As anteriores só existem nos arquivos desta pasta.
