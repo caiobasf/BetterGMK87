@@ -6,7 +6,8 @@ backup/
 # Local Claude Code settings
 .claude/settings.local.json
 __pycache__/
-# Local docs and instructions: only the root README goes into git
+# Local docs: only the root README and CLAUDE.md go into git
 docs/
 *.md
 !/README.md
+!/CLAUDE.md
