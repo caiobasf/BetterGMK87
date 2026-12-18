@@ -247,14 +247,9 @@ pub const TABLE: &[(&str, &str, &str)] = &[
         "无法保存设置：{erro}",
     ),
     (
-        "{n} tela(s) na lista · {total} / {max} quadros",
-        "{n} screen(s) in the list · {total} / {max} frames",
-        "列表中有 {n} 个屏幕 · {total} / {max} 帧",
-    ),
-    (
-        "Passou do limite: tire telas ou reduza quadros.",
-        "Over the limit: remove screens or cut frames.",
-        "超出上限：请删除屏幕或减少帧数。",
+        "As telas somam {total} quadros; o teclado guarda {max}. Tire telas ou reduza os GIFs.",
+        "The screens add up to {total} frames; the keyboard holds {max}. Remove screens or shorten the GIFs.",
+        "这些屏幕共 {total} 帧；键盘最多保存 {max} 帧。请删除屏幕或缩短 GIF。",
     ),
     (
         "Enviar para o teclado",

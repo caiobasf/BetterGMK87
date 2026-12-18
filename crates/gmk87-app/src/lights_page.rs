@@ -107,50 +107,70 @@ impl GmkApp {
 
     pub fn lights_touch(&mut self, touch: &board::Touch) {
         if touch.side {
-            self.side_focus = true;
+            self.lights_tab = LightsTab::Side;
         }
         let k = &mut self.settings.keyboard;
         let led = touch
             .pressed
             .and_then(|p| board::keys().iter().find(|key| key.position == p)?.led);
-        if let Some(led) = led.filter(|_| k.effect == PER_KEY) {
+        if let Some(led) = led.filter(|_| k.effect == PER_KEY && self.lights_tab == LightsTab::Animations) {
             if k.paint(led, self.paint) {
                 self.lights_changed();
             }
         }
     }
 
+    /// As luzes mudaram: vão para o teclado e ficam guardadas na animação ativa.
     pub fn lights_changed(&mut self) {
         self.settings.keyboard.lights_set = true;
+        self.settings.keyboard.sync_active();
         self.keyboard_dirty = true;
     }
 
     pub fn lights_page(&mut self, ui: &mut egui::Ui) {
         let support = self.light_support();
+        match self.lights_tab {
+            LightsTab::Animations => self.animations_tab(ui, support),
+            LightsTab::Side => {
+                ui.allocate_ui(vec2(ui.available_width().min(520.0), 0.0), |ui| {
+                    ui.vertical(|ui| self.side_controls(ui, support));
+                });
+            }
+        }
+        self.add_animation_dialog(ui.ctx(), support);
+    }
+
+    /// Lista das animações guardadas e, ao lado, a configuração da que está em uso.
+    fn animations_tab(&mut self, ui: &mut egui::Ui, support: Support) {
+        self.settings.keyboard.ensure_animations();
         let before = self.settings.keyboard.lighting();
         let mut l = before;
-        let side = 340.0;
-        if ui.available_width() > 860.0 {
+        let side = 360.0;
+        let wide = ui.available_width() > 860.0;
+        let list = |app: &mut Self, ui: &mut egui::Ui| {
+            theme::section(
+                ui,
+                t("Suas animações"),
+                t("só uma fica no teclado por vez; clique para usar e configurar"),
+            );
+            ui.add_space(4.0);
+            app.animation_list(ui);
+        };
+        if wide {
             ui.horizontal_top(|ui| {
                 let left = ui.available_width() - side - 14.0;
                 ui.allocate_ui(vec2(left, 0.0), |ui| {
-                    ui.vertical(|ui| self.effect_grid(ui, support, &mut l));
+                    ui.vertical(|ui| list(self, ui));
                 });
                 ui.add_space(6.0);
                 ui.allocate_ui(vec2(side, 0.0), |ui| {
-                    ui.vertical(|ui| {
-                        self.light_controls(ui, support, &mut l);
-                        ui.add_space(10.0);
-                        self.side_controls(ui, support);
-                    });
+                    ui.vertical(|ui| self.active_config(ui, support, &mut l));
                 });
             });
         } else {
-            self.light_controls(ui, support, &mut l);
+            list(self, ui);
             ui.add_space(8.0);
-            self.side_controls(ui, support);
-            ui.add_space(8.0);
-            self.effect_grid(ui, support, &mut l);
+            self.active_config(ui, support, &mut l);
         }
         if l != before {
             self.settings.keyboard.set_lighting(&l);
@@ -158,26 +178,214 @@ impl GmkApp {
         }
     }
 
-    fn effect_grid(&mut self, ui: &mut egui::Ui, support: Support, l: &mut Lighting) {
+    /// Configuração da animação em uso (ou o aviso de que o teclado está apagado).
+    fn active_config(&mut self, ui: &mut egui::Ui, support: Support, l: &mut Lighting) {
+        if self.settings.keyboard.active.is_none() {
+            theme::card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(egui::RichText::new(t("Teclado apagado")).font(theme::legend(16.0)));
+                ui.weak(t(
+                    "Nenhuma animação em uso. Adicione uma para acender o teclado.",
+                ));
+                ui.add_space(6.0);
+                if ui.add(theme::primary(t("+ Adicionar animação"))).clicked() {
+                    self.adding_animation = true;
+                }
+            });
+            return;
+        }
+        ui.label(egui::RichText::new(effect_name(l.effect)).font(theme::legend(16.0)));
+        ui.add_space(4.0);
+        self.light_controls(ui, support, l);
+    }
+
+    /// Cartões das animações guardadas, com a prévia animada, e o de acrescentar.
+    fn animation_list(&mut self, ui: &mut egui::Ui) {
+        let now = self.clock.elapsed().as_secs_f64();
+        let gap = 10.0;
+        let columns = (ui.available_width() / 150.0).floor().max(2.0);
+        let w = (ui.available_width() - gap * (columns - 1.0)) / columns;
+        let mini_size = vec2(w - 16.0, board::miniature_height(w - 16.0));
+        let n = self.settings.keyboard.animations.len();
+        let mut choose = None;
+        let mut remove = None;
+        let cards: Vec<Option<usize>> = (0..n).map(Some).chain([None]).collect();
+        for row in cards.chunks(columns as usize) {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                for &card in row {
+                    let (rect, response) =
+                        ui.allocate_exact_size(vec2(w, mini_size.y + 40.0), Sense::click());
+                    let p = ui.painter();
+                    let round = CornerRadius::same(8);
+                    let Some(i) = card else {
+                        // Acrescentar: cartão vazado com o "+".
+                        let fill = if response.hovered() {
+                            theme::raised()
+                        } else {
+                            theme::panel()
+                        };
+                        p.rect_filled(rect, round, fill);
+                        p.rect_stroke(
+                            rect.shrink(1.0),
+                            round,
+                            Stroke::new(1.0, theme::line()),
+                            StrokeKind::Inside,
+                        );
+                        p.text(
+                            rect.center() - vec2(0.0, 10.0),
+                            Align2::CENTER_CENTER,
+                            "+",
+                            theme::legend(30.0),
+                            theme::accent(),
+                        );
+                        p.text(
+                            egui::pos2(rect.center().x, rect.bottom() - 14.0),
+                            Align2::CENTER_CENTER,
+                            t("Adicionar animação"),
+                            theme::legend(13.0),
+                            theme::muted(),
+                        );
+                        if response
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .clicked()
+                        {
+                            self.adding_animation = true;
+                        }
+                        continue;
+                    };
+                    let a = &self.settings.keyboard.animations[i];
+                    let selected = self.settings.keyboard.active == Some(i);
+                    let fill = if selected || response.hovered() {
+                        theme::raised()
+                    } else {
+                        theme::panel()
+                    };
+                    p.rect_filled(rect, round, fill);
+                    if selected {
+                        p.rect_stroke(
+                            rect,
+                            round,
+                            Stroke::new(2.0, theme::accent()),
+                            StrokeKind::Inside,
+                        );
+                    }
+                    let mut keys = [[0u8; 3]; LEDS];
+                    for (k, c) in keys.iter_mut().zip(&a.key_colors) {
+                        *k = *c;
+                    }
+                    let mini = Lighting {
+                        brightness: a.brightness.max(3),
+                        ..a.lighting()
+                    };
+                    let lights = effects::colors(&mini, &keys, now);
+                    let board = egui::Rect::from_min_size(rect.min + vec2(8.0, 9.0), mini_size);
+                    board::miniature(p, board, &lights);
+                    p.text(
+                        egui::pos2(rect.left() + 9.0, rect.bottom() - 13.0),
+                        Align2::LEFT_CENTER,
+                        effect_name(a.effect),
+                        theme::legend(14.0),
+                        if selected { theme::text() } else { theme::muted() },
+                    );
+                    if selected {
+                        p.text(
+                            egui::pos2(rect.right() - 9.0, rect.bottom() - 13.0),
+                            Align2::RIGHT_CENTER,
+                            t("em uso"),
+                            egui::FontId::proportional(11.0),
+                            theme::accent(),
+                        );
+                    }
+                    // Tirar: um "x" no canto, ao passar o mouse.
+                    let x = egui::Rect::from_center_size(
+                        egui::pos2(rect.right() - 13.0, rect.top() + 13.0),
+                        vec2(20.0, 20.0),
+                    );
+                    let x_response = ui.interact(x, response.id.with("tirar"), Sense::click());
+                    if response.hovered() || x_response.hovered() {
+                        let p = ui.painter();
+                        p.circle_filled(x.center(), 10.0, theme::bg());
+                        let k = 4.0;
+                        let color = if x_response.hovered() {
+                            theme::red()
+                        } else {
+                            theme::muted()
+                        };
+                        let s = Stroke::new(1.6, color);
+                        p.line_segment([x.center() - vec2(k, k), x.center() + vec2(k, k)], s);
+                        p.line_segment([x.center() + vec2(-k, k), x.center() + vec2(k, -k)], s);
+                    }
+                    if x_response.on_hover_text(t("Tirar esta animação")).clicked() {
+                        remove = Some(i);
+                    } else if response
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .clicked()
+                    {
+                        choose = Some(i);
+                    }
+                }
+            });
+            ui.add_space(gap);
+        }
+        if let Some(i) = remove {
+            self.settings.keyboard.remove_animation(i);
+            self.keyboard_dirty = true;
+        } else if let Some(i) = choose {
+            self.settings.keyboard.select(i);
+            self.keyboard_dirty = true;
+        }
+        if n > 0 {
+            ui.weak(t("Tire todas as animações para deixar o teclado apagado."));
+        }
+    }
+
+    /// Janela para escolher o tipo da animação nova.
+    fn add_animation_dialog(&mut self, ctx: &egui::Context, support: Support) {
+        if !self.adding_animation {
+            return;
+        }
+        let mut chosen = None;
+        let modal = egui::Modal::new(egui::Id::unique("nova_animacao")).show(ctx, |ui| {
+            ui.set_width(760.0);
+            ui.heading(t("Adicionar animação"));
+            ui.weak(t("Escolha o tipo. Depois, ajuste as cores, o brilho e a velocidade."));
+            ui.add_space(8.0);
+            egui::ScrollArea::vertical()
+                .max_height(ctx.content_rect().height() * 0.65)
+                .show(ui, |ui| {
+                    chosen = self.effect_grid(ui, support);
+                });
+            ui.add_space(8.0);
+            ui.button(t("Cancelar")).clicked()
+        });
+        if let Some(effect) = chosen {
+            self.settings.keyboard.add_animation(effect);
+            self.keyboard_dirty = true;
+            self.adding_animation = false;
+        } else if modal.inner || modal.should_close() {
+            self.adding_animation = false;
+        }
+    }
+
+    /// Os tipos de animação, cada um com a prévia. Devolve o clicado.
+    fn effect_grid(&mut self, ui: &mut egui::Ui, support: Support) -> Option<u8> {
+        let l = self.settings.keyboard.lighting();
         let keys = self.settings.keyboard.key_colors();
         let now = self.clock.elapsed().as_secs_f64();
         let gap = 10.0;
         let columns = (ui.available_width() / 138.0).floor().max(2.0);
         let w = (ui.available_width() - gap * (columns - 1.0)) / columns;
         let mini_size = vec2(w - 16.0, board::miniature_height(w - 16.0));
-        let list: Vec<u8> = std::iter::once(PER_KEY)
-            .chain(1..EFFECTS)
-            .chain([0])
-            .collect();
+        // "Apagado" não é uma animação: sem nenhuma, o teclado já fica apagado.
+        let list: Vec<u8> = std::iter::once(PER_KEY).chain(1..EFFECTS).collect();
+        let mut chosen = None;
         for row in list.chunks(columns as usize) {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = gap;
                 for &effect in row {
-                    let (name, reacts) = match effect {
-                        PER_KEY => ("Cor por tecla", false),
-                        e => effects::NAMES[usize::from(e)],
-                    };
-                    let name = t(name);
+                    let reacts = effect != PER_KEY && effects::NAMES[usize::from(effect)].1;
+                    let name = effect_name(effect);
                     let enabled =
                         effect != PER_KEY || !matches!(support, Support::Basic | Support::Config);
                     let sense = if enabled {
@@ -187,28 +395,20 @@ impl GmkApp {
                     };
                     let (rect, response) =
                         ui.allocate_exact_size(vec2(w, mini_size.y + 40.0), sense);
-                    let selected = l.effect == effect;
-                    response.widget_info(|| {
-                        egui::WidgetInfo::selected(egui::Role::RadioButton, enabled, selected, name)
-                    });
                     let p = ui.painter();
                     let round = CornerRadius::same(6);
-                    let fill = if selected || (enabled && response.hovered()) {
+                    let fill = if enabled && response.hovered() {
                         theme::raised()
                     } else {
                         theme::panel()
                     };
                     p.rect_filled(rect, round, fill);
-                    if selected || response.has_focus() {
-                        let stroke = Stroke::new(2.0, theme::accent());
-                        p.rect_stroke(rect, round, stroke, StrokeKind::Inside);
-                    }
                     let lights = if enabled {
                         let mini = Lighting {
                             effect,
                             brightness: MAX_BRIGHTNESS,
                             speed: 2,
-                            ..*l
+                            ..l
                         };
                         effects::colors(&mini, &keys, now)
                     } else {
@@ -216,20 +416,15 @@ impl GmkApp {
                     };
                     let board = egui::Rect::from_min_size(rect.min + vec2(8.0, 9.0), mini_size);
                     board::miniature(p, board, &lights);
-                    let color = match (enabled, selected) {
-                        (false, _) => theme::line(),
-                        (_, true) => theme::text(),
-                        _ => theme::muted(),
-                    };
                     p.text(
                         egui::pos2(rect.left() + 9.0, rect.bottom() - 13.0),
                         Align2::LEFT_CENTER,
                         name,
                         theme::legend(14.0),
-                        color,
+                        if enabled { theme::text() } else { theme::line() },
                     );
                     if response.clicked() {
-                        l.effect = effect;
+                        chosen = Some(effect);
                     }
                     if !enabled {
                         response.on_hover_text(t("Precisa do firmware do projeto v6"));
@@ -241,6 +436,7 @@ impl GmkApp {
                 }
             });
         }
+        chosen
     }
 
     fn light_controls(&mut self, ui: &mut egui::Ui, support: Support, l: &mut Lighting) {
@@ -531,4 +727,19 @@ fn swatches(ui: &mut egui::Ui, color: &mut Rgb) -> bool {
         ui.color_edit_button_srgb(color);
     });
     *color != before
+}
+
+/// Abas da página "Luzes".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LightsTab {
+    Animations,
+    Side,
+}
+
+/// Nome do tipo de animação, no idioma da interface.
+pub fn effect_name(effect: u8) -> &'static str {
+    match effect {
+        PER_KEY => t("Cor por tecla"),
+        e => t(effects::NAMES[usize::from(e.min(EFFECTS - 1))].0),
+    }
 }

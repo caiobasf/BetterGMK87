@@ -4,86 +4,40 @@ use chrono::{Local, Timelike};
 use eframe::egui::{self, Vec2};
 
 use crate::app::{green, orange, red, texture, GmkApp, Message};
-use crate::clock::ClockStyle;
 use crate::clock_face::{self, ClockFace, DigitStyle, PALETTES};
 use crate::i18n::{t, t_dyn};
-use crate::screens::{clock_step, ScreenKind, Target};
+use crate::screens::Target;
 use crate::shortcuts::{keys, Action, Shortcut};
 use crate::theme;
 use crate::tr;
 use crate::worker::Request;
 
-/// Quadros que um relógio pode usar para as 12 horas.
-const CLOCK_STEPS: [u8; 4] = [72, 48, 24, 12];
-
 impl GmkApp {
+    /// Só o relógio do próprio teclado: fica nos desenhos do sistema, sem gastar quadros das telas.
     pub fn clocks_page(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        self.keyboard_clock(ui, ctx);
-        ui.add_space(14.0);
-        crate::theme::section(ui, t("Relógios do app"), "");
-        ui.label(t(
-            "Telas gravadas pelo app que mostram a hora aproximada, trocadas sozinhas com o app \
-             aberto. O relógio do teclado, acima, é o único que marca os minutos.",
-        ));
-        ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            ui.label(t("Avança a cada:"));
-            for steps in CLOCK_STEPS {
-                let label = match 720 / u32::from(steps) {
-                    60 => tr!("1 hora ({steps} quadros)", steps = steps),
-                    m => tr!("{m} min ({steps} quadros)", m = m, steps = steps),
-                };
-                ui.selectable_value(&mut self.clock_steps, steps, label);
+        ui.horizontal_wrapped(|ui| {
+            let showing = self.current_target() == Some(Target::Clock);
+            let show = egui::Button::selectable(showing, t("Mostrar o relógio agora"));
+            if ui.add_enabled(self.can_show(), show).clicked() {
+                self.worker.send(Request::Show(Target::Clock));
+            }
+            if ui
+                .add_enabled(
+                    self.can_sync_time(),
+                    egui::Button::new(t("Sincronizar hora")),
+                )
+                .on_hover_text(t("Grava a hora do computador no teclado"))
+                .on_disabled_hover_text(t(
+                    "Pelo cabo com o firmware de fábrica, ou com o firmware do projeto v8 (também \
+                     sem fio)",
+                ))
+                .clicked()
+            {
+                self.worker.send(Request::SyncTime);
             }
         });
-        ui.weak(t(
-            "Os quadros contam no limite de 90, e cada um leva ~2,7 s para enviar. O relógio só avança com o app aberto (pode ser \
-             na bandeja) e o teclado no cabo.",
-        ));
-        ui.add_space(8.0);
-
-        let now = Local::now();
-        let steps = self.clock_steps;
-        let key = (steps, clock_step(now.hour(), now.minute(), steps));
-        if self.clock_previews.as_ref().map(|(k, _)| *k) != Some(key) {
-            let textures = ClockStyle::ALL
-                .iter()
-                .map(|s| texture(ctx, s.label(), &s.frame(key.1, steps)))
-                .collect();
-            self.clock_previews = Some((key, textures));
-        }
-        let previews = self.clock_previews.as_ref().map_or(&[][..], |(_, t)| t);
-
-        let mut chosen = None;
-        let columns = ((ui.available_width() / 276.0) as usize).max(1);
-        let cards: Vec<_> = ClockStyle::ALL.into_iter().zip(previews).collect();
-        for row in cards.chunks(columns) {
-            ui.horizontal_top(|ui| {
-                for (style, preview) in row {
-                    crate::theme::card().show(ui, |ui| {
-                        ui.set_width(240.0);
-                        ui.vertical(|ui| {
-                            ui.strong(style.label());
-                            ui.add(
-                                egui::Image::new(*preview)
-                                    .fit_to_exact_size(Vec2::new(240.0, 135.0)),
-                            );
-                            let add = egui::Button::new(t("Adicionar às telas"));
-                            if ui.add_enabled(self.busy.is_none(), add).clicked() {
-                                chosen = Some(*style);
-                            }
-                        });
-                    });
-                }
-            });
-        }
-        if let Some(style) = chosen {
-            let name = tr!("Relógio {style}", style = style.label().to_lowercase());
-            if let Some(d) = self.add_draft(name, ScreenKind::Clock) {
-                d.slot.generate(ctx, move || Ok(style.animation(steps)));
-                self.go_screens();
-            }
-        }
+        ui.add_space(10.0);
+        self.keyboard_clock(ui, ctx);
     }
 
     /// O relógio do próprio teclado: paleta e algarismos novos sobre os desenhos originais.

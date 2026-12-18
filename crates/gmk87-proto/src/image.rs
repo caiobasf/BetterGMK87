@@ -95,24 +95,9 @@ impl Animation {
 
     /// Como [`Self::load`], a partir dos bytes do arquivo.
     pub fn from_bytes(bytes: &[u8], options: LoadOptions) -> Result<Self> {
-        let format = ImageReader::new(Cursor::new(bytes))
-            .with_guessed_format()
-            .map_err(|e| Error::Image(e.to_string()))?
-            .format();
-
-        let (sources, delays) = if format == Some(ImageFormat::Gif) {
-            decode_gif(bytes, options.max_frames)?
-        } else {
-            let img = ImageReader::new(Cursor::new(bytes))
-                .with_guessed_format()
-                .map_err(|e| Error::Image(e.to_string()))?
-                .decode()?
-                .to_rgba8();
-            (vec![img], vec![GIF_FALLBACK_DELAY_MS])
-        };
-
+        let (sources, delays) = decode(bytes, options.max_frames)?;
         let frames = sources.iter().map(|f| fit_frame(f, options.fit)).collect();
-        debug!(?format, frames = delays.len(), "imagem carregada");
+        debug!(frames = delays.len(), "imagem carregada");
         Self::from_frames(frames, delays)
     }
 
@@ -193,6 +178,156 @@ impl Animation {
         }
         out
     }
+}
+
+/// Menor e maior zoom do enquadramento.
+pub const MIN_ZOOM: f32 = 0.1;
+pub const MAX_ZOOM: f32 = 8.0;
+/// Lado maior guardado de cada quadro original, em telas: zoom até 4× sem perder nitidez.
+const SOURCE_SCREENS: u32 = 4;
+
+/// Como uma imagem vai para a tela: encaixe, zoom, deslocamento, giro e espelho.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Framing {
+    pub fit: Fit,
+    /// Sobre o tamanho do encaixe: 1 = como o encaixe deixa, 2 = o dobro.
+    pub zoom: f32,
+    /// Deslocamento do centro da imagem, em pixels da tela.
+    pub offset: [f32; 2],
+    /// Quartos de volta no sentido horário (0–3).
+    pub turns: u8,
+    /// Espelhada na horizontal (depois de girar).
+    pub mirror: bool,
+}
+
+impl Default for Framing {
+    fn default() -> Self {
+        Self::fit(Fit::default())
+    }
+}
+
+impl Framing {
+    /// Só o encaixe, sem zoom, deslocamento, giro ou espelho.
+    pub fn fit(fit: Fit) -> Self {
+        Self {
+            fit,
+            zoom: 1.0,
+            offset: [0.0, 0.0],
+            turns: 0,
+            mirror: false,
+        }
+    }
+
+    /// Não muda nada além do encaixe (dá o mesmo resultado de [`Animation::load`]).
+    pub fn is_plain(&self) -> bool {
+        *self == Self::fit(self.fit)
+    }
+}
+
+/// Os quadros de um arquivo como vieram (até [`SOURCE_SCREENS`] telas de lado), para enquadrar
+/// e cortar antes de virar uma [`Animation`].
+#[derive(Clone)]
+pub struct Source {
+    frames: Vec<RgbaImage>,
+    delays_ms: Vec<u32>,
+}
+
+impl Source {
+    /// Carrega PNG, JPG, BMP ou GIF (animado ou não).
+    pub fn load(path: &Path) -> Result<Self> {
+        let bytes = std::fs::read(path)
+            .map_err(|e| Error::Image(format!("não deu para ler {}: {e}", path.display())))?;
+        Self::from_bytes(&bytes)
+    }
+
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
+        let (frames, delays_ms) = decode(bytes, None)?;
+        let limit = (W * SOURCE_SCREENS, H * SOURCE_SCREENS);
+        let frames = frames
+            .into_iter()
+            .map(|f| {
+                let (w, h) = f.dimensions();
+                if w <= limit.0 && h <= limit.1 {
+                    return f;
+                }
+                let scale = f64::min(
+                    f64::from(limit.0) / f64::from(w),
+                    f64::from(limit.1) / f64::from(h),
+                );
+                let nw = ((f64::from(w) * scale).round() as u32).max(1);
+                let nh = ((f64::from(h) * scale).round() as u32).max(1);
+                imageops::resize(&f, nw, nh, FilterType::Triangle)
+            })
+            .collect();
+        Ok(Self { frames, delays_ms })
+    }
+
+    /// Quadros já em 240×135 (de um envio anterior), para enquadrar de novo.
+    pub fn from_animation(animation: &Animation) -> Self {
+        let frames = animation
+            .frames()
+            .iter()
+            .map(|f| image::DynamicImage::ImageRgb8(f.clone()).to_rgba8())
+            .collect();
+        Self {
+            frames,
+            delays_ms: animation.delays_ms().to_vec(),
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.frames.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.frames.is_empty()
+    }
+
+    pub fn delays_ms(&self) -> &[u32] {
+        &self.delays_ms
+    }
+
+    /// Largura e altura do primeiro quadro, como guardado.
+    pub fn size(&self) -> (u32, u32) {
+        self.frames.first().map_or((W, H), RgbaImage::dimensions)
+    }
+
+    /// Um quadro enquadrado, rápido e um pouco menos nítido (para a prévia do editor).
+    pub fn preview(&self, index: usize, framing: &Framing) -> RgbImage {
+        let i = index.min(self.frames.len().saturating_sub(1));
+        match self.frames.get(i) {
+            Some(f) => frame_with(f, framing, FilterType::Triangle),
+            None => RgbImage::new(W, H),
+        }
+    }
+
+    /// Os quadros `range` (limitado ao que existe), enquadrados.
+    pub fn animation(&self, range: std::ops::Range<usize>, framing: &Framing) -> Result<Animation> {
+        let end = range.end.min(self.frames.len());
+        let start = range.start.min(end.saturating_sub(1));
+        let frames = self.frames[start..end]
+            .iter()
+            .map(|f| frame_with(f, framing, FilterType::Lanczos3))
+            .collect();
+        Animation::from_frames(frames, self.delays_ms[start..end].to_vec())
+    }
+}
+
+/// Decodifica o arquivo: todos os quadros (ou `max_frames`, espaçados) e os delays.
+fn decode(bytes: &[u8], max_frames: Option<usize>) -> Result<(Vec<RgbaImage>, Vec<u32>)> {
+    let format = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|e| Error::Image(e.to_string()))?
+        .format();
+    if format == Some(ImageFormat::Gif) {
+        return decode_gif(bytes, max_frames);
+    }
+    let img = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|e| Error::Image(e.to_string()))?
+        .decode()?
+        .to_rgba8();
+    Ok((vec![img], vec![GIF_FALLBACK_DELAY_MS]))
 }
 
 /// Conta os quadros de um arquivo sem guardar nenhum (para dividir o limite entre os slots).
@@ -335,12 +470,64 @@ fn fit_frame(src: &RgbaImage, fit: Fit) -> RgbImage {
         }
     };
 
+    on_black(&resized)
+}
+
+/// Compõe a transparência sobre preto (a imagem já tem 240×135).
+fn on_black(img: &RgbaImage) -> RgbImage {
     RgbImage::from_fn(W, H, |x, y| {
-        let p = resized.get_pixel(x, y);
+        let p = img.get_pixel(x, y);
         let a = u16::from(p[3]);
         let blend = |c: u8| ((u16::from(c) * a + 127) / 255) as u8;
         Rgb([blend(p[0]), blend(p[1]), blend(p[2])])
     })
+}
+
+/// Enquadra um quadro: gira, espelha, encaixa com zoom e desloca. Só a parte que aparece na
+/// tela é redimensionada, então zoom grande não custa mais.
+fn frame_with(src: &RgbaImage, framing: &Framing, filter: FilterType) -> RgbImage {
+    if framing.is_plain() {
+        return fit_frame(src, framing.fit);
+    }
+    let mut img = match framing.turns % 4 {
+        1 => imageops::rotate90(src),
+        2 => imageops::rotate180(src),
+        3 => imageops::rotate270(src),
+        _ => src.clone(),
+    };
+    if framing.mirror {
+        imageops::flip_horizontal_in_place(&mut img);
+    }
+    let (w, h) = (f64::from(img.width()), f64::from(img.height()));
+    let (sw, sh) = (f64::from(W), f64::from(H));
+    let (bx, by) = (sw / w, sh / h);
+    let (sx, sy) = match framing.fit {
+        Fit::Stretch => (bx, by),
+        Fit::Cover => (bx.max(by), bx.max(by)),
+        Fit::Contain => (bx.min(by), bx.min(by)),
+    };
+    let zoom = f64::from(framing.zoom.clamp(MIN_ZOOM, MAX_ZOOM));
+    let (sx, sy) = (sx * zoom, sy * zoom);
+    // Onde a imagem inteira ficaria na tela.
+    let left = (sw - w * sx) / 2.0 + f64::from(framing.offset[0]);
+    let top = (sh - h * sy) / 2.0 + f64::from(framing.offset[1]);
+
+    let mut canvas = RgbaImage::from_pixel(W, H, image::Rgba([0, 0, 0, 255]));
+    // Pedaço do original que aparece.
+    let x0 = ((0.0 - left) / sx).floor().clamp(0.0, w) as u32;
+    let y0 = ((0.0 - top) / sy).floor().clamp(0.0, h) as u32;
+    let x1 = ((sw - left) / sx).ceil().clamp(0.0, w) as u32;
+    let y1 = ((sh - top) / sy).ceil().clamp(0.0, h) as u32;
+    if x1 > x0 && y1 > y0 {
+        let part = imageops::crop_imm(&img, x0, y0, x1 - x0, y1 - y0).to_image();
+        let pw = ((f64::from(x1 - x0) * sx).round() as u32).max(1);
+        let ph = ((f64::from(y1 - y0) * sy).round() as u32).max(1);
+        let scaled = imageops::resize(&part, pw, ph, filter);
+        let px = (left + f64::from(x0) * sx).round() as i64;
+        let py = (top + f64::from(y0) * sy).round() as i64;
+        imageops::overlay(&mut canvas, &scaled, px, py);
+    }
+    on_black(&canvas)
 }
 
 #[cfg(test)]
@@ -492,6 +679,107 @@ mod tests {
             Animation::from_frames(vec![], vec![]),
             Err(Error::NoFrames)
         ));
+    }
+
+    /// Metade esquerda vermelha, direita azul.
+    fn halves(w: u32, h: u32) -> Vec<u8> {
+        let img = RgbaImage::from_fn(w, h, |x, _| {
+            if x < w / 2 {
+                Rgba([255, 0, 0, 255])
+            } else {
+                Rgba([0, 0, 255, 255])
+            }
+        });
+        let mut out = Vec::new();
+        img.write_to(&mut Cursor::new(&mut out), ImageFormat::Png)
+            .unwrap();
+        out
+    }
+
+    #[test]
+    fn plain_framing_matches_load() {
+        let bytes = halves(320, 200);
+        for fit in [Fit::Cover, Fit::Contain, Fit::Stretch] {
+            let a = Animation::from_bytes(
+                &bytes,
+                LoadOptions {
+                    fit,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            let s = Source::from_bytes(&bytes).unwrap();
+            assert_eq!(s.animation(0..1, &Framing::fit(fit)).unwrap(), a, "{fit}");
+        }
+    }
+
+    #[test]
+    fn mirror_and_half_turn_swap_sides() {
+        let s = Source::from_bytes(&halves(W, H)).unwrap();
+        let red = Rgb([255, 0, 0]);
+        let blue = Rgb([0, 0, 255]);
+        let plain = s.animation(0..1, &Framing::default()).unwrap();
+        assert_eq!(plain.frames()[0].get_pixel(10, 60), &red);
+        for f in [
+            Framing {
+                mirror: true,
+                ..Framing::default()
+            },
+            Framing {
+                turns: 2,
+                ..Framing::default()
+            },
+        ] {
+            let a = s.animation(0..1, &f).unwrap();
+            assert_eq!(a.frames()[0].get_pixel(10, 60), &blue);
+            assert_eq!(a.frames()[0].get_pixel(230, 60), &red);
+        }
+    }
+
+    #[test]
+    fn zoom_and_offset_move_the_image() {
+        let s = Source::from_bytes(&halves(W, H)).unwrap();
+        // Metade do tamanho: sobra preto nas bordas.
+        let small = Framing {
+            zoom: 0.5,
+            ..Framing::default()
+        };
+        let a = s.animation(0..1, &small).unwrap();
+        assert_eq!(a.frames()[0].get_pixel(2, 2), &Rgb([0, 0, 0]));
+        assert_eq!(a.frames()[0].get_pixel(100, 67), &Rgb([255, 0, 0]));
+        // Empurrada 120 px para a direita: a metade vermelha cobre o centro.
+        let moved = Framing {
+            offset: [120.0, 0.0],
+            ..Framing::default()
+        };
+        let b = s.animation(0..1, &moved).unwrap();
+        assert_eq!(b.frames()[0].get_pixel(10, 60), &Rgb([0, 0, 0]));
+        assert_eq!(b.frames()[0].get_pixel(200, 60), &Rgb([255, 0, 0]));
+        // Fora da tela: tudo preto, sem erro.
+        let gone = Framing {
+            offset: [1000.0, 0.0],
+            ..Framing::default()
+        };
+        let c = s.animation(0..1, &gone).unwrap();
+        assert!(c.frames()[0].pixels().all(|p| p == &Rgb([0, 0, 0])));
+    }
+
+    #[test]
+    fn range_cuts_the_gif() {
+        let s = Source::from_bytes(&gif(10, 50)).unwrap();
+        let a = s.animation(3..7, &Framing::default()).unwrap();
+        assert_eq!(a.len(), 4);
+        assert_eq!(a.frames()[0].get_pixel(0, 0)[0], 30);
+        assert_eq!(a.duration_ms(), 200);
+        // Trecho além do fim: fica o que existe.
+        assert_eq!(s.animation(8..50, &Framing::default()).unwrap().len(), 2);
+        assert_eq!(s.animation(20..30, &Framing::default()).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn big_sources_are_kept_small() {
+        let s = Source::from_bytes(&png(4000, 1000, [255, 255, 255, 255])).unwrap();
+        assert_eq!(s.size(), (W * SOURCE_SCREENS, 240));
     }
 
     #[test]

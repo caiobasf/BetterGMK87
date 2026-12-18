@@ -44,6 +44,14 @@ impl Draft {
         }
     }
 
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
     pub fn from_screen(id: u64, screen: Screen) -> Self {
         Self {
             slot: Slot::with_animation(screen.animation),
@@ -98,6 +106,7 @@ impl Draft {
 
 /// O que o usuário pediu num cartão.
 enum CardAction {
+    Edit,
     Replace,
     Remove,
     Left,
@@ -347,6 +356,7 @@ impl GmkApp {
                     self.replace_file(i, path, ctx);
                 }
             }
+            CardAction::Edit => self.open_editor(i),
             CardAction::Save => {
                 if let Some(path) = self.drafts[i].slot.path().map(|p| p.to_path_buf()) {
                     self.add_to_library(&path);
@@ -447,6 +457,18 @@ impl GmkApp {
                     if ui.button(t("Remover")).clicked() {
                         action = Some(CardAction::Remove);
                     }
+                    let editable = d.kind == ScreenKind::Image
+                        && d.slot.has_image()
+                        && !d.slot.is_loading()
+                        && d.slot.origin().is_some();
+                    if editable
+                        && ui
+                            .button(t("Ajustar…"))
+                            .on_hover_text(t("Zoom, posição, giro e trecho do GIF"))
+                            .clicked()
+                    {
+                        action = Some(CardAction::Edit);
+                    }
                     let can_save =
                         d.slot.has_image() && d.slot.path().is_some_and(|p| !library.contains(p));
                     if can_save
@@ -542,6 +564,9 @@ fn frames_label(ui: &mut egui::Ui, d: &Draft) {
         ScreenKind::Image if frames == 1 => ui.label(t("1 quadro")),
         ScreenKind::Image => ui.label(tr!("{frames} quadros", frames = frames)),
     };
+    if d.slot.is_edited() {
+        ui.weak(t("ajustada no editor"));
+    }
 }
 
 fn stem(path: &std::path::Path) -> String {
@@ -550,7 +575,7 @@ fn stem(path: &std::path::Path) -> String {
         .unwrap_or_default()
 }
 
-fn fit_label(fit: Fit) -> &'static str {
+pub fn fit_label(fit: Fit) -> &'static str {
     match fit {
         Fit::Cover => t("Preencher (corta as bordas)"),
         Fit::Contain => t("Imagem inteira (faixas pretas)"),

@@ -57,6 +57,45 @@ impl SideSettings {
     }
 }
 
+/// Uma animação guardada pelo usuário: o efeito e a configuração dele.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SavedLight {
+    pub effect: u8,
+    pub brightness: u8,
+    pub speed: u8,
+    pub rainbow: bool,
+    pub color: Rgb,
+    /// Só na cor por tecla: a cor de cada tecla.
+    pub key_colors: Vec<Rgb>,
+}
+
+impl Default for SavedLight {
+    fn default() -> Self {
+        let l = Lighting::default();
+        Self {
+            effect: l.effect,
+            brightness: l.brightness,
+            speed: l.speed,
+            rainbow: l.rainbow,
+            color: l.color,
+            key_colors: Vec::new(),
+        }
+    }
+}
+
+impl SavedLight {
+    pub fn lighting(&self) -> Lighting {
+        Lighting {
+            effect: self.effect,
+            brightness: self.brightness,
+            speed: self.speed,
+            rainbow: self.rainbow,
+            color: self.color,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct KeyboardSettings {
@@ -73,6 +112,11 @@ pub struct KeyboardSettings {
     /// Último degradê usado na pintura por tecla.
     pub gradient: Gradient,
     pub side: SideSettings,
+    /// Animações guardadas; só a ativa vai para o teclado. Sem nenhuma, o teclado fica apagado.
+    pub animations: Vec<SavedLight>,
+    pub active: Option<usize>,
+    /// A lista já foi montada (as configurações antigas viram a primeira animação).
+    pub animations_ready: bool,
 }
 
 impl Default for KeyboardSettings {
@@ -88,6 +132,9 @@ impl Default for KeyboardSettings {
             remaps: Vec::new(),
             gradient: Gradient::default(),
             side: SideSettings::default(),
+            animations: Vec::new(),
+            active: None,
+            animations_ready: false,
         };
         s.set_lighting(&Lighting::default());
         s
@@ -118,6 +165,91 @@ impl KeyboardSettings {
     pub fn paint(&mut self, led: u8, color: Rgb) -> bool {
         self.key_colors.resize(LEDS, [0; 3]);
         std::mem::replace(&mut self.key_colors[usize::from(led)], color) != color
+    }
+
+    /// Na primeira vez, as luzes de agora viram a primeira animação (se não estiverem apagadas).
+    pub fn ensure_animations(&mut self) {
+        if self.animations_ready {
+            return;
+        }
+        self.animations_ready = true;
+        if self.animations.is_empty() && self.effect != 0 {
+            self.animations.push(self.snapshot());
+            self.active = Some(0);
+        }
+    }
+
+    /// As luzes de agora, como uma animação.
+    fn snapshot(&self) -> SavedLight {
+        SavedLight {
+            effect: self.effect,
+            brightness: self.brightness,
+            speed: self.speed,
+            rainbow: self.rainbow,
+            color: self.color,
+            key_colors: if self.effect == gmk87_proto::lighting::PER_KEY {
+                self.key_colors()
+                    .to_vec()
+            } else {
+                Vec::new()
+            },
+        }
+    }
+
+    /// Usa a animação `i` (ela vai para o teclado).
+    pub fn select(&mut self, i: usize) {
+        let Some(a) = self.animations.get(i).cloned() else {
+            return;
+        };
+        self.active = Some(i);
+        self.set_lighting(&a.lighting());
+        if !a.key_colors.is_empty() {
+            self.key_colors = a.key_colors;
+            self.key_colors.resize(LEDS, [0; 3]);
+        }
+        self.lights_set = true;
+    }
+
+    /// Acrescenta uma animação com o efeito dado (com o brilho e a cor de agora) e passa a usá-la.
+    pub fn add_animation(&mut self, effect: u8) {
+        let mut a = self.snapshot();
+        a.effect = effect;
+        if a.brightness == 0 {
+            a.brightness = gmk87_proto::lighting::MAX_BRIGHTNESS;
+        }
+        if effect == gmk87_proto::lighting::PER_KEY {
+            a.key_colors = self.key_colors().to_vec();
+        } else {
+            a.key_colors.clear();
+        }
+        self.animations.push(a);
+        self.select(self.animations.len() - 1);
+    }
+
+    /// Tira a animação `i`. Sem nenhuma, o teclado fica apagado.
+    pub fn remove_animation(&mut self, i: usize) {
+        if i >= self.animations.len() {
+            return;
+        }
+        self.animations.remove(i);
+        match self.active {
+            _ if self.animations.is_empty() => {
+                self.active = None;
+                self.effect = 0;
+                self.lights_set = true;
+            }
+            Some(a) if a == i => self.select(i.saturating_sub(1).min(self.animations.len() - 1)),
+            Some(a) if a > i => self.active = Some(a - 1),
+            _ => {}
+        }
+    }
+
+    /// Guarda na animação ativa o que acabou de mudar nas luzes.
+    pub fn sync_active(&mut self) {
+        let snap = self.snapshot();
+        if let Some(a) = self.active.and_then(|i| self.animations.get_mut(i)) {
+            *a = snap;
+        }
     }
 
     pub fn remap(&self, layer: u8, position: u8) -> Option<&Remap> {
@@ -155,6 +287,42 @@ mod tests {
         assert_eq!(s.remap(0, 45).unwrap().original, 0x39);
         s.set_key(0, 45, 0x39, 0xE0);
         assert!(s.remaps.is_empty());
+    }
+
+    #[test]
+    fn animations_are_added_chosen_and_removed() {
+        let mut s = KeyboardSettings {
+            effect: 0,
+            ..KeyboardSettings::default()
+        };
+        s.ensure_animations();
+        assert!(s.animations.is_empty(), "apagado não vira animação");
+        s.add_animation(1);
+        s.add_animation(4);
+        assert_eq!((s.active, s.effect), (Some(1), 4));
+        s.brightness = 3;
+        s.sync_active();
+        s.select(0);
+        assert_eq!(s.effect, 1);
+        s.select(1);
+        assert_eq!(s.brightness, 3, "a configuração fica com a animação");
+        s.remove_animation(1);
+        assert_eq!((s.active, s.effect), (Some(0), 1));
+        s.remove_animation(0);
+        assert_eq!((s.active, s.effect), (None, 0), "sem animação, apagado");
+    }
+
+    #[test]
+    fn old_lights_become_the_first_animation() {
+        let mut s = KeyboardSettings {
+            effect: 6,
+            ..KeyboardSettings::default()
+        };
+        s.ensure_animations();
+        assert_eq!(s.animations.len(), 1);
+        assert_eq!(s.active, Some(0));
+        s.ensure_animations();
+        assert_eq!(s.animations.len(), 1);
     }
 
     #[test]

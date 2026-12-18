@@ -256,4 +256,39 @@ pub const TABLE: &[(&str, &str, &str)] = &[
     ("Edição e navegação", "Editing and navigation", "编辑与导航"),
     ("Modificadores", "Modifiers", "修饰键"),
     ("Função", "Function keys", "功能键"),
+    // --- Luzes: animações guardadas e a aba do LED lateral ---
+    (
+        "As animações das teclas: uma de cada vez.",
+        "Key animations: one at a time.",
+        "按键动画：一次一个。",
+    ),
+    ("Os 3 LEDs embaixo do Page Down.", "The 3 LEDs under Page Down.", "Page Down 下方的 3 个 LED。"),
+    ("Animações", "Animations", "动画"),
+    ("Preto", "Black", "黑色"),
+    ("Cor do teclado", "Keyboard color", "键盘颜色"),
+    ("Suas animações", "Your animations", "你的动画"),
+    (
+        "só uma fica no teclado por vez; clique para usar e configurar",
+        "only one runs on the keyboard at a time; click to use and set it up",
+        "键盘一次只运行一个；点击即可使用并设置",
+    ),
+    ("Teclado apagado", "Keyboard off", "键盘熄灭"),
+    (
+        "Nenhuma animação em uso. Adicione uma para acender o teclado.",
+        "No animation in use. Add one to light up the keyboard.",
+        "没有使用中的动画。添加一个来点亮键盘。",
+    ),
+    ("+ Adicionar animação", "+ Add animation", "+ 添加动画"),
+    ("Adicionar animação", "Add animation", "添加动画"),
+    ("Tirar esta animação", "Remove this animation", "移除这个动画"),
+    (
+        "Tire todas as animações para deixar o teclado apagado.",
+        "Remove every animation to turn the keyboard off.",
+        "移除所有动画即可让键盘熄灭。",
+    ),
+    (
+        "Escolha o tipo. Depois, ajuste as cores, o brilho e a velocidade.",
+        "Pick the type. Then adjust the colors, brightness and speed.",
+        "选择类型，然后调整颜色、亮度和速度。",
+    ),
 ];

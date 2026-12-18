@@ -205,6 +205,10 @@ pub struct AppSettings {
     /// Perfis guardados e o último aplicado ou salvo.
     pub profiles: Vec<crate::profiles_page::Profile>,
     pub profile: Option<String>,
+    /// Idioma, modo e recordes do typing test.
+    pub typing: crate::typing::TypingSettings,
+    /// Cor do teclado desenhado.
+    pub board_color: crate::board::BoardColor,
 }
 
 /// VID/PID guardados do aparelho escolhido.
@@ -244,6 +248,8 @@ impl Default for AppSettings {
             claude: ClaudeSettings::default(),
             shortcuts: vec![Shortcut::default()],
             keyboard: KeyboardSettings::default(),
+            typing: crate::typing::TypingSettings::default(),
+            board_color: crate::board::BoardColor::default(),
         }
     }
 }

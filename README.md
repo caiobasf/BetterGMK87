@@ -117,9 +117,20 @@ relógio original e os dois trechos configurados por último.
 ![Ícone](assets/icon/gmk87-claude.png)
 
 Abra o `gmk87-claude.exe`. À esquerda fica a barra com o aparelho conectado e as páginas: as do
-**Teclado** (Luzes, Teclas, Telas, Relógios) e as do **App** (Atalhos, Claude Code). Em **Luzes** e
-**Teclas**, o teclado aparece desenhado com as 85 teclas, a tela e o botão giratório; clicar na
-tela desenhada abre a página **Telas**.
+**Teclado** (Luzes, Teclas, Macros, Telas, Perfis) e **Extras**. Em **Luzes** e **Teclas**, o teclado
+aparece desenhado como o de verdade (rebaixos por grupo, Esc e Enter brancos, a tela e o botão
+giratório na peça prateada); clicar na tela desenhada abre a página **Telas**.
+
+### Extras
+
+- **Testar o teclado:** cada tecla apertada afunda no desenho. **Testar teclado** começa o teste:
+  as teclas testadas ficam verdes no desenho e, com o firmware do projeto v6 em diante, no teclado;
+  o botão giratório conta apertar e girar para os dois lados. O Fn não é testado (o computador não
+  o recebe). Com o app em foco, o Windows não recebe as teclas durante o teste. No fim, desenho e
+  teclado fazem um arco-íris e as luzes voltam a ser as de antes.
+- **Typing test:** palavras comuns em português ou inglês, por tempo (15 a 120 s) ou por número de
+  palavras, com WPM, precisão, gráfico e recorde de cada modo.
+- **Minigames:** em breve.
 
 ### Sem teclado e escolha do dispositivo
 
@@ -134,8 +145,12 @@ sozinho, pelo cabo ou pelo receptor.
 
 ### Luzes
 
-Escolha um dos 18 efeitos, ou **Apagado**. Cada um aparece num teclado em miniatura animado, com as
-cores tiradas do próprio firmware rodando no simulador; o ritmo da prévia é aproximado. Ao lado ficam
+Duas abas: **Animações** e **LED lateral**. Em Animações fica a sua lista: **+ Adicionar animação** abre os
+18 tipos (cada um numa miniatura animada, com as cores tiradas do próprio firmware rodando no
+simulador; o ritmo da prévia é aproximado). Só uma animação fica no teclado por vez: clicar numa a
+usa e mostra a configuração dela, que fica guardada com ela. Sem nenhuma animação, o teclado fica
+apagado. Acima, **Cor do teclado** deixa o desenho preto ou branco; as teclas apertadas no teclado de
+verdade afundam no desenho e o botão giratório gira junto. Ao lado ficam
 **Brilho**, **Velocidade** e a cor: uma só ou arco-íris. Alguns efeitos usam sempre as próprias cores.
 Nos efeitos, o teclado usa a mais próxima das 256 cores que conhece.
 
@@ -172,7 +187,9 @@ aberto (pode ser na bandeja). No firmware original, as luzes são gravadas no te
 ### Telas
 
 **Mostrar agora** troca entre o relógio do teclado e cada tela gravada (~0,1 s). **Sincronizar hora**
-grava a hora do PC. No rodapé ficam o total de quadros e o botão **Enviar para o teclado**.
+grava a hora do PC. No mesmo cartão fica o botão **Enviar para o teclado**; se não der para enviar,
+a dica dele está o motivo (por exemplo, telas somando mais de 90 quadros). Durante o envio, o andamento
+aparece no cartão.
 
 Cada imagem ou GIF (GIF, PNG, JPG ou BMP) vira uma tela. Use **Adicionar imagens ou GIFs…** ou
 arraste os arquivos para a janela; soltar sobre uma tela troca a imagem dela. Dá para dar nome,
@@ -182,6 +199,9 @@ mudar a ordem, ajustar a velocidade de cada GIF e remover.
   GIFs de 18 quadros, por exemplo. Com **Reduzir GIFs** marcado, o app escolhe quadros
   espaçados por igual para caber.
 - **Ajuste:** *Preencher* (corta as bordas), *Imagem inteira* (faixas pretas) ou *Esticar*.
+- **Ajustar…** (em cada tela): zoom, posição (arrastando na prévia; roda do mouse para o zoom), giro
+  de 90°, espelho e, nos GIFs, o trecho que vai para o teclado (do quadro X ao Y). O que fica fora do
+  trecho não gasta quadros.
 - Depois de um envio, o app lembra das telas: na próxima vez a lista já abre com elas, e você
   só acrescenta ou tira. Se outro programa regravar o teclado, só as duas primeiras partes da
   memória ficam disponíveis, como "Tela 1" e "Tela 2", até o próximo envio.
@@ -203,9 +223,8 @@ firmware do projeto **v7**, pelo cabo ou pelo 2.4 GHz: regrava as 4 páginas dos
 conferindo cada uma por CRC; quadros das telas e abertura não mudam. Leva por volta de 1 minuto sem
 fio; se for interrompido, é só gravar de novo.
 
-**Relógios do app:** quatro estilos para usar como tela: ponteiro escuro, ponteiro claro, por extenso
-e anel. Eles mostram a **hora aproximada**, avançando a cada 10, 15, 30 ou 60 minutos (72, 48, 24 ou
-12 quadros), com o app aberto.
+A aba Relógios tem só o relógio do teclado, que não gasta quadros das telas, com **Mostrar o relógio
+agora** e **Sincronizar hora**.
 
 ### Firmware e cópias de segurança
 

@@ -14,6 +14,8 @@ use gmk87_proto::upload::Progress;
 use gmk87_proto::{DeviceId, DeviceState, DeviceSummary, Fit, MAX_TOTAL_FRAMES};
 
 use crate::claude::AppSettings;
+use crate::extras_page::{ExtrasTab, KeyTest};
+use crate::lights_page::LightsTab;
 use crate::hooks;
 use crate::hotkey::{Hotkeys, Registered};
 use crate::i18n::t;
@@ -55,6 +57,7 @@ pub enum Page {
     Macros,
     Profiles,
     Screens,
+    Extras,
     Updates,
     Report,
     Settings,
@@ -62,12 +65,13 @@ pub enum Page {
 
 impl Page {
     /// Páginas de configuração do teclado, no alto da barra lateral.
-    const MAIN: [Self; 5] = [
+    const MAIN: [Self; 6] = [
         Self::Lights,
         Self::Keys,
         Self::Macros,
-        Self::Profiles,
         Self::Screens,
+        Self::Profiles,
+        Self::Extras,
     ];
 
     pub fn label(self) -> &'static str {
@@ -77,6 +81,7 @@ impl Page {
             Self::Macros => t("Macros"),
             Self::Profiles => t("Perfis"),
             Self::Screens => t("Telas"),
+            Self::Extras => t("Extras"),
             Self::Updates => t("Atualizações"),
             Self::Report => t("Reportar problema"),
             Self::Settings => t("Configurações"),
@@ -90,6 +95,7 @@ impl Page {
             Self::Macros => Icon::Macro,
             Self::Profiles => Icon::Profiles,
             Self::Screens => Icon::Screen,
+            Self::Extras => Icon::Extras,
             Self::Updates => Icon::Update,
             Self::Report => Icon::Bug,
             Self::Settings => Icon::Gear,
@@ -139,6 +145,7 @@ fn route(name: &str) -> Option<Route> {
         "relógios" | "relogios" => (Page::Screens, Some(ScreenTab::Clocks), None),
         "claude" | "claude code" => (Page::Screens, Some(ScreenTab::Claude), None),
         "atalhos" => (Page::Screens, Some(ScreenTab::Shortcuts), None),
+        "extras" | "testar" | "typing" | "minigames" => (Page::Extras, None, None),
         "firmware" | "atualizações" | "atualizacoes" => (Page::Updates, None, None),
         "teclado" | "dispositivo" => (Page::Settings, None, Some(SettingsTab::Keyboard)),
         "app" | "tema" | "sobre" => (Page::Settings, None, Some(SettingsTab::App)),
@@ -154,6 +161,8 @@ const SIDEBAR_WIDTH: f32 = 224.0;
 const TITLE_HEIGHT: f32 = 38.0;
 /// Faixa da borda da janela que redimensiona.
 const RESIZE_EDGE: f32 = 5.0;
+/// Quanto tempo um aviso de sucesso fica à vista.
+const TOAST_TIME: Duration = Duration::from_secs(6);
 
 pub struct Busy {
     pub what: String,
@@ -195,6 +204,15 @@ pub struct GmkApp {
     pub page: Page,
     pub screen_tab: ScreenTab,
     pub settings_tab: SettingsTab,
+    pub extras_tab: ExtrasTab,
+    pub lights_tab: LightsTab,
+    /// Janela de escolher o tipo da animação nova, aberta.
+    pub adding_animation: bool,
+    /// Teste de teclas e typing test (página Extras).
+    pub key_test: KeyTest,
+    pub typing: Option<crate::typing::Test>,
+    /// Luzes mandadas no lugar das do usuário (teste de teclas).
+    pub keyboard_override: Option<crate::keyboard_settings::KeyboardSettings>,
     /// Borda da janela sob o cursor (redimensiona ao clicar).
     edge: Option<(egui::viewport::ResizeDirection, egui::CursorIcon)>,
     /// Texto do problema, na página "Reportar problema".
@@ -227,6 +245,10 @@ pub struct GmkApp {
     pub recorded: bool,
     pub busy: Option<Busy>,
     pub message: Option<Message>,
+    /// Editor de imagem aberto (zoom, posição, trecho do GIF).
+    pub editor: Option<crate::editor::Editor>,
+    /// Desde quando o aviso de `message` está à vista.
+    message_since: Option<Instant>,
     /// Lista que o usuário está montando para enviar.
     pub drafts: Vec<Draft>,
     pub next_draft_id: u64,
@@ -238,9 +260,6 @@ pub struct GmkApp {
     confirm_upload: bool,
     pub library: Library,
     pub clock: Instant,
-    pub clock_steps: u8,
-    /// Prévias dos relógios e para qual (passos, passo) foram feitas.
-    pub clock_previews: Option<((u8, u8), Vec<egui::TextureHandle>)>,
     /// Cor do pincel na pintura por tecla.
     pub paint: Rgb,
     /// Tecla escolhida e camada, na página "Teclas".
@@ -321,6 +340,12 @@ impl GmkApp {
             page: Page::Lights,
             screen_tab: ScreenTab::List,
             settings_tab: SettingsTab::Keyboard,
+            extras_tab: ExtrasTab::KeyTest,
+            lights_tab: LightsTab::Animations,
+            adding_animation: false,
+            key_test: KeyTest::default(),
+            typing: None,
+            keyboard_override: None,
             edge: None,
             report_text: String::new(),
             profile_name: String::new(),
@@ -345,6 +370,8 @@ impl GmkApp {
             recorded: false,
             busy: None,
             message: None,
+            editor: None,
+            message_since: None,
             drafts: Vec::new(),
             next_draft_id: 0,
             edited: false,
@@ -354,8 +381,6 @@ impl GmkApp {
             confirm_upload: false,
             library: Library::open(),
             clock: Instant::now(),
-            clock_steps: 24,
-            clock_previews: None,
             paint: [0, 255, 255],
             key: None,
             layer: 0,
@@ -393,6 +418,12 @@ impl GmkApp {
             app.screen_tab = screen.unwrap_or(app.screen_tab);
             app.settings_tab = settings.unwrap_or(app.settings_tab);
         }
+        let name = page.as_deref().map(|n| n.trim().to_lowercase());
+        app.extras_tab = match name.as_deref() {
+            Some("typing") => ExtrasTab::Typing,
+            Some("minigames") => ExtrasTab::Games,
+            _ => app.extras_tab,
+        };
         for path in preload.into_iter().flatten() {
             app.add_file(path, &cc.egui_ctx);
         }
@@ -445,6 +476,11 @@ impl GmkApp {
     /// Dá para trocar a tela?
     pub fn can_show(&self) -> bool {
         (self.online() || matches!(self.conn, Conn::Project { .. })) && self.busy.is_none()
+    }
+
+    /// O que a tela do teclado mostra agora, se o app sabe.
+    pub fn current_target(&self) -> Option<Target> {
+        self.current
     }
 
     /// Dá para enviar imagens?
@@ -952,7 +988,10 @@ impl GmkApp {
     /// Por onde o teclado está ligado, quando está.
     fn link(&self) -> Option<Icon> {
         match self.conn {
-            Conn::Connected | Conn::Project { wireless: false, .. } => Some(Icon::Usb),
+            Conn::Connected
+            | Conn::Project {
+                wireless: false, ..
+            } => Some(Icon::Usb),
             Conn::Project { wireless: true, .. } | Conn::Receiver => Some(Icon::Radio),
             Conn::Bluetooth => Some(Icon::Bluetooth),
             _ => None,
@@ -1281,7 +1320,10 @@ impl GmkApp {
     /// Explicação curta da página (e aba) aberta.
     fn note(&self) -> &'static str {
         match self.page {
-            Page::Lights => t("Efeitos, cores, degradês e o LED lateral."),
+            Page::Lights => match self.lights_tab {
+                LightsTab::Animations => t("As animações das teclas: uma de cada vez."),
+                LightsTab::Side => t("Os 3 LEDs embaixo do Page Down."),
+            },
             Page::Keys => t("Troque a função de qualquer tecla, em cada camada."),
             Page::Macros => t("Textos que uma tecla digita sozinha."),
             Page::Profiles => {
@@ -1290,12 +1332,17 @@ impl GmkApp {
             Page::Screens => match self.screen_tab {
                 ScreenTab::List => t("Imagens e animações gravadas na tela do teclado."),
                 ScreenTab::Clocks => {
-                    t("O relógio do próprio teclado e os relógios feitos pelo app.")
+                    t("O relógio do próprio teclado: não gasta quadros das telas.")
                 }
                 ScreenTab::Claude => t("A tela acompanha o que o Claude Code está fazendo."),
                 ScreenTab::Shortcuts => {
                     t("Combinações que trocam a tela, com qualquer programa em foco.")
                 }
+            },
+            Page::Extras => match self.extras_tab {
+                ExtrasTab::KeyTest => t("Confira se cada tecla do teclado funciona."),
+                ExtrasTab::Typing => t("Quantas palavras por minuto você digita?"),
+                ExtrasTab::Games => t("Joguinhos com o teclado."),
             },
             Page::Updates => {
                 t("O firmware do teclado, sempre conferido com a versão mais recente.")
@@ -1337,8 +1384,24 @@ impl GmkApp {
                     (SettingsTab::App, t("App")),
                 ],
             ),
-            Page::Lights
-            | Page::Keys
+            Page::Lights => theme::tabs(
+                ui,
+                &mut self.lights_tab,
+                &[
+                    (LightsTab::Animations, t("Animações")),
+                    (LightsTab::Side, t("LED lateral")),
+                ],
+            ),
+            Page::Extras => theme::tabs(
+                ui,
+                &mut self.extras_tab,
+                &[
+                    (ExtrasTab::KeyTest, t("Testar o teclado")),
+                    (ExtrasTab::Typing, "Typing test"),
+                    (ExtrasTab::Games, t("Minigames")),
+                ],
+            ),
+            Page::Keys
             | Page::Macros
             | Page::Profiles
             | Page::Updates
@@ -1347,9 +1410,29 @@ impl GmkApp {
         ui.add_space(6.0);
     }
 
+    /// Cartão do teclado: o que aparece nele agora, os comandos da tela e o envio.
+    fn keyboard_card(&mut self, ui: &mut egui::Ui, total: usize) {
+        theme::card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    self.send_button(ui, total);
+                    ui.add_space(8.0);
+                    let wrap =
+                        egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true);
+                    ui.with_layout(wrap, |ui| self.show_now(ui));
+                });
+            });
+            if self.busy.as_ref().is_some_and(|b| b.what == UPLOAD) {
+                ui.add_space(6.0);
+                self.progress_bar(ui);
+            }
+        });
+    }
+
     /// O que aparece no teclado agora, e os comandos da tela.
     fn show_now(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal_wrapped(|ui| {
+        {
             let can_show = self.can_show();
             ui.label(t("Mostrar agora"));
             let screens = (0..self.layout.screens.len() as u8).map(Target::Screen);
@@ -1381,7 +1464,7 @@ impl GmkApp {
             {
                 self.worker.send(Request::Refresh);
             }
-        });
+        }
     }
 
     /// Imagem que está na tela do teclado, se o app a conhece.
@@ -1400,13 +1483,16 @@ impl GmkApp {
     /// O teclado desenhado, nas páginas em que ele é o controle.
     fn keyboard_view(&mut self, ui: &mut egui::Ui) {
         // Deixa espaço para os controles embaixo.
-        let room = ui.ctx().content_rect().height() * 0.46;
-        let width = ui
-            .available_width()
-            .min(1120.0)
+        // Menor que a página: o teclado é referência, os ajustes ficam à vista.
+        let room = ui.ctx().content_rect().height() * 0.36;
+        let width = (ui.available_width() * 0.78)
+            .min(860.0)
             .min(room / board::height_for(1.0));
         let keys = self.page == Page::Keys;
         let (lights, layer) = (self.light_colors(), self.layer);
+        let pressed = self.key_test.held.clone();
+        let held = |p: u8| pressed.contains(&p);
+        self.board_color_picker(ui);
         let touch = {
             let label = |p: u8| keycodes::short(self.key_code(if keys { layer } else { 0 }, p));
             let changed = |p: u8| keys && self.settings.keyboard.remap(layer, p).is_some();
@@ -1415,6 +1501,9 @@ impl GmkApp {
                 labels: &label,
                 selected: self.key.filter(|_| keys),
                 changed: &changed,
+                held: &held,
+                color: self.settings.board_color,
+                knob_turn: self.key_test.knob_angle,
                 screen: self.screen_texture(),
                 clock: chrono::Local::now().format("%H:%M").to_string(),
                 side: (!keys).then(|| self.side_color()),
@@ -1437,7 +1526,12 @@ impl GmkApp {
             self.keyboard_dirty = false;
             self.keyboard_unsaved = true;
             self.keyboard_sent = Instant::now();
-            let settings = Box::new(self.settings.keyboard.clone());
+            // Durante o teste de teclas, as luzes do teste; depois, as do usuário.
+            let settings = Box::new(
+                self.keyboard_override
+                    .clone()
+                    .unwrap_or_else(|| self.settings.keyboard.clone()),
+            );
             self.worker.send(Request::Keyboard(settings));
         }
         if self.keyboard_unsaved && !ctx.input(|i| i.pointer.any_down()) {
@@ -1452,106 +1546,121 @@ impl GmkApp {
         }
     }
 
-    fn send_panel(&mut self, ui: &mut egui::Ui, total: usize) {
-        ui.add_space(4.0);
-        ui.horizontal(|ui| {
-            let over = total > MAX_TOTAL_FRAMES;
-            let counter = RichText::new(tr!(
-                "{n} tela(s) na lista · {total} / {max} quadros",
-                n = self.drafts.len(),
+    /// "Enviar para o teclado": o porquê de não poder fica na dica.
+    fn send_button(&mut self, ui: &mut egui::Ui, total: usize) {
+        let over = total > MAX_TOTAL_FRAMES;
+        let loading = self.drafts.iter().any(|d| d.slot.is_loading());
+        let broken = self.drafts.iter().any(|d| d.slot.error().is_some());
+        let ready = self.can_upload() && !over && !loading && !broken && !self.drafts.is_empty();
+        let button = theme::primary(t("Enviar para o teclado")).min_size(Vec2::new(180.0, 34.0));
+        let project = matches!(self.conn, Conn::Project { upload: true, .. });
+        let hint = if matches!(self.conn, Conn::Project { upload: false, .. }) {
+            t("Esta versão do firmware do projeto só troca de tela").to_string()
+        } else if !project && !self.online() {
+            t("Conecte o teclado pelo cabo USB").to_string()
+        } else if self.drafts.is_empty() {
+            t("Adicione pelo menos uma tela").to_string()
+        } else if over {
+            tr!(
+                "As telas somam {total} quadros; o teclado guarda {max}. Tire telas ou reduza os GIFs.",
                 total = total,
                 max = MAX_TOTAL_FRAMES
-            ))
-            .strong();
-            ui.label(if over { counter.color(red()) } else { counter });
-            if over {
-                ui.colored_label(red(), t("Passou do limite: tire telas ou reduza quadros."));
-            }
+            )
+        } else if broken {
+            t("Troque ou remova a tela com erro").to_string()
+        } else if loading {
+            t("Esperando as imagens carregarem").to_string()
+        } else {
+            t("Apaga as telas do teclado e grava as desta lista").to_string()
+        };
+        if ui
+            .add_enabled(ready, button)
+            .on_hover_text(&hint)
+            .on_disabled_hover_text(&hint)
+            .clicked()
+        {
+            self.confirm_upload = true;
+        }
+    }
 
-            let loading = self.drafts.iter().any(|d| d.slot.is_loading());
-            let broken = self.drafts.iter().any(|d| d.slot.error().is_some());
-            let ready =
-                self.can_upload() && !over && !loading && !broken && !self.drafts.is_empty();
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let button =
-                    theme::primary(t("Enviar para o teclado")).min_size(Vec2::new(180.0, 34.0));
-                let project = matches!(self.conn, Conn::Project { upload: true, .. });
-                let hint = if matches!(self.conn, Conn::Project { upload: false, .. }) {
-                    t("Esta versão do firmware do projeto só troca de tela")
-                } else if !project && !self.online() {
-                    t("Conecte o teclado pelo cabo USB")
-                } else if self.drafts.is_empty() {
-                    t("Adicione pelo menos uma tela")
-                } else if broken {
-                    t("Troque ou remova a tela com erro")
-                } else if loading {
-                    t("Esperando as imagens carregarem")
-                } else {
-                    t("Apaga as telas do teclado e grava as desta lista")
-                };
-                if ui
-                    .add_enabled(ready, button)
-                    .on_hover_text(hint)
-                    .on_disabled_hover_text(hint)
-                    .clicked()
-                {
-                    self.confirm_upload = true;
-                }
-                ui.weak(if project {
-                    t("só os quadros que mudaram são enviados").to_string()
-                } else {
-                    tr!(
-                        "≈ {secs} s de envio",
-                        secs = format!("{:.0}", total as f32 * UPLOAD_SECS_PER_FRAME)
-                    )
-                });
-            });
-        });
-
-        if let Some(busy) = self.busy.as_ref().filter(|_| self.uploading()) {
-            let action = match busy.what.as_str() {
-                CLOCK_WRITE => t("Gravando o relógio"),
-                BACKUP => t("Lendo o chip"),
-                FLASH => t("Gravando o firmware"),
-                _ => t("Enviando quadros"),
-            };
-            let secs = busy.started.elapsed().as_secs_f32();
-            let (fraction, text) = match busy.progress {
-                None => (
-                    0.0,
-                    tr!(
-                        "Apagando a memória do teclado… {secs} s (não desconecte o teclado)",
-                        secs = format!("{secs:.0}")
-                    ),
+    /// Andamento do que não pode ser interrompido (envio, relógio, cópia, firmware).
+    fn progress_bar(&mut self, ui: &mut egui::Ui) {
+        let Some(busy) = self.busy.as_ref().filter(|_| self.uploading()) else {
+            return;
+        };
+        let action = match busy.what.as_str() {
+            CLOCK_WRITE => t("Gravando o relógio"),
+            BACKUP => t("Lendo o chip"),
+            FLASH => t("Gravando o firmware"),
+            _ => t("Enviando quadros"),
+        };
+        let secs = busy.started.elapsed().as_secs_f32();
+        let (fraction, text) = match busy.progress {
+            None => (
+                0.0,
+                tr!(
+                    "Apagando a memória do teclado… {secs} s (não desconecte o teclado)",
+                    secs = format!("{secs:.0}")
                 ),
-                Some(p) => {
-                    let f = p.fraction();
-                    let rest = if f > 0.01 {
-                        tr!(
-                            " · faltam ~{secs} s",
-                            secs = format!("{:.0}", secs / f * (1.0 - f))
-                        )
-                    } else {
-                        String::new()
-                    };
-                    (
-                        f,
-                        tr!(
-                            "{action}: {pct}%{rest} (não desconecte o teclado)",
-                            action = action,
-                            pct = format!("{:.0}", f * 100.0),
-                            rest = rest
-                        ),
+            ),
+            Some(p) => {
+                let f = p.fraction();
+                let rest = if f > 0.01 {
+                    tr!(
+                        " · faltam ~{secs} s",
+                        secs = format!("{:.0}", secs / f * (1.0 - f))
                     )
-                }
-            };
-            ui.add(egui::ProgressBar::new(fraction).text(text).animate(true));
-        }
+                } else {
+                    String::new()
+                };
+                (
+                    f,
+                    tr!(
+                        "{action}: {pct}%{rest} (não desconecte o teclado)",
+                        action = action,
+                        pct = format!("{:.0}", f * 100.0),
+                        rest = rest
+                    ),
+                )
+            }
+        };
+        ui.add(egui::ProgressBar::new(fraction).text(text).animate(true));
+    }
 
-        if let Some(message) = &self.message {
-            ui.colored_label(if message.ok { green() } else { red() }, &message.text);
+    /// Resultado do último pedido, num aviso no canto: some sozinho se deu certo.
+    fn toast(&mut self, ctx: &egui::Context) {
+        let Some(message) = &self.message else {
+            self.message_since = None;
+            return;
+        };
+        let since = *self.message_since.get_or_insert_with(Instant::now);
+        if message.ok && since.elapsed() > TOAST_TIME {
+            self.message = None;
+            self.message_since = None;
+            return;
         }
-        ui.add_space(4.0);
+        let (ok, text) = (message.ok, message.text.clone());
+        let mut close = false;
+        egui::Area::new(egui::Id::unique("aviso"))
+            .anchor(egui::Align2::RIGHT_BOTTOM, Vec2::new(-20.0, -20.0))
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                theme::card()
+                    .stroke(egui::Stroke::new(1.0, if ok { green() } else { red() }))
+                    .show(ui, |ui| {
+                        ui.set_max_width(420.0);
+                        ui.horizontal(|ui| {
+                            ui.colored_label(if ok { green() } else { red() }, text);
+                            close = ui.small_button("x").clicked();
+                        });
+                    });
+            });
+        if close {
+            self.message = None;
+            self.message_since = None;
+        } else if ok {
+            ctx.request_repaint_after(Duration::from_millis(500));
+        }
     }
 
     fn confirm_dialog(&mut self, ctx: &egui::Context, total: usize) {
@@ -1672,6 +1781,7 @@ impl eframe::App for GmkApp {
         let list = ready && self.page == Page::Screens && self.screen_tab == ScreenTab::List;
         let board = ready && (self.page == Page::Lights || self.page == Page::Keys);
         self.find_edge(&ctx);
+        self.sync_key_hook(&ctx);
         egui::Panel::top("janela")
             .frame(egui::Frame::new().fill(theme::sidebar()))
             .exact_size(TITLE_HEIGHT)
@@ -1689,11 +1799,13 @@ impl eframe::App for GmkApp {
             .show_separator_line(false)
             .show(ui, |ui| self.sidebar(ui));
         let bar = egui::Frame::new().fill(theme::sidebar());
-        if list || self.busy.is_some() || self.message.is_some() {
-            egui::Panel::bottom("send")
+        // Envio de telas: o andamento fica no cartão da página Telas.
+        let shown_in_card = list && self.busy.as_ref().is_some_and(|b| b.what == UPLOAD);
+        if self.uploading() && !shown_in_card {
+            egui::Panel::bottom("andamento")
                 .frame(bar.inner_margin(space(24, 8)))
                 .show_separator_line(false)
-                .show(ui, |ui| self.send_panel(ui, total));
+                .show(ui, |ui| self.progress_bar(ui));
         }
         let back = egui::Frame::new().fill(theme::bg());
         if !locked {
@@ -1748,10 +1860,11 @@ impl eframe::App for GmkApp {
                     Page::Keys => self.keys_page(ui),
                     Page::Macros => self.macros_section(ui),
                     Page::Profiles => self.profiles_page(ui),
+                    Page::Extras => self.extras_page(ui, &ctx),
                     Page::Screens => match self.screen_tab {
                         ScreenTab::List => {
-                            self.show_now(ui);
-                            ui.add_space(6.0);
+                            self.keyboard_card(ui, total);
+                            ui.add_space(10.0);
                             self.screens_page(ui, &ctx);
                         }
                         ScreenTab::Clocks => self.clocks_page(ui, &ctx),
@@ -1767,6 +1880,8 @@ impl eframe::App for GmkApp {
         self.flash_confirm_dialog(&ctx);
         self.reset_dialog(&ctx);
         self.confirm_dialog(&ctx, total);
+        self.editor_dialog(&ctx);
+        self.toast(&ctx);
         self.drive_keyboard(&ctx);
         self.resize_window(&ctx);
 

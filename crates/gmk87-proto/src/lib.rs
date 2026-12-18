@@ -32,12 +32,12 @@ pub mod video;
 pub use config::{Config, DeviceInfo, DisplayMode, Window, CONFIG_LEN, INFO_LEN};
 pub use device::{
     list_interfaces, open_keyboard, open_keyboard_on, open_project, open_project_on, open_via,
-    summarize, DeviceId, DeviceSummary, HidInterface, HidTransport, HidVia,
-    ListFilter, CONFIG_INTERFACE, CONFIG_USAGE_PAGE, MAX_WRITABLE_REVISION, PRODUCT_ID,
-    RECEIVER_PRODUCT_ID, VENDOR_ID,
+    summarize, DeviceId, DeviceSummary, HidInterface, HidTransport, HidVia, ListFilter,
+    CONFIG_INTERFACE, CONFIG_USAGE_PAGE, MAX_WRITABLE_REVISION, PRODUCT_ID, RECEIVER_PRODUCT_ID,
+    VENDOR_ID,
 };
 pub use error::{Error, Result};
-pub use image::{Animation, Fit, LoadOptions};
+pub use image::{Animation, Fit, Framing, LoadOptions, Source};
 pub use keyboard::{DeviceState, Keyboard};
 pub use packet::{Command, Packet, Response};
 pub use transport::Transport;

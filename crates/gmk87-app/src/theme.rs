@@ -45,7 +45,13 @@ pub enum Accent {
 }
 
 impl Accent {
-    pub const ALL: [Self; 5] = [Self::Orange, Self::Blue, Self::Green, Self::Violet, Self::Rose];
+    pub const ALL: [Self; 5] = [
+        Self::Orange,
+        Self::Blue,
+        Self::Green,
+        Self::Violet,
+        Self::Rose,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -250,7 +256,10 @@ pub fn sync(ctx: &egui::Context, look: Appearance) {
         ThemeMode::Light => true,
         ThemeMode::System => ctx.system_theme() == Some(egui::Theme::Light),
     };
-    let accent = Accent::ALL.iter().position(|a| *a == look.accent).unwrap_or(0) as u8;
+    let accent = Accent::ALL
+        .iter()
+        .position(|a| *a == look.accent)
+        .unwrap_or(0) as u8;
     let key = u8::from(light) << 4 | accent;
     if APPLIED.swap(key, Ordering::Relaxed) == key {
         return;
@@ -413,6 +422,8 @@ pub enum Icon {
     Usb,
     Radio,
     Bluetooth,
+    /// Extras: um controle de videogame.
+    Extras,
     /// Botões da barra da janela.
     Minimize,
     Maximize,
@@ -441,6 +452,14 @@ pub fn icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
                 painter.circle_filled(p(x, y), r * 0.09, color);
             }
             painter.line_segment([p(-0.45, 0.3), p(0.45, 0.3)], s);
+        }
+        Icon::Extras => {
+            let body = Rect::from_min_max(p(-0.95, -0.45), p(0.95, 0.5));
+            painter.rect_stroke(body, r * 0.45, s, StrokeKind::Middle);
+            painter.line_segment([p(-0.62, 0.02), p(-0.22, 0.02)], s);
+            painter.line_segment([p(-0.42, -0.18), p(-0.42, 0.22)], s);
+            painter.circle_filled(p(0.35, -0.08), r * 0.1, color);
+            painter.circle_filled(p(0.6, 0.14), r * 0.1, color);
         }
         Icon::Screen => {
             let body = Rect::from_min_max(p(-0.9, -0.7), p(0.9, 0.45));
@@ -523,7 +542,10 @@ pub fn icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
                     c + vec2(a.cos() * 0.38, a.sin() * 0.85) * r
                 })
                 .collect();
-            let mirror: Vec<Pos2> = meridian.iter().map(|q| pos2(2.0 * c.x - q.x, q.y)).collect();
+            let mirror: Vec<Pos2> = meridian
+                .iter()
+                .map(|q| pos2(2.0 * c.x - q.x, q.y))
+                .collect();
             painter.add(egui::Shape::line(meridian, s));
             painter.add(egui::Shape::line(mirror, s));
         }
@@ -555,9 +577,15 @@ pub fn icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             painter.line_segment([p(0.0, 0.85), p(0.0, -0.6)], s);
             let tip = vec![p(0.0, -0.95), p(-0.24, -0.58), p(0.24, -0.58)];
             painter.add(egui::Shape::convex_polygon(tip, color, Stroke::NONE));
-            painter.add(egui::Shape::line(vec![p(0.0, 0.35), p(-0.5, 0.0), p(-0.5, -0.25)], s));
+            painter.add(egui::Shape::line(
+                vec![p(0.0, 0.35), p(-0.5, 0.0), p(-0.5, -0.25)],
+                s,
+            ));
             painter.circle_filled(p(-0.5, -0.3), r * 0.15, color);
-            painter.add(egui::Shape::line(vec![p(0.0, 0.15), p(0.5, -0.15), p(0.5, -0.35)], s));
+            painter.add(egui::Shape::line(
+                vec![p(0.0, 0.15), p(0.5, -0.15), p(0.5, -0.35)],
+                s,
+            ));
             let sq = Rect::from_center_size(p(0.5, -0.42), Vec2::splat(r * 0.26));
             painter.rect_filled(sq, 0.0, color);
             painter.circle_filled(p(0.0, 0.85), r * 0.17, color);
@@ -788,9 +816,7 @@ pub fn eyebrow(ui: &mut egui::Ui, text: &str) {
 /// Etiqueta arredondada com um ponto da cor, para estados ("em dia", "em teste").
 pub fn chip(ui: &mut egui::Ui, text: &str, color: Color32) -> egui::Response {
     let font = FontId::proportional(12.0);
-    let galley = ui
-        .painter()
-        .layout_no_wrap(text.to_string(), font, color);
+    let galley = ui.painter().layout_no_wrap(text.to_string(), font, color);
     let size = vec2(galley.size().x + 30.0, 24.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
     let p = ui.painter();
