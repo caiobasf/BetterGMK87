@@ -51,7 +51,7 @@ pub enum Origin {
 }
 
 /// Versões conhecidas, pelo CRC32 (`firmware/VERSOES.txt`).
-const KNOWN: [(u32, &str, Origin); 10] = [
+const KNOWN: [(u32, &str, Origin); 12] = [
     (0x7A1B_C5FC, "V0105 (fábrica)", Origin::Factory),
     (0xB890_4DD7, "V0111 (fábrica)", Origin::Factory),
     (0x5DCC_7862, "projeto v1", Origin::Project),
@@ -62,6 +62,8 @@ const KNOWN: [(u32, &str, Origin); 10] = [
     (0x05DA_387E, "projeto v5", Origin::Project),
     (0x5E68_635B, "projeto v6", Origin::Project),
     (0x47C1_53FA, "projeto v7", Origin::Project),
+    (0x2EE7_8D02, "projeto v8", Origin::Project),
+    (0x9A0F_F193, "projeto v9", Origin::Project),
 ];
 
 /// Nome e origem de um firmware pelo CRC32.

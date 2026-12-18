@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::i18n::t;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Action {
@@ -62,11 +64,12 @@ impl Shortcut {
     /// só para este app, então uma letra sozinha deixaria de funcionar ao digitar.
     pub fn problem(&self) -> Option<&'static str> {
         if self.virtual_key().is_none() {
-            return Some("tecla desconhecida");
+            return Some(t("tecla desconhecida"));
         }
         let function_key = self.key.len() > 1;
-        (!function_key && !self.ctrl && !self.alt)
-            .then_some("letras e números precisam de Ctrl ou Alt, senão param de digitar")
+        (!function_key && !self.ctrl && !self.alt).then_some(t(
+            "letras e números precisam de Ctrl ou Alt, senão param de digitar",
+        ))
     }
 
     pub fn label(&self) -> String {

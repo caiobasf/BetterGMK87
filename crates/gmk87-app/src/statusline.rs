@@ -66,7 +66,7 @@ pub fn status(settings: &Value, exe: &Path) -> Status {
 pub fn install(settings: &mut Value, exe: &Path) -> io::Result<Option<Value>> {
     let root = settings
         .as_object_mut()
-        .ok_or_else(|| io::Error::other("settings.json não é um objeto JSON"))?;
+        .ok_or_else(|| io::Error::other(crate::i18n::t("settings.json não é um objeto JSON")))?;
     let previous = root
         .get("statusLine")
         .filter(|s| !s.is_null() && !is_ours(s))
@@ -97,7 +97,8 @@ pub fn remove(settings: &mut Value, previous: Option<Value>) {
 
 /// Instala no arquivo do usuário, guardando a status line anterior.
 pub fn install_file(exe: &Path) -> io::Result<()> {
-    let path = hooks::settings_path().ok_or_else(|| io::Error::other("sem pasta do usuário"))?;
+    let path = hooks::settings_path()
+        .ok_or_else(|| io::Error::other(crate::i18n::t("sem pasta do usuário")))?;
     let mut settings = hooks::read(&path)?;
     if let Some(previous) = install(&mut settings, exe)? {
         let file = previous_path();
@@ -113,7 +114,8 @@ pub fn install_file(exe: &Path) -> io::Result<()> {
 }
 
 pub fn remove_file() -> io::Result<()> {
-    let path = hooks::settings_path().ok_or_else(|| io::Error::other("sem pasta do usuário"))?;
+    let path = hooks::settings_path()
+        .ok_or_else(|| io::Error::other(crate::i18n::t("sem pasta do usuário")))?;
     let mut settings = hooks::read(&path)?;
     let previous = load_previous();
     remove(&mut settings, previous);
@@ -123,7 +125,8 @@ pub fn remove_file() -> io::Result<()> {
 }
 
 pub fn file_status(exe: &Path) -> io::Result<Status> {
-    let path = hooks::settings_path().ok_or_else(|| io::Error::other("sem pasta do usuário"))?;
+    let path = hooks::settings_path()
+        .ok_or_else(|| io::Error::other(crate::i18n::t("sem pasta do usuário")))?;
     Ok(status(&hooks::read(&path)?, exe))
 }
 

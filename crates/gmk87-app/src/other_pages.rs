@@ -3,13 +3,15 @@
 use chrono::{Local, Timelike};
 use eframe::egui::{self, Vec2};
 
-use crate::app::{texture, GmkApp, Message, Page, GREEN, ORANGE, RED};
+use crate::app::{green, orange, red, texture, GmkApp, Message};
 use crate::clock::ClockStyle;
 use crate::clock_face::{self, ClockFace, DigitStyle, PALETTES};
-use crate::theme;
-use crate::worker::Request;
+use crate::i18n::{t, t_dyn};
 use crate::screens::{clock_step, ScreenKind, Target};
 use crate::shortcuts::{keys, Action, Shortcut};
+use crate::theme;
+use crate::tr;
+use crate::worker::Request;
 
 /// Quadros que um relógio pode usar para as 12 horas.
 const CLOCK_STEPS: [u8; 4] = [72, 48, 24, 12];
@@ -18,26 +20,26 @@ impl GmkApp {
     pub fn clocks_page(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         self.keyboard_clock(ui, ctx);
         ui.add_space(14.0);
-        crate::theme::section(ui, "Relógios do app", "");
-        ui.label(
+        crate::theme::section(ui, t("Relógios do app"), "");
+        ui.label(t(
             "Telas gravadas pelo app que mostram a hora aproximada, trocadas sozinhas com o app \
              aberto. O relógio do teclado, acima, é o único que marca os minutos.",
-        );
+        ));
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            ui.label("Avança a cada:");
+            ui.label(t("Avança a cada:"));
             for steps in CLOCK_STEPS {
                 let label = match 720 / u32::from(steps) {
-                    60 => format!("1 hora ({steps} quadros)"),
-                    m => format!("{m} min ({steps} quadros)"),
+                    60 => tr!("1 hora ({steps} quadros)", steps = steps),
+                    m => tr!("{m} min ({steps} quadros)", m = m, steps = steps),
                 };
                 ui.selectable_value(&mut self.clock_steps, steps, label);
             }
         });
-        ui.weak(
+        ui.weak(t(
             "Os quadros contam no limite de 90, e cada um leva ~2,7 s para enviar. O relógio só avança com o app aberto (pode ser \
              na bandeja) e o teclado no cabo.",
-        );
+        ));
         ui.add_space(8.0);
 
         let now = Local::now();
@@ -66,7 +68,7 @@ impl GmkApp {
                                 egui::Image::new(*preview)
                                     .fit_to_exact_size(Vec2::new(240.0, 135.0)),
                             );
-                            let add = egui::Button::new("Adicionar às telas");
+                            let add = egui::Button::new(t("Adicionar às telas"));
                             if ui.add_enabled(self.busy.is_none(), add).clicked() {
                                 chosen = Some(*style);
                             }
@@ -76,10 +78,10 @@ impl GmkApp {
             });
         }
         if let Some(style) = chosen {
-            let name = format!("Relógio {}", style.label().to_lowercase());
+            let name = tr!("Relógio {style}", style = style.label().to_lowercase());
             if let Some(d) = self.add_draft(name, ScreenKind::Clock) {
                 d.slot.generate(ctx, move || Ok(style.animation(steps)));
-                self.page = Page::Screens;
+                self.go_screens();
             }
         }
     }
@@ -88,8 +90,8 @@ impl GmkApp {
     fn keyboard_clock(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         theme::section(
             ui,
-            "Relógio do teclado",
-            "o relógio que marca os minutos, com outra paleta e outros algarismos",
+            t("Relógio do teclado"),
+            t("o relógio que marca os minutos, com outra paleta e outros algarismos"),
         );
         if self.face_original.is_none() {
             // A cópia importada aqui ou, sem ela, a de uma cópia de segurança.
@@ -97,13 +99,12 @@ impl GmkApp {
                 self.backups()
                     .iter()
                     .filter(|b| b.has_system())
-                    .find_map(|b| {
-                        gmk87_proto::system_image::SystemImage::parse(b.system()?).ok()
-                    })
+                    .find_map(|b| gmk87_proto::system_image::SystemImage::parse(b.system()?).ok())
             };
             let original = clock_face::load_original().or_else(from_backup);
             self.face_original = Some(
-                original.ok_or_else(|| "ainda não há uma cópia dos desenhos originais".to_string()),
+                original
+                    .ok_or_else(|| t("ainda não há uma cópia dos desenhos originais").to_string()),
             );
         }
         let original = match &self.face_original {
@@ -115,20 +116,21 @@ impl GmkApp {
                 };
                 theme::card().show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.label(
+                    ui.label(t(
                         "Para montar as variações, o app precisa da cópia dos desenhos originais do \
                          teclado (sistema_000000.bin), feita com o firmware do projeto v5.",
-                    );
+                    ));
                     ui.label(
-                        egui::RichText::new(format!(
-                            "Ela fica em backup\\desenhos-originais na pasta do projeto. ({why})"
+                        egui::RichText::new(tr!(
+                            "Ela fica em backup\\desenhos-originais na pasta do projeto. ({why})",
+                            why = why
                         ))
                         .small()
-                        .color(theme::MUTED),
+                        .color(theme::muted()),
                     );
-                    if ui.add(theme::primary("Abrir a cópia dos desenhos…")).clicked() {
+                    if ui.add(theme::primary(t("Abrir a cópia dos desenhos…"))).clicked() {
                         if let Some(file) = rfd::FileDialog::new()
-                            .add_filter("Cópia dos desenhos", &["bin"])
+                            .add_filter(t("Cópia dos desenhos"), &["bin"])
                             .pick_file()
                         {
                             self.face_original = Some(clock_face::import_original(&file));
@@ -142,9 +144,11 @@ impl GmkApp {
         let mut face = self.settings.clock_face;
         let wide = ui.available_width() > 900.0;
         let controls = |ui: &mut egui::Ui, face: &mut ClockFace| {
-            ui.label("Cores");
+            ui.label(t("Cores"));
             ui.horizontal_wrapped(|ui| {
                 for (name, palette) in PALETTES {
+                    let name = t_dyn(name);
+                    let name = name.as_str();
                     let selected = face.palette == palette;
                     let (rect, response) =
                         ui.allocate_exact_size(Vec2::new(96.0, 54.0), egui::Sense::click());
@@ -166,37 +170,50 @@ impl GmkApp {
                         c(palette.accent),
                     );
                     if selected || response.hovered() {
-                        let stroke = egui::Stroke::new(2.0, if selected { theme::ACCENT } else { theme::MUTED });
+                        let stroke = egui::Stroke::new(
+                            2.0,
+                            if selected {
+                                theme::accent()
+                            } else {
+                                theme::muted()
+                            },
+                        );
                         p.rect_stroke(rect, 6.0, stroke, egui::StrokeKind::Outside);
                     }
                     response.widget_info(|| {
                         egui::WidgetInfo::selected(egui::Role::RadioButton, true, selected, name)
                     });
-                    if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    if response
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .clicked()
+                    {
                         face.palette = palette;
                     }
                 }
             });
             ui.horizontal(|ui| {
-                ui.label("Personalizar:");
+                ui.label(t("Personalizar:"));
                 ui.spacing_mut().interact_size = Vec2::new(34.0, 26.0);
                 ui.color_edit_button_srgb(&mut face.palette.background)
-                    .on_hover_text("Fundo");
+                    .on_hover_text(t("Fundo"));
                 ui.color_edit_button_srgb(&mut face.palette.foreground)
-                    .on_hover_text("Números e textos");
+                    .on_hover_text(t("Números e textos"));
                 ui.color_edit_button_srgb(&mut face.palette.accent)
-                    .on_hover_text("AM/PM e bateria");
+                    .on_hover_text(t("AM/PM e bateria"));
                 ui.color_edit_button_srgb(&mut face.palette.detail)
-                    .on_hover_text("Enfeites do fundo");
+                    .on_hover_text(t("Enfeites do fundo"));
             });
             ui.add_space(6.0);
-            ui.label("Algarismos");
+            ui.label(t("Algarismos"));
             ui.horizontal_wrapped(|ui| {
                 for style in DigitStyle::ALL {
                     ui.selectable_value(&mut face.digits, style, style.label());
                 }
             });
-            ui.checkbox(&mut face.decor, "Enfeites do fundo (traço, quadrado e tracinhos)");
+            ui.checkbox(
+                &mut face.decor,
+                t("Enfeites do fundo (traço, quadrado e tracinhos)"),
+            );
         };
         let now = Local::now().naive_local();
         let key = (face, now.hour() * 60 + now.minute());
@@ -245,15 +262,15 @@ impl GmkApp {
         ui.horizontal(|ui| {
             let protected = self.has_system_backup();
             let hint = if self.busy.is_some() {
-                "Espere a operação em andamento terminar"
+                t("Espere a operação em andamento terminar")
             } else if !protected {
-                "Antes, faça uma cópia de segurança com os desenhos do relógio (página Firmware)"
+                t("Antes, faça uma cópia de segurança com os desenhos do relógio (página Firmware)")
             } else {
-                "Precisa do firmware do projeto v7 conectado (cabo ou 2.4 GHz)"
+                t("Precisa do firmware do projeto v7 conectado (cabo ou 2.4 GHz)")
             };
             let can = self.can_write_clock() && protected;
             if ui
-                .add_enabled(can, theme::primary("Gravar no teclado"))
+                .add_enabled(can, theme::primary(t("Gravar no teclado")))
                 .on_disabled_hover_text(hint)
                 .clicked()
             {
@@ -262,14 +279,14 @@ impl GmkApp {
                 }
             }
             if ui
-                .add_enabled(can, egui::Button::new("Voltar ao original"))
-                .on_hover_text("Grava de novo os desenhos de fábrica, da cópia guardada")
+                .add_enabled(can, egui::Button::new(t("Voltar ao original")))
+                .on_hover_text(t("Grava de novo os desenhos de fábrica, da cópia guardada"))
                 .on_disabled_hover_text(hint)
                 .clicked()
             {
                 self.face_confirm = Some((original.bytes().to_vec(), true));
             }
-            if ui.button("Salvar arquivo…").clicked() {
+            if ui.button(t("Salvar arquivo…")).clicked() {
                 if let Some(file) = rfd::FileDialog::new()
                     .set_file_name("relogio_sistema_000000.bin")
                     .save_file()
@@ -277,10 +294,10 @@ impl GmkApp {
                     let built = self.face_built.as_ref().map(|(_, b)| b.bytes().to_vec());
                     let png = file.with_extension("png");
                     let result = built
-                        .ok_or_else(|| "nada montado".to_string())
+                        .ok_or_else(|| t("nada montado").to_string())
                         .and_then(|b| std::fs::write(&file, b).map_err(|e| e.to_string()))
                         .and_then(|()| {
-                            let (_, b) = self.face_built.as_ref().ok_or("nada montado")?;
+                            let (_, b) = self.face_built.as_ref().ok_or(t("nada montado"))?;
                             clock_face::preview(b, Local::now().naive_local())
                                 .save(&png)
                                 .map_err(|e| e.to_string())
@@ -288,18 +305,21 @@ impl GmkApp {
                     self.face_note = Some(match result {
                         Ok(()) => Message {
                             ok: true,
-                            text: format!("Salvo em {} (e a prévia em .png).", file.display()),
+                            text: tr!(
+                                "Salvo em {path} (e a prévia em .png).",
+                                path = file.display()
+                            ),
                         },
                         Err(e) => Message {
                             ok: false,
-                            text: format!("Não deu para salvar: {e}"),
+                            text: tr!("Não deu para salvar: {error}", error = e),
                         },
                     });
                 }
             }
         });
         if let Some(note) = &self.face_note {
-            ui.colored_label(if note.ok { GREEN } else { RED }, &note.text);
+            ui.colored_label(if note.ok { green() } else { red() }, &note.text);
         }
     }
 
@@ -312,27 +332,27 @@ impl GmkApp {
         let modal = egui::Modal::new(egui::Id::unique("confirm_clock")).show(ctx, |ui| {
             ui.set_width(400.0);
             ui.heading(if original {
-                "Voltar ao relógio original?"
+                t("Voltar ao relógio original?")
             } else {
-                "Gravar o relógio no teclado?"
+                t("Gravar o relógio no teclado?")
             });
             ui.add_space(6.0);
-            ui.label(
+            ui.label(t(
                 "Regrava os desenhos do sistema do teclado: fundo, números, meses e ícones de \
                  conexão e bateria. Os quadros das telas e a animação de abertura não mudam.",
-            );
-            ui.label(
+            ));
+            ui.label(t(
                 "Leva cerca de 1 minuto pelo 2.4 GHz (menos pelo cabo). Não desligue o teclado \
                  nesse tempo; se for interrompido, é só gravar de novo. A cópia dos desenhos de \
                  fábrica fica guardada no computador para voltar ao original.",
-            );
+            ));
             ui.add_space(8.0);
             let mut choice = None;
             ui.horizontal(|ui| {
-                if ui.add(theme::primary("Gravar")).clicked() {
+                if ui.add(theme::primary(t("Gravar"))).clicked() {
                     choice = Some(true);
                 }
-                if ui.button("Cancelar").clicked() {
+                if ui.button(t("Cancelar")).clicked() {
                     choice = Some(false);
                 }
             });
@@ -353,12 +373,12 @@ impl GmkApp {
     }
 
     pub fn shortcuts_page(&mut self, ui: &mut egui::Ui) {
-        ui.weak(
+        ui.weak(t(
             "O atalho deixa de funcionar nos outros programas enquanto este app estiver aberto. \
              \"Tela N\" é a posição na lista que está no teclado.",
-        );
+        ));
         if let Err(e) = &self.hotkeys {
-            ui.colored_label(ORANGE, format!("Atalhos desligados: {e}"));
+            ui.colored_label(orange(), tr!("Atalhos desligados: {error}", error = e));
         }
         ui.add_space(8.0);
 
@@ -395,12 +415,12 @@ impl GmkApp {
                                 ui.selectable_value(&mut s.action, a, self.action_label(a));
                             }
                         });
-                    if ui.button("Remover").clicked() {
+                    if ui.button(t("Remover")).clicked() {
                         remove = Some(i);
                     }
                     match self.registered.get(i) {
-                        Some(Ok(())) => ui.colored_label(GREEN, "ativo"),
-                        Some(Err(e)) => ui.colored_label(RED, e),
+                        Some(Ok(())) => ui.colored_label(green(), t("ativo")),
+                        Some(Err(e)) => ui.colored_label(red(), e),
                         None => ui.label(""),
                     };
                     ui.end_row();
@@ -410,7 +430,7 @@ impl GmkApp {
             list.remove(i);
         }
         ui.add_space(6.0);
-        if ui.button("+ Adicionar atalho").clicked() {
+        if ui.button(t("+ Adicionar atalho")).clicked() {
             list.push(new_shortcut(&list));
         }
         if list != self.settings.shortcuts {
@@ -422,8 +442,8 @@ impl GmkApp {
 
     fn action_label(&self, action: Action) -> String {
         match action {
-            Action::Next => "Próxima tela".into(),
-            Action::Previous => "Tela anterior".into(),
+            Action::Next => t("Próxima tela").into(),
+            Action::Previous => t("Tela anterior").into(),
             Action::Clock => self.layout.target_label(Target::Clock),
             Action::Screen(i) => self.layout.target_label(Target::Screen(i)),
         }

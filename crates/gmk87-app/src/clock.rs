@@ -8,6 +8,7 @@ use gmk87_proto::Animation;
 use image::{imageops, Rgb, RgbImage};
 
 use crate::font::{draw_text, text_width, GLYPH_H};
+use crate::i18n::t;
 use crate::status::{HEIGHT, WIDTH};
 
 /// Desenha ampliado e reduz, para suavizar as bordas.
@@ -26,10 +27,10 @@ impl ClockStyle {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Dark => "Ponteiro escuro",
-            Self::Light => "Ponteiro claro",
-            Self::Words => "Por extenso",
-            Self::Ring => "Anel",
+            Self::Dark => t("Ponteiro escuro"),
+            Self::Light => t("Ponteiro claro"),
+            Self::Words => t("Por extenso"),
+            Self::Ring => t("Anel"),
         }
     }
 

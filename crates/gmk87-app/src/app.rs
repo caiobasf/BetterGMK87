@@ -1,5 +1,7 @@
-//! Janela principal: menu de cima, teclado desenhado, barra de baixo (envio) e estado. As páginas ficam
-//! em `lights_page.rs`, `keys_page.rs`, `screens_page.rs`, `other_pages.rs` e `claude_page.rs`.
+//! Janela principal: barra da janela desenhada pelo app, barra lateral (Luzes, Teclas, Tela e, no
+//! rodapé, Reportar problema e Configurações), teclado desenhado, barra de baixo (envio) e estado.
+//! As páginas ficam em `lights_page.rs`, `keys_page.rs`, `screens_page.rs`, `other_pages.rs`,
+//! `claude_page.rs`, `firmware_page.rs` e `report_page.rs`.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -14,21 +16,22 @@ use gmk87_proto::{DeviceId, DeviceState, DeviceSummary, Fit, MAX_TOTAL_FRAMES};
 use crate::claude::AppSettings;
 use crate::hooks;
 use crate::hotkey::{Hotkeys, Registered};
+use crate::i18n::t;
 use crate::library::Library;
 use crate::screens::{Layout, ScreenKind, Target};
 use crate::screens_page::Draft;
 use crate::sent::{layout_of, Screen, Sent};
 use crate::status::{self, Usage};
 use crate::statusline;
+use crate::theme::Icon;
 use crate::tray::Tray;
 use crate::worker::{Conn, Event, Request, UploadJob, WorkerHandle};
-use crate::theme::Icon;
-use crate::{board, keycodes, theme};
+use crate::{board, keycodes, theme, tr};
 
 /// Estimativa de envio, medida no spike S3: ~0,38 s apagando + ~2,3 s de dados por quadro.
 const UPLOAD_SECS_PER_FRAME: f32 = 2.7;
 
-pub use crate::theme::{BLUE, GREEN, ORANGE, RED};
+pub use crate::theme::{blue, green, orange, red};
 
 /// Nome do envio de telas (o mesmo que o worker usa).
 pub const UPLOAD: &str = "Envio";
@@ -38,6 +41,9 @@ pub const CLOCK_WRITE: &str = "Relógio do teclado";
 pub const BACKUP: &str = "Cópia de segurança";
 /// Nome da operação de gravar firmware.
 pub const FLASH: &str = "Gravação do firmware";
+/// Nomes de confirmar a versão em teste e de voltar à do outro banco.
+pub const CONFIRM: &str = "Confirmar firmware";
+pub const ROLL_BACK: &str = "Voltar ao firmware anterior";
 
 /// Espera entre dois envios de luzes enquanto o usuário arrasta um controle.
 const KEYBOARD_INTERVAL: Duration = Duration::from_millis(60);
@@ -46,33 +52,34 @@ const KEYBOARD_INTERVAL: Duration = Duration::from_millis(60);
 pub enum Page {
     Lights,
     Keys,
+    Macros,
+    Profiles,
     Screens,
-    Clocks,
-    Firmware,
-    Shortcuts,
-    Claude,
+    Updates,
+    Report,
+    Settings,
 }
 
 impl Page {
-    const ALL: [Self; 7] = [
+    /// Páginas de configuração do teclado, no alto da barra lateral.
+    const MAIN: [Self; 5] = [
         Self::Lights,
         Self::Keys,
+        Self::Macros,
+        Self::Profiles,
         Self::Screens,
-        Self::Clocks,
-        Self::Firmware,
-        Self::Shortcuts,
-        Self::Claude,
     ];
 
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::Lights => "Luzes",
-            Self::Keys => "Teclas",
-            Self::Screens => "Telas",
-            Self::Clocks => "Relógios",
-            Self::Firmware => "Firmware",
-            Self::Shortcuts => "Atalhos",
-            Self::Claude => "Claude Code",
+            Self::Lights => t("Luzes"),
+            Self::Keys => t("Teclas"),
+            Self::Macros => t("Macros"),
+            Self::Profiles => t("Perfis"),
+            Self::Screens => t("Telas"),
+            Self::Updates => t("Atualizações"),
+            Self::Report => t("Reportar problema"),
+            Self::Settings => t("Configurações"),
         }
     }
 
@@ -80,37 +87,73 @@ impl Page {
         match self {
             Self::Lights => Icon::Light,
             Self::Keys => Icon::Keys,
+            Self::Macros => Icon::Macro,
+            Self::Profiles => Icon::Profiles,
             Self::Screens => Icon::Screen,
-            Self::Clocks => Icon::Clock,
-            Self::Firmware => Icon::Chip,
-            Self::Shortcuts => Icon::Bolt,
-            Self::Claude => Icon::Spark,
+            Self::Updates => Icon::Update,
+            Self::Report => Icon::Bug,
+            Self::Settings => Icon::Gear,
         }
     }
 
-    /// Explicação curta, ao lado do título.
-    const fn note(self) -> &'static str {
-        match self {
-            Self::Lights => "Efeitos, cores, degradês e o LED lateral.",
-            Self::Keys => "Troque a função de qualquer tecla, em cada camada.",
-            Self::Screens => "Imagens e animações gravadas na tela do teclado.",
-            Self::Clocks => "O relógio do próprio teclado e os relógios feitos pelo app.",
-            Self::Firmware => "O que está no teclado e as cópias de segurança no computador.",
-            Self::Shortcuts => "Combinações que trocam a tela, com qualquer programa em foco.",
-            Self::Claude => "A tela acompanha o que o Claude Code está fazendo.",
-        }
-    }
-
-    /// Página que mexe no teclado: sem teclado reconhecido, não aparece.
+    /// Página que configura o teclado: sem teclado reconhecido, não aparece. As configurações
+    /// abrem sempre (o tema e o "sobre" não dependem do teclado).
     pub const fn needs_keyboard(self) -> bool {
-        matches!(self, Self::Lights | Self::Keys | Self::Screens | Self::Clocks)
+        !matches!(self, Self::Report | Self::Settings)
     }
 
-    /// Fica na seção "Teclado" da barra lateral.
-    const fn keyboard_group(self) -> bool {
-        self.needs_keyboard() || matches!(self, Self::Firmware)
+    /// Página de informação e ajustes: cabe na janela, sem rolar.
+    const fn fixed(self) -> bool {
+        matches!(self, Self::Updates | Self::Report | Self::Settings)
     }
 }
+
+/// Abas da página "Tela".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScreenTab {
+    List,
+    Clocks,
+    Claude,
+    Shortcuts,
+}
+
+/// Abas da página "Configurações".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingsTab {
+    Keyboard,
+    App,
+}
+
+/// Página e aba pelo nome dado em `--page`.
+type Route = (Page, Option<ScreenTab>, Option<SettingsTab>);
+
+/// Aceita os nomes do menu de agora e os antigos ("Relógios", "Firmware"...).
+fn route(name: &str) -> Option<Route> {
+    let name = name.trim().to_lowercase();
+    Some(match name.as_str() {
+        "luzes" => (Page::Lights, None, None),
+        "teclas" => (Page::Keys, None, None),
+        "macros" => (Page::Macros, None, None),
+        "perfis" => (Page::Profiles, None, None),
+        "tela" | "telas" => (Page::Screens, Some(ScreenTab::List), None),
+        "relógios" | "relogios" => (Page::Screens, Some(ScreenTab::Clocks), None),
+        "claude" | "claude code" => (Page::Screens, Some(ScreenTab::Claude), None),
+        "atalhos" => (Page::Screens, Some(ScreenTab::Shortcuts), None),
+        "firmware" | "atualizações" | "atualizacoes" => (Page::Updates, None, None),
+        "teclado" | "dispositivo" => (Page::Settings, None, Some(SettingsTab::Keyboard)),
+        "app" | "tema" | "sobre" => (Page::Settings, None, Some(SettingsTab::App)),
+        "configurações" | "configuracoes" => (Page::Settings, None, None),
+        "reportar problema" | "problema" | "bug" => (Page::Report, None, None),
+        _ => return None,
+    })
+}
+
+/// Largura da barra lateral.
+const SIDEBAR_WIDTH: f32 = 224.0;
+/// Altura da barra da janela (arrastar, minimizar, maximizar, fechar).
+const TITLE_HEIGHT: f32 = 38.0;
+/// Faixa da borda da janela que redimensiona.
+const RESIZE_EDGE: f32 = 5.0;
 
 pub struct Busy {
     pub what: String,
@@ -150,6 +193,22 @@ pub struct GmkApp {
     /// Quadros em que ainda é preciso esconder a janela (o eframe a mostra após o 1º quadro).
     hide_frames: u8,
     pub page: Page,
+    pub screen_tab: ScreenTab,
+    pub settings_tab: SettingsTab,
+    /// Borda da janela sob o cursor (redimensiona ao clicar).
+    edge: Option<(egui::viewport::ResizeDirection, egui::CursorIcon)>,
+    /// Texto do problema, na página "Reportar problema".
+    pub report_text: String,
+    /// Página "Perfis": nome do novo, o que está sendo renomeado e o último aviso.
+    pub profile_name: String,
+    pub profile_rename: Option<usize>,
+    pub profile_rename_text: String,
+    pub profile_note: Option<Message>,
+    /// Última verificação de versões e a página do quadro anterior (para agir ao entrar numa).
+    pub updates_checked: Option<chrono::DateTime<chrono::Local>>,
+    last_page: Option<Page>,
+    /// Pedido de voltar às configurações de fábrica esperando confirmação.
+    pub reset_confirm: bool,
     pub claude_status: Option<String>,
     pub hooks_status: Result<hooks::Status, String>,
     pub statusline_status: Result<statusline::Status, String>,
@@ -196,12 +255,15 @@ pub struct GmkApp {
     keyboard_unsaved: bool,
     /// Janela "Selecionar dispositivo" aberta, a lista recebida e se mostra todos os aparelhos.
     device_picker: bool,
-    devices: Option<Result<Vec<DeviceSummary>, String>>,
+    pub devices: Option<Result<Vec<DeviceSummary>, String>>,
     all_devices: bool,
     /// Relógio do teclado: cópia dos desenhos originais (`None` = ainda não procurada), a versão
     /// montada, a prévia (para qual visual e minuto) e o último aviso.
     pub face_original: Option<Result<gmk87_proto::system_image::SystemImage, String>>,
-    pub face_built: Option<(crate::clock_face::ClockFace, gmk87_proto::system_image::SystemImage)>,
+    pub face_built: Option<(
+        crate::clock_face::ClockFace,
+        gmk87_proto::system_image::SystemImage,
+    )>,
     pub face_preview: Option<((crate::clock_face::ClockFace, u32), egui::TextureHandle)>,
     pub face_note: Option<Message>,
     /// Gravação do relógio esperando confirmação: os bytes e se é a volta ao original.
@@ -221,10 +283,18 @@ pub struct GmkApp {
     pub flash_confirm: Option<(Vec<u8>, String)>,
     /// O que o usuário digitou na confirmação da gravação.
     pub flash_typed: String,
+    /// A gravação esperando confirmação é a primeira, a partir do firmware de fábrica.
+    pub flash_factory: bool,
+    /// Assistente de instalação: já pediu a volta ao de fábrica; seguir sem cópia de segurança.
+    pub install_rolled: bool,
+    pub install_skip_backup: bool,
     /// Clicou no LED lateral desenhado: mostrar os ajustes dele.
     pub side_focus: bool,
     /// Último erro ao aplicar o LED lateral.
     pub side_error: Option<String>,
+    /// Bateria em %, quando o teclado informar. Nenhum firmware informa ainda: sem ela, o cartão
+    /// do teclado mostra só se está carregando (no cabo).
+    pub battery: Option<gmk87_proto::project_store::Battery>,
 }
 
 impl GmkApp {
@@ -240,7 +310,7 @@ impl GmkApp {
             hotkeys,
             page,
         } = startup;
-        theme::apply(&cc.egui_ctx);
+        theme::apply(&cc.egui_ctx, settings.appearance);
         let mut app = Self {
             worker,
             settings,
@@ -248,10 +318,18 @@ impl GmkApp {
             quit,
             owns_pipe,
             hide_frames: if background { 2 } else { 0 },
-            page: Page::ALL
-                .into_iter()
-                .find(|p| page.as_ref().is_some_and(|n| n.eq_ignore_ascii_case(p.label())))
-                .unwrap_or(Page::Lights),
+            page: Page::Lights,
+            screen_tab: ScreenTab::List,
+            settings_tab: SettingsTab::Keyboard,
+            edge: None,
+            report_text: String::new(),
+            profile_name: String::new(),
+            profile_rename: None,
+            profile_rename_text: String::new(),
+            profile_note: None,
+            updates_checked: None,
+            last_page: None,
+            reset_confirm: false,
             claude_status: None,
             hooks_status: Err(String::new()),
             statusline_status: Err(String::new()),
@@ -303,9 +381,18 @@ impl GmkApp {
             banks: None,
             flash_confirm: None,
             flash_typed: String::new(),
+            flash_factory: false,
+            install_rolled: false,
+            install_skip_backup: false,
             side_focus: false,
             side_error: None,
+            battery: None,
         };
+        if let Some((p, screen, settings)) = page.as_deref().and_then(route) {
+            app.page = p;
+            app.screen_tab = screen.unwrap_or(app.screen_tab);
+            app.settings_tab = settings.unwrap_or(app.settings_tab);
+        }
         for path in preload.into_iter().flatten() {
             app.add_file(path, &cc.egui_ctx);
         }
@@ -328,7 +415,7 @@ impl GmkApp {
         if let Err(e) = self.settings.save() {
             self.message = Some(Message {
                 ok: false,
-                text: format!("Não deu para salvar a configuração: {e}"),
+                text: tr!("Não deu para salvar a configuração: {erro}", erro = e),
             });
         }
         self.worker
@@ -419,6 +506,10 @@ impl GmkApp {
                     if !matches!(conn, Conn::Project { .. }) {
                         self.keymap = None;
                     }
+                    if conn != self.conn {
+                        // Outro firmware pode ter ligado: os bancos são lidos de novo.
+                        self.banks = None;
+                    }
                     self.conn = conn;
                 }
                 Event::State(state) => {
@@ -446,6 +537,7 @@ impl GmkApp {
                     self.macro_drafts = None;
                     self.macro_buffer = Some(macros);
                 }
+                Event::Battery(b) => self.battery = b,
                 Event::SavedOnKeyboard(result) => self.keyboard_saved = Some(result),
                 Event::Banks(result) => self.banks = Some(result),
                 Event::Keyboard(result) => self.keyboard_error = result.err(),
@@ -459,11 +551,11 @@ impl GmkApp {
                     self.backup_note = Some(match result {
                         Ok(dir) => Message {
                             ok: true,
-                            text: format!("Cópia feita e conferida em {}.", dir.display()),
+                            text: tr!("Cópia feita e conferida em {pasta}.", pasta = dir.display()),
                         },
                         Err(e) => Message {
                             ok: false,
-                            text: format!("A cópia não foi feita: {e}"),
+                            text: tr!("A cópia não foi feita: {erro}", erro = e),
                         },
                     });
                 }
@@ -488,10 +580,17 @@ impl GmkApp {
                 }
                 Event::Finished { what, elapsed } => {
                     self.busy = None;
+                    if what == ROLL_BACK {
+                        self.install_rolled = true;
+                    }
                     if what != "Leitura" {
                         self.message = Some(Message {
                             ok: true,
-                            text: format!("{what}: pronto em {}", format_duration(elapsed)),
+                            text: tr!(
+                                "{what}: pronto em {tempo}",
+                                what = crate::i18n::t_dyn(&what),
+                                tempo = format_duration(elapsed)
+                            ),
                         });
                     }
                 }
@@ -528,117 +627,403 @@ impl GmkApp {
     // ---- partes da janela ----
 
     /// Estado da conexão: cor, texto curto e explicação.
-    fn connection(&self) -> (Color32, &'static str, String) {
+    pub fn connection(&self) -> (Color32, &'static str, String) {
         match &self.conn {
-            Conn::Unknown => (theme::MUTED, "Procurando…", String::new()),
+            Conn::Unknown => (theme::muted(), t("Procurando…"), String::new()),
             Conn::Connected => (
-                GREEN,
-                "Cabo USB",
-                "Firmware original. Cor por tecla e troca de teclas precisam do firmware do projeto."
+                green(),
+                t("Cabo USB"),
+                t("Firmware original. Cor por tecla e troca de teclas precisam do firmware do projeto.")
                     .into(),
             ),
-            Conn::Simulated => (BLUE, "Simulado", "Nada vai para um teclado de verdade.".into()),
+            Conn::Simulated => (
+                blue(),
+                t("Simulado"),
+                t("Nada vai para um teclado de verdade.").into(),
+            ),
             Conn::Receiver => (
-                ORANGE,
-                "Teclado dormindo?",
-                "O receptor 2.4 GHz está ligado. Aperte uma tecla para acordar o teclado, ou use o \
-                 cabo."
-                    .into(),
+                orange(),
+                t("Teclado dormindo?"),
+                t("O receptor 2.4 GHz está ligado. Aperte uma tecla para acordar o teclado, ou use o \
+                 cabo.")
+                .into(),
             ),
             Conn::Project { wireless, .. } => (
-                GREEN,
-                if *wireless { "Sem fio, 2.4 GHz" } else { "Cabo USB" },
-                "Com o firmware do projeto.".into(),
+                green(),
+                if *wireless {
+                    t("Sem fio, 2.4 GHz")
+                } else {
+                    t("Cabo USB")
+                },
+                t("Com o firmware do projeto.").into(),
             ),
-            Conn::Unsupported => (ORANGE, "Use o cabo USB", "Interface não encontrada.".into()),
-            Conn::NotFound => (RED, "Teclado não encontrado", String::new()),
-            Conn::Error(e) => (RED, "Erro na busca", e.clone()),
+            Conn::Bluetooth => (
+                blue(),
+                t("Bluetooth"),
+                t("Pelo Bluetooth o teclado funciona, mas o app não consegue configurá-lo. Use o \
+                 cabo USB ou o receptor 2.4 GHz.")
+                .into(),
+            ),
+            Conn::Unsupported => (
+                orange(),
+                t("Use o cabo USB"),
+                t("Interface não encontrada.").into(),
+            ),
+            Conn::NotFound => (red(), t("Teclado não encontrado"), String::new()),
+            Conn::Error(e) => (red(), t("Erro na busca"), e.clone()),
         }
     }
 
-    /// Barra lateral: marca, aparelho, páginas do teclado e do app.
+    /// Há uma versão de firmware mais nova que a do teclado.
+    fn update_available(&self) -> bool {
+        let latest = &crate::firmware_versions::HISTORY[0];
+        match self.conn {
+            Conn::Connected => true,
+            Conn::Project { .. } => !self.is_running(latest),
+            _ => false,
+        }
+    }
+
+    /// Ao entrar numa página: Atualizações confere as versões; Configurações lê os aparelhos.
+    fn entered(&mut self) {
+        if self.last_page == Some(self.page) {
+            return;
+        }
+        self.last_page = Some(self.page);
+        match self.page {
+            Page::Updates => self.check_updates(),
+            Page::Settings => self.worker.send(Request::ListDevices),
+            _ => {}
+        }
+    }
+
+    /// Abre a lista de telas (depois de pôr uma tela nela).
+    pub fn go_screens(&mut self) {
+        self.page = Page::Screens;
+        self.screen_tab = ScreenTab::List;
+    }
+
+    /// Barra lateral: aparelho, páginas do teclado e, no rodapé, problema e configurações.
+    /// Sem teclado reconhecido, só o aparelho e o relato de problema.
     fn sidebar(&mut self, ui: &mut egui::Ui) {
-        ui.add_space(16.0);
-        ui.horizontal(|ui| {
-            ui.add_space(6.0);
-            let (rect, _) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::hover());
-            theme::icon(ui.painter(), rect, Icon::Bolt, theme::ACCENT);
-            ui.label(RichText::new("GMK87").font(theme::legend(21.0)).strong());
-            ui.label(RichText::new("SCREEN").font(theme::legend(12.0)).color(theme::MUTED));
-        });
-        ui.add_space(14.0);
+        ui.add_space(10.0);
         self.device_block(ui);
         ui.add_space(14.0);
-
         let ready = self.keyboard_ready();
-        let heading = |ui: &mut egui::Ui, text: &str| {
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                ui.add_space(8.0);
-                ui.label(RichText::new(text).small().color(theme::MUTED));
-            });
-        };
-        heading(ui, "Teclado");
         ui.spacing_mut().item_spacing.y = 3.0;
-        for page in Page::ALL.into_iter().filter(|p| p.keyboard_group()) {
-            let enabled = ready || !page.needs_keyboard();
-            let item = theme::nav_item(ui, self.page == page, enabled, page.icon(), page.label());
-            if item.clicked() {
-                self.page = page;
-            }
-            if !enabled {
-                item.on_hover_text("Conecte o teclado para configurar");
+        if ready {
+            for page in Page::MAIN {
+                let selected = self.page == page;
+                if theme::nav_item(ui, selected, true, page.icon(), page.label()).clicked() {
+                    self.page = page;
+                }
             }
         }
-        ui.add_space(10.0);
-        heading(ui, "App");
-        for page in Page::ALL.into_iter().filter(|p| !p.keyboard_group()) {
-            if theme::nav_item(ui, self.page == page, true, page.icon(), page.label()).clicked() {
-                self.page = page;
+        ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+            ui.add_space(12.0);
+            let footer: &[Page] = if ready {
+                &[Page::Report, Page::Updates]
+            } else {
+                &[Page::Report]
+            };
+            let badge = self.update_available();
+            for &page in footer {
+                let selected = self.page == page;
+                let item = theme::nav_item(ui, selected, true, page.icon(), page.label());
+                if page == Page::Updates && badge {
+                    let at = egui::pos2(item.rect.right() - 16.0, item.rect.center().y);
+                    ui.painter().circle_filled(at, 4.0, theme::accent());
+                }
+                if item.clicked() {
+                    self.page = page;
+                }
+            }
+            ui.add_space(4.0);
+            let line = Vec2::new(ui.available_width(), 1.0);
+            let (rect, _) = ui.allocate_exact_size(line, Sense::hover());
+            ui.painter()
+                .rect_filled(rect.shrink2(Vec2::new(6.0, 0.0)), 0.0, theme::raised());
+        });
+    }
+
+    /// Barra da janela, no lugar da do Windows: marca, área de arrastar e os três botões.
+    fn title_bar(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        let rect = ui.max_rect();
+        let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+
+        let drag = ui.interact(
+            rect,
+            egui::Id::unique("janela_arrastar"),
+            Sense::click_and_drag(),
+        );
+        if drag.double_clicked() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
+        } else if drag.drag_started_by(egui::PointerButton::Primary) && self.edge.is_none() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+        }
+
+        let p = ui.painter();
+        let name = p.text(
+            egui::pos2(rect.left() + 22.0, rect.center().y),
+            egui::Align2::LEFT_CENTER,
+            "GMK87",
+            theme::legend(17.0),
+            theme::text(),
+        );
+        let tag = if self.conn == Conn::Simulated {
+            t("SCREEN · SIMULADO")
+        } else {
+            "SCREEN"
+        };
+        p.text(
+            egui::pos2(name.right() + 7.0, rect.center().y + 1.0),
+            egui::Align2::LEFT_CENTER,
+            tag,
+            theme::legend(11.5),
+            theme::muted(),
+        );
+
+        let size = if maximized {
+            Icon::Restore
+        } else {
+            Icon::Maximize
+        };
+        let buttons = [
+            (Icon::Close, t("Fechar")),
+            (size, t("Maximizar")),
+            (Icon::Minimize, t("Minimizar")),
+        ];
+        let width = 46.0;
+        for (i, (kind, label)) in buttons.into_iter().enumerate() {
+            let right = rect.right() - width * i as f32;
+            let r = egui::Rect::from_min_max(
+                egui::pos2(right - width, rect.top()),
+                egui::pos2(right, rect.bottom()),
+            );
+            let response = ui.interact(r, egui::Id::unique(("janela", i)), Sense::click());
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+            let (fill, color) = match (response.hovered(), kind == Icon::Close) {
+                (true, true) => (Color32::from_rgb(196, 43, 28), Color32::WHITE),
+                (true, false) => (theme::raised(), theme::text()),
+                _ => (Color32::TRANSPARENT, theme::muted()),
+            };
+            p.rect_filled(r, 0.0, fill);
+            let mark = egui::Rect::from_center_size(r.center(), Vec2::splat(10.0));
+            theme::icon(p, mark, kind, color);
+            if response.clicked() {
+                ctx.send_viewport_cmd(match kind {
+                    Icon::Close => egui::ViewportCommand::Close,
+                    Icon::Minimize => egui::ViewportCommand::Minimized(true),
+                    _ => egui::ViewportCommand::Maximized(!maximized),
+                });
+            }
+        }
+        let right = rect.right() - width * 3.0;
+        let line = egui::Rect::from_center_size(
+            egui::pos2(right - 3.0, rect.center().y),
+            Vec2::new(1.0, 16.0),
+        );
+        ui.painter().rect_filled(line, 0.0, theme::line());
+        self.title_tools(ui, rect, right - 6.0);
+    }
+
+    /// Configurações, idioma e tema, na barra da janela, à esquerda dos botões dela.
+    fn title_tools(&mut self, ui: &mut egui::Ui, rect: egui::Rect, right: f32) {
+        let light = theme::is_light();
+        let tools = [
+            (if light { Icon::Light } else { Icon::Moon }, 0),
+            (Icon::Globe, 1),
+            (Icon::Gear, 2),
+        ];
+        let mut x = right - 6.0;
+        for (kind, which) in tools {
+            let r = egui::Rect::from_center_size(
+                egui::pos2(x - 16.0, rect.center().y),
+                Vec2::splat(30.0),
+            );
+            x -= 34.0;
+            let response = ui.interact(r, egui::Id::unique(("ferramenta", which)), Sense::click());
+            let on = which == 2 && self.page == Page::Settings;
+            let p = ui.painter();
+            if response.hovered() || on {
+                p.rect_filled(r, 7.0, theme::raised());
+            }
+            let color = if response.hovered() || on {
+                theme::text()
+            } else {
+                theme::muted()
+            };
+            let mark = egui::Rect::from_center_size(r.center(), Vec2::splat(15.0));
+            theme::icon(p, mark, kind, color);
+            let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+            match which {
+                0 => {
+                    let tip = if light {
+                        crate::i18n::t("Tema escuro")
+                    } else {
+                        crate::i18n::t("Tema claro")
+                    };
+                    if response.on_hover_text(tip).clicked() {
+                        self.settings.appearance.mode = if light {
+                            theme::ThemeMode::Dark
+                        } else {
+                            theme::ThemeMode::Light
+                        };
+                        self.save_settings();
+                    }
+                }
+                1 => {
+                    let current = self.settings.language;
+                    let mut chosen = None;
+                    egui::Popup::menu(&response).show(|ui| {
+                        ui.set_min_width(150.0);
+                        for lang in crate::i18n::Language::ALL {
+                            let text = format!("{}   {}", lang.code(), lang.native());
+                            if ui.selectable_label(lang == current, text).clicked() {
+                                chosen = Some(lang);
+                            }
+                        }
+                    });
+                    response.on_hover_text(crate::i18n::t("Idioma"));
+                    if let Some(lang) = chosen.filter(|l| *l != current) {
+                        self.settings.language = lang;
+                        self.save_settings();
+                    }
+                }
+                _ => {
+                    if response
+                        .on_hover_text(crate::i18n::t("Configurações"))
+                        .clicked()
+                    {
+                        self.page = Page::Settings;
+                    }
+                }
             }
         }
     }
 
-    /// Cartão do aparelho, no alto da barra lateral; abre a escolha de dispositivo.
+    /// Borda da janela sob o cursor: sem a moldura do Windows, o app redimensiona sozinho.
+    fn find_edge(&mut self, ctx: &egui::Context) {
+        use egui::viewport::ResizeDirection as Dir;
+        use egui::CursorIcon as Cur;
+        self.edge = None;
+        let (whole, pos) = ctx.input(|i| {
+            let v = i.viewport();
+            (
+                v.maximized.unwrap_or(false) || v.fullscreen.unwrap_or(false),
+                i.pointer.latest_pos(),
+            )
+        });
+        let Some(pos) = pos.filter(|_| !whole) else {
+            return;
+        };
+        let r = ctx.content_rect();
+        let near = |d: f32| d < RESIZE_EDGE;
+        let (l, rt, t, b) = (
+            near(pos.x - r.left()),
+            near(r.right() - pos.x),
+            near(pos.y - r.top()),
+            near(r.bottom() - pos.y),
+        );
+        self.edge = Some(match (l, rt, t, b) {
+            (true, _, true, _) => (Dir::NorthWest, Cur::ResizeNwSe),
+            (_, true, true, _) => (Dir::NorthEast, Cur::ResizeNeSw),
+            (true, _, _, true) => (Dir::SouthWest, Cur::ResizeNeSw),
+            (_, true, _, true) => (Dir::SouthEast, Cur::ResizeNwSe),
+            (true, ..) => (Dir::West, Cur::ResizeHorizontal),
+            (_, true, ..) => (Dir::East, Cur::ResizeHorizontal),
+            (_, _, true, _) => (Dir::North, Cur::ResizeVertical),
+            (_, _, _, true) => (Dir::South, Cur::ResizeVertical),
+            _ => return,
+        });
+    }
+
+    /// Cursor de redimensionar e início do redimensionamento (depois dos outros controles).
+    fn resize_window(&self, ctx: &egui::Context) {
+        if let Some((dir, cursor)) = self.edge {
+            ctx.set_cursor_icon(cursor);
+            if ctx.input(|i| i.pointer.primary_pressed()) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(dir));
+            }
+        }
+    }
+
+    /// Por onde o teclado está ligado, quando está.
+    fn link(&self) -> Option<Icon> {
+        match self.conn {
+            Conn::Connected | Conn::Project { wireless: false, .. } => Some(Icon::Usb),
+            Conn::Project { wireless: true, .. } | Conn::Receiver => Some(Icon::Radio),
+            Conn::Bluetooth => Some(Icon::Bluetooth),
+            _ => None,
+        }
+    }
+
+    /// Cartão do aparelho, no alto da barra lateral: o ícone da conexão (USB, 2.4 GHz ou
+    /// Bluetooth), a bateria e o nome. Abre a escolha de dispositivo.
     fn device_block(&mut self, ui: &mut egui::Ui) {
         let (color, text, hint) = self.connection();
         let name = match (&self.conn, self.settings.device) {
-            (Conn::Simulated, _) => "GMK87 simulado".to_string(),
+            (Conn::Simulated, _) => t("GMK87 simulado").to_string(),
             (_, Some(d)) if self.keyboard_ready() => {
                 format!("{:04X}:{:04X}", d.vendor_id, d.product_id)
             }
+            (Conn::Bluetooth, _) => "Zuoya GMK87".to_string(),
             _ if self.keyboard_ready() => "Zuoya GMK87".to_string(),
-            _ => "Nenhum teclado".to_string(),
+            _ => t("Nenhum teclado").to_string(),
         };
-        let size = Vec2::new(ui.available_width(), 52.0);
+        let link = self.link();
+        // Com a v9 o teclado diz se está carregando; antes dela, no cabo, supõe que sim.
+        let charging = match self.battery {
+            Some(b) => b.charge == gmk87_proto::project_store::Charge::Charging,
+            None => link == Some(Icon::Usb),
+        };
+        let size = Vec2::new(ui.available_width(), 56.0);
         let (rect, response) = ui.allocate_exact_size(size, Sense::click());
         let p = ui.painter();
         let fill = if response.hovered() {
-            theme::RAISED
+            theme::raised()
         } else {
-            theme::PANEL
+            theme::panel()
         };
         p.rect_filled(rect, 8.0, fill);
-        theme::dot(p, egui::pos2(rect.left() + 16.0, rect.top() + 17.0), color);
+        let top = rect.top() + 18.0;
+        let mut battery_note = String::new();
+        match link {
+            Some(icon) => {
+                // Ícone da conexão, na cor do estado (laranja: receptor sem resposta).
+                let mark = egui::Rect::from_center_size(
+                    egui::pos2(rect.left() + 19.0, top),
+                    Vec2::splat(14.0),
+                );
+                theme::icon(p, mark, icon, color);
+                let at = egui::pos2(rect.left() + 34.0, top);
+                let percent = self.battery.map(|b| b.percent);
+                battery_note = battery(p, at, percent, charging);
+            }
+            None => {
+                theme::dot(p, egui::pos2(rect.left() + 16.0, top), color);
+                p.text(
+                    egui::pos2(rect.left() + 26.0, top),
+                    egui::Align2::LEFT_CENTER,
+                    text,
+                    egui::FontId::proportional(12.0),
+                    theme::muted(),
+                );
+            }
+        }
         p.text(
-            egui::pos2(rect.left() + 26.0, rect.top() + 17.0),
-            egui::Align2::LEFT_CENTER,
-            text,
-            egui::FontId::proportional(12.0),
-            theme::MUTED,
-        );
-        p.text(
-            egui::pos2(rect.left() + 12.0, rect.top() + 36.0),
+            egui::pos2(rect.left() + 12.0, rect.top() + 39.0),
             egui::Align2::LEFT_CENTER,
             &name,
             egui::FontId::proportional(14.5),
-            theme::TEXT,
+            theme::text(),
         );
         let chevron = egui::Rect::from_center_size(
             egui::pos2(rect.right() - 18.0, rect.center().y),
             Vec2::splat(14.0),
         );
-        theme::icon(p, chevron, Icon::Chevron, theme::MUTED);
+        theme::icon(p, chevron, Icon::Chevron, theme::muted());
         if self.busy.is_some() && !self.uploading() {
             let spin = egui::Rect::from_center_size(
                 egui::pos2(rect.right() - 40.0, rect.center().y),
@@ -647,12 +1032,15 @@ impl GmkApp {
             ui.put(spin, egui::Spinner::new().size(12.0));
         }
         let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
-        let response = if hint.is_empty() {
-            response.on_hover_text("Escolher o dispositivo")
-        } else {
-            response.on_hover_text(format!("{hint}\nClique para escolher o dispositivo."))
-        };
-        if response.clicked() {
+        let mut tip = vec![text.to_string()];
+        if !battery_note.is_empty() {
+            tip.push(battery_note);
+        }
+        if !hint.is_empty() {
+            tip.push(hint);
+        }
+        tip.push(t("Clique para escolher o dispositivo.").to_string());
+        if response.on_hover_text(tip.join("\n")).clicked() {
             self.open_device_picker();
         }
     }
@@ -663,7 +1051,7 @@ impl GmkApp {
         self.worker.send(Request::ListDevices);
     }
 
-    fn use_device(&mut self, device: Option<DeviceId>) {
+    pub fn use_device(&mut self, device: Option<DeviceId>) {
         self.settings.device = device.map(Into::into);
         self.save_settings();
         self.worker.send(Request::UseDevice(device));
@@ -680,31 +1068,31 @@ impl GmkApp {
         let mut refresh = false;
         let modal = egui::Modal::new(egui::Id::unique("device_picker")).show(ctx, |ui| {
             ui.set_width(520.0);
-            ui.heading("Selecionar dispositivo");
+            ui.heading(t("Selecionar dispositivo"));
             ui.label(
-                RichText::new(
+                RichText::new(t(
                     "Use quando o teclado está ligado mas o app não o reconhece sozinho (outra \
                      revisão, outro receptor). O app só fala com o aparelho escolhido.",
-                )
-                .color(theme::MUTED),
+                ))
+                .color(theme::muted()),
             );
             ui.add_space(8.0);
             let auto = theme::row().show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
-                        ui.strong("Automático");
+                        ui.strong(t("Automático"));
                         ui.label(
-                            RichText::new("Procura o GMK87 pelo cabo ou pelo receptor 2.4 GHz.")
+                            RichText::new(t("Procura o GMK87 pelo cabo ou pelo receptor 2.4 GHz."))
                                 .small()
-                                .color(theme::MUTED),
+                                .color(theme::muted()),
                         );
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if current.is_none() {
-                            ui.label(RichText::new("em uso").color(theme::GREEN));
+                            ui.label(RichText::new(t("em uso")).color(theme::green()));
                             false
                         } else {
-                            ui.button("Usar").clicked()
+                            ui.button(t("Usar")).clicked()
                         }
                     })
                     .inner
@@ -716,9 +1104,9 @@ impl GmkApp {
             }
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                ui.checkbox(&mut self.all_devices, "Mostrar todos os aparelhos HID");
+                ui.checkbox(&mut self.all_devices, t("Mostrar todos os aparelhos HID"));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    refresh = ui.button("Atualizar lista").clicked();
+                    refresh = ui.button(t("Atualizar lista")).clicked();
                 });
             });
             egui::ScrollArea::vertical()
@@ -727,11 +1115,11 @@ impl GmkApp {
                     None => {
                         ui.horizontal(|ui| {
                             ui.spinner();
-                            ui.label("Procurando aparelhos…");
+                            ui.label(t("Procurando aparelhos…"));
                         });
                     }
                     Some(Err(e)) => {
-                        ui.colored_label(RED, format!("Não deu para listar: {e}"));
+                        ui.colored_label(red(), tr!("Não deu para listar: {erro}", erro = e));
                     }
                     Some(Ok(list)) => {
                         let shown: Vec<&DeviceSummary> = list
@@ -740,11 +1128,11 @@ impl GmkApp {
                             .collect();
                         if shown.is_empty() {
                             ui.label(
-                                RichText::new(
+                                RichText::new(t(
                                     "Nenhum aparelho parecido com o teclado. Marque \"Mostrar \
                                      todos\" para ver o resto.",
-                                )
-                                .color(theme::MUTED),
+                                ))
+                                .color(theme::muted()),
                             );
                         }
                         for d in shown {
@@ -758,7 +1146,7 @@ impl GmkApp {
                                             d.id.vendor_id, d.id.product_id, d.revision
                                         )];
                                         if d.config {
-                                            tags.push("interface da tela".into());
+                                            tags.push(t("interface da tela").into());
                                         }
                                         if d.via {
                                             tags.push("VIA".into());
@@ -766,22 +1154,22 @@ impl GmkApp {
                                         ui.label(
                                             RichText::new(tags.join(" · "))
                                                 .small()
-                                                .color(theme::MUTED),
+                                                .color(theme::muted()),
                                         );
                                     });
                                     ui.with_layout(
                                         egui::Layout::right_to_left(egui::Align::Center),
                                         |ui| {
                                             if current == Some(d.id) {
-                                                ui.label(RichText::new("em uso").color(GREEN));
+                                                ui.label(RichText::new(t("em uso")).color(green()));
                                             } else if ui
                                                 .add_enabled(
                                                     d.via || d.config,
-                                                    egui::Button::new("Usar"),
+                                                    egui::Button::new(t("Usar")),
                                                 )
-                                                .on_disabled_hover_text(
+                                                .on_disabled_hover_text(t(
                                                     "Sem interface que o app saiba usar",
-                                                )
+                                                ))
                                                 .clicked()
                                             {
                                                 choice = Some(Some(d.id));
@@ -795,7 +1183,7 @@ impl GmkApp {
                 });
             ui.add_space(8.0);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.button("Fechar").clicked()
+                ui.button(t("Fechar")).clicked()
             })
             .inner
         });
@@ -810,63 +1198,77 @@ impl GmkApp {
         }
     }
 
-    /// Conteúdo das páginas do teclado quando ele não foi reconhecido: nada para configurar.
+    /// Sem teclado reconhecido: nenhuma configuração, só o pedido para conectar ou escolher o
+    /// aparelho, no meio da janela.
     fn no_keyboard(&mut self, ui: &mut egui::Ui) {
         let (title, text) = match &self.conn {
-            Conn::Unknown => ("Procurando o teclado…", String::new()),
+            Conn::Unknown => (t("Procurando o teclado…"), String::new()),
             Conn::Receiver => (
-                "Teclado dormindo?",
-                "O receptor 2.4 GHz está ligado, mas o teclado não respondeu. Aperte uma tecla \
-                 para acordá-lo, ou ligue o cabo USB."
-                    .into(),
+                t("Teclado dormindo?"),
+                t("O receptor 2.4 GHz está ligado, mas o teclado não respondeu. Aperte uma tecla \
+                 para acordá-lo, ou ligue o cabo USB.")
+                .into(),
             ),
             Conn::Unsupported => (
-                "Teclado não reconhecido",
-                "Há um aparelho ligado, mas sem a interface de configuração. Use o cabo USB ou \
-                 escolha o aparelho certo na lista."
-                    .into(),
+                t("Teclado não reconhecido"),
+                t("Há um aparelho ligado, mas sem a interface de configuração. Use o cabo USB ou \
+                 escolha o aparelho certo na lista.")
+                .into(),
             ),
-            Conn::Error(e) => ("Erro ao procurar aparelhos", e.clone()),
+            Conn::Error(e) => (t("Erro ao procurar aparelhos"), e.clone()),
+            Conn::Bluetooth => (
+                t("Conectado pelo Bluetooth"),
+                t("O teclado funciona pelo Bluetooth, mas o app só consegue configurá-lo pelo cabo USB ou pelo receptor 2.4 GHz. Ligue um dos dois para continuar.")
+                .into(),
+            ),
             _ => (
-                "Nenhum teclado encontrado",
-                "Ligue o GMK87 pelo cabo USB ou pelo receptor 2.4 GHz. Se ele estiver ligado e \
-                 mesmo assim não aparecer, escolha o aparelho na lista."
-                    .into(),
+                t("Nenhum teclado encontrado"),
+                t("Ligue o GMK87 pelo cabo USB ou pelo receptor 2.4 GHz. Se ele estiver ligado e \
+                 mesmo assim não aparecer, escolha o aparelho na lista.")
+                .into(),
             ),
         };
-        ui.add_space((ui.available_height() * 0.16).min(120.0));
+        ui.add_space(((ui.available_height() - 280.0) / 2.0).max(0.0));
         ui.vertical_centered(|ui| {
             ui.set_max_width(460.0);
             theme::card().show(ui, |ui| {
                 ui.set_width(428.0);
                 ui.vertical_centered(|ui| {
                     let (rect, _) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::hover());
-                    ui.painter().circle_filled(rect.center(), 22.0, theme::RAISED);
-                    theme::icon(ui.painter(), rect.shrink(11.0), Icon::Plug, theme::MUTED);
+                    ui.painter()
+                        .circle_filled(rect.center(), 22.0, theme::raised());
+                    theme::icon(ui.painter(), rect.shrink(11.0), Icon::Plug, theme::muted());
                     ui.add_space(6.0);
                     ui.label(RichText::new(title).font(theme::legend(19.0)));
                     if !text.is_empty() {
-                        ui.label(RichText::new(text).color(theme::MUTED));
+                        ui.label(RichText::new(text).color(theme::muted()));
                     }
                     if let Some(d) = self.settings.device {
                         ui.label(
-                            RichText::new(format!(
-                                "Usando o aparelho escolhido {:04X}:{:04X}.",
-                                d.vendor_id, d.product_id
+                            RichText::new(tr!(
+                                "Usando o aparelho escolhido {id}.",
+                                id = format!("{:04X}:{:04X}", d.vendor_id, d.product_id)
                             ))
                             .small()
-                            .color(theme::ORANGE),
+                            .color(theme::orange()),
                         );
                     }
                     ui.add_space(10.0);
                     ui.horizontal(|ui| {
-                        let width = if self.settings.device.is_some() { 360.0 } else { 180.0 };
+                        let width = if self.settings.device.is_some() {
+                            360.0
+                        } else {
+                            180.0
+                        };
                         ui.add_space((ui.available_width() - width).max(0.0) / 2.0);
-                        if ui.add(theme::primary("Selecionar dispositivo")).clicked() {
+                        if ui
+                            .add(theme::primary(t("Selecionar dispositivo")))
+                            .clicked()
+                        {
                             self.open_device_picker();
                         }
                         if self.settings.device.is_some()
-                            && ui.button("Voltar ao automático").clicked()
+                            && ui.button(t("Voltar ao automático")).clicked()
                         {
                             self.use_device(None);
                         }
@@ -876,13 +1278,72 @@ impl GmkApp {
         });
     }
 
-    /// Título da página, com a explicação ao lado.
+    /// Explicação curta da página (e aba) aberta.
+    fn note(&self) -> &'static str {
+        match self.page {
+            Page::Lights => t("Efeitos, cores, degradês e o LED lateral."),
+            Page::Keys => t("Troque a função de qualquer tecla, em cada camada."),
+            Page::Macros => t("Textos que uma tecla digita sozinha."),
+            Page::Profiles => {
+                t("Conjuntos de luzes e teclas guardados, para trocar com um clique.")
+            }
+            Page::Screens => match self.screen_tab {
+                ScreenTab::List => t("Imagens e animações gravadas na tela do teclado."),
+                ScreenTab::Clocks => {
+                    t("O relógio do próprio teclado e os relógios feitos pelo app.")
+                }
+                ScreenTab::Claude => t("A tela acompanha o que o Claude Code está fazendo."),
+                ScreenTab::Shortcuts => {
+                    t("Combinações que trocam a tela, com qualquer programa em foco.")
+                }
+            },
+            Page::Updates => {
+                t("O firmware do teclado, sempre conferido com a versão mais recente.")
+            }
+            Page::Report => t("Algo deu errado? Junte as informações e mande para o projeto."),
+            Page::Settings => match self.settings_tab {
+                SettingsTab::Keyboard => {
+                    t("A ficha do teclado e a volta às configurações de fábrica.")
+                }
+                SettingsTab::App => t("Aparência e informações do app."),
+            },
+        }
+    }
+
+    /// Título da página com a explicação ao lado e, embaixo, as abas dela.
     fn page_header(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             ui.label(RichText::new(self.page.label()).font(theme::legend(22.0)));
             ui.add_space(6.0);
-            ui.label(RichText::new(self.page.note()).color(theme::MUTED));
+            ui.label(RichText::new(self.note()).color(theme::muted()));
         });
+        ui.add_space(4.0);
+        match self.page {
+            Page::Screens => theme::tabs(
+                ui,
+                &mut self.screen_tab,
+                &[
+                    (ScreenTab::List, t("Telas")),
+                    (ScreenTab::Clocks, t("Relógios")),
+                    (ScreenTab::Claude, "Claude Code"),
+                    (ScreenTab::Shortcuts, t("Atalhos")),
+                ],
+            ),
+            Page::Settings => theme::tabs(
+                ui,
+                &mut self.settings_tab,
+                &[
+                    (SettingsTab::Keyboard, t("Teclado")),
+                    (SettingsTab::App, t("App")),
+                ],
+            ),
+            Page::Lights
+            | Page::Keys
+            | Page::Macros
+            | Page::Profiles
+            | Page::Updates
+            | Page::Report => {}
+        }
         ui.add_space(6.0);
     }
 
@@ -890,7 +1351,7 @@ impl GmkApp {
     fn show_now(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_wrapped(|ui| {
             let can_show = self.can_show();
-            ui.label("Mostrar agora");
+            ui.label(t("Mostrar agora"));
             let screens = (0..self.layout.screens.len() as u8).map(Target::Screen);
             for target in std::iter::once(Target::Clock).chain(screens) {
                 let text = self.layout.target_label(target);
@@ -901,18 +1362,21 @@ impl GmkApp {
             }
             ui.separator();
             if ui
-                .add_enabled(self.can_sync_time(), egui::Button::new("Sincronizar hora"))
-                .on_hover_text("Grava a hora do computador no teclado")
-                .on_disabled_hover_text(
+                .add_enabled(
+                    self.can_sync_time(),
+                    egui::Button::new(t("Sincronizar hora")),
+                )
+                .on_hover_text(t("Grava a hora do computador no teclado"))
+                .on_disabled_hover_text(t(
                     "Pelo cabo com o firmware de fábrica, ou com o firmware do projeto v8 (também \
                      sem fio)",
-                )
+                ))
                 .clicked()
             {
                 self.worker.send(Request::SyncTime);
             }
             if ui
-                .add_enabled(can_show, egui::Button::new("Ler de novo"))
+                .add_enabled(can_show, egui::Button::new(t("Ler de novo")))
                 .clicked()
             {
                 self.worker.send(Request::Refresh);
@@ -959,7 +1423,7 @@ impl GmkApp {
                 .inner
         };
         if touch.screen {
-            self.page = Page::Screens;
+            self.go_screens();
         } else if keys {
             self.keys_touch(&touch);
         } else {
@@ -979,7 +1443,8 @@ impl GmkApp {
         if self.keyboard_unsaved && !ctx.input(|i| i.pointer.any_down()) {
             self.keyboard_unsaved = false;
             if let Err(e) = self.settings.save() {
-                self.keyboard_error = Some(format!("não deu para salvar a configuração: {e}"));
+                self.keyboard_error =
+                    Some(tr!("não deu para salvar a configuração: {erro}", erro = e));
             }
         }
         if self.keyboard_dirty || self.keyboard_unsaved {
@@ -991,14 +1456,16 @@ impl GmkApp {
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             let over = total > MAX_TOTAL_FRAMES;
-            let counter = RichText::new(format!(
-                "{} tela(s) na lista · {total} / {MAX_TOTAL_FRAMES} quadros",
-                self.drafts.len()
+            let counter = RichText::new(tr!(
+                "{n} tela(s) na lista · {total} / {max} quadros",
+                n = self.drafts.len(),
+                total = total,
+                max = MAX_TOTAL_FRAMES
             ))
             .strong();
-            ui.label(if over { counter.color(RED) } else { counter });
+            ui.label(if over { counter.color(red()) } else { counter });
             if over {
-                ui.colored_label(RED, "Passou do limite: tire telas ou reduza quadros.");
+                ui.colored_label(red(), t("Passou do limite: tire telas ou reduza quadros."));
             }
 
             let loading = self.drafts.iter().any(|d| d.slot.is_loading());
@@ -1007,20 +1474,20 @@ impl GmkApp {
                 self.can_upload() && !over && !loading && !broken && !self.drafts.is_empty();
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let button =
-                    theme::primary("Enviar para o teclado").min_size(Vec2::new(180.0, 34.0));
+                    theme::primary(t("Enviar para o teclado")).min_size(Vec2::new(180.0, 34.0));
                 let project = matches!(self.conn, Conn::Project { upload: true, .. });
                 let hint = if matches!(self.conn, Conn::Project { upload: false, .. }) {
-                    "Esta versão do firmware do projeto só troca de tela"
+                    t("Esta versão do firmware do projeto só troca de tela")
                 } else if !project && !self.online() {
-                    "Conecte o teclado pelo cabo USB"
+                    t("Conecte o teclado pelo cabo USB")
                 } else if self.drafts.is_empty() {
-                    "Adicione pelo menos uma tela"
+                    t("Adicione pelo menos uma tela")
                 } else if broken {
-                    "Troque ou remova a tela com erro"
+                    t("Troque ou remova a tela com erro")
                 } else if loading {
-                    "Esperando as imagens carregarem"
+                    t("Esperando as imagens carregarem")
                 } else {
-                    "Apaga as telas do teclado e grava as desta lista"
+                    t("Apaga as telas do teclado e grava as desta lista")
                 };
                 if ui
                     .add_enabled(ready, button)
@@ -1031,41 +1498,49 @@ impl GmkApp {
                     self.confirm_upload = true;
                 }
                 ui.weak(if project {
-                    "só os quadros que mudaram são enviados".to_string()
+                    t("só os quadros que mudaram são enviados").to_string()
                 } else {
-                    format!("≈ {:.0} s de envio", total as f32 * UPLOAD_SECS_PER_FRAME)
+                    tr!(
+                        "≈ {secs} s de envio",
+                        secs = format!("{:.0}", total as f32 * UPLOAD_SECS_PER_FRAME)
+                    )
                 });
             });
         });
 
         if let Some(busy) = self.busy.as_ref().filter(|_| self.uploading()) {
             let action = match busy.what.as_str() {
-                CLOCK_WRITE => "Gravando o relógio",
-                BACKUP => "Lendo o chip",
-                FLASH => "Gravando o firmware",
-                _ => "Enviando quadros",
+                CLOCK_WRITE => t("Gravando o relógio"),
+                BACKUP => t("Lendo o chip"),
+                FLASH => t("Gravando o firmware"),
+                _ => t("Enviando quadros"),
             };
             let secs = busy.started.elapsed().as_secs_f32();
             let (fraction, text) = match busy.progress {
                 None => (
                     0.0,
-                    format!(
-                        "Apagando a memória do teclado… {secs:.0} s (não desconecte o teclado)"
+                    tr!(
+                        "Apagando a memória do teclado… {secs} s (não desconecte o teclado)",
+                        secs = format!("{secs:.0}")
                     ),
                 ),
                 Some(p) => {
                     let f = p.fraction();
                     let rest = if f > 0.01 {
-                        format!(" · faltam ~{:.0} s", secs / f * (1.0 - f))
+                        tr!(
+                            " · faltam ~{secs} s",
+                            secs = format!("{:.0}", secs / f * (1.0 - f))
+                        )
                     } else {
                         String::new()
                     };
                     (
                         f,
-                        format!(
-                            "{}: {:.0}%{rest} (não desconecte o teclado)",
-                            action,
-                            f * 100.0
+                        tr!(
+                            "{action}: {pct}%{rest} (não desconecte o teclado)",
+                            action = action,
+                            pct = format!("{:.0}", f * 100.0),
+                            rest = rest
                         ),
                     )
                 }
@@ -1074,7 +1549,7 @@ impl GmkApp {
         }
 
         if let Some(message) = &self.message {
-            ui.colored_label(if message.ok { GREEN } else { RED }, &message.text);
+            ui.colored_label(if message.ok { green() } else { red() }, &message.text);
         }
         ui.add_space(4.0);
     }
@@ -1087,36 +1562,38 @@ impl GmkApp {
         let project = matches!(self.conn, Conn::Project { .. });
         let modal = egui::Modal::new(egui::Id::unique("confirm_upload")).show(ctx, |ui| {
             ui.set_width(380.0);
-            ui.heading("Enviar para o teclado?");
+            ui.heading(t("Enviar para o teclado?"));
             ui.add_space(6.0);
-            ui.label(
+            ui.label(t(
                 "O envio apaga todas as imagens que estão no teclado. Ele não deixa ler essas \
                  imagens de volta, então elas não podem ser recuperadas de lá.",
-            );
+            ));
             ui.label(if project {
-                format!(
-                    "{} tela(s), {total} quadros. Só os que mudaram são regravados, cerca de 1 s \
+                tr!(
+                    "{n} tela(s), {total} quadros. Só os que mudaram são regravados, cerca de 1 s \
                      cada (fotos, uns 10 s); não desligue o teclado nesse tempo.",
-                    self.drafts.len()
+                    n = self.drafts.len(),
+                    total = total
                 )
             } else {
-                format!(
-                    "{} tela(s), {total} quadros. Leva cerca de {:.0} s; não desconecte o teclado \
+                tr!(
+                    "{n} tela(s), {total} quadros. Leva cerca de {secs} s; não desconecte o teclado \
                      nesse tempo.",
-                    self.drafts.len(),
-                    total as f32 * UPLOAD_SECS_PER_FRAME
+                    n = self.drafts.len(),
+                    total = total,
+                    secs = format!("{:.0}", total as f32 * UPLOAD_SECS_PER_FRAME)
                 )
             });
             if simulated {
-                ui.colored_label(BLUE, "Modo simulado: nada é gravado de verdade.");
+                ui.colored_label(blue(), t("Modo simulado: nada é gravado de verdade."));
             }
             ui.add_space(8.0);
             let mut choice = None;
             ui.horizontal(|ui| {
-                if ui.add(theme::primary("Apagar e enviar")).clicked() {
+                if ui.add(theme::primary(t("Apagar e enviar"))).clicked() {
                     choice = Some(true);
                 }
-                if ui.button("Cancelar").clicked() {
+                if ui.button(t("Cancelar")).clicked() {
                     choice = Some(false);
                 }
             });
@@ -1152,7 +1629,7 @@ impl GmkApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.message = Some(Message {
                 ok: false,
-                text: "Espere o envio terminar antes de fechar.".into(),
+                text: t("Espere o envio terminar antes de fechar.").into(),
             });
         } else if self.tray.is_some()
             && self.owns_pipe
@@ -1169,6 +1646,11 @@ impl GmkApp {
 impl eframe::App for GmkApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        theme::sync(&ctx, self.settings.appearance);
+        crate::i18n::sync(&ctx, self.settings.language);
+        if let Some(tray) = &mut self.tray {
+            tray.sync_language();
+        }
         self.poll_events(&ctx);
         self.handle_drops(&ctx);
 
@@ -1185,78 +1667,113 @@ impl eframe::App for GmkApp {
 
         let space = |x, y| egui::Margin::symmetric(x, y);
         let ready = self.keyboard_ready();
-        let keyboard_page = self.page.needs_keyboard();
-        egui::Panel::left("nav")
-            .frame(egui::Frame::new().fill(theme::SIDEBAR).inner_margin(space(12, 0)))
+        let locked = self.page.needs_keyboard() && !ready;
+        self.entered();
+        let list = ready && self.page == Page::Screens && self.screen_tab == ScreenTab::List;
+        let board = ready && (self.page == Page::Lights || self.page == Page::Keys);
+        self.find_edge(&ctx);
+        egui::Panel::top("janela")
+            .frame(egui::Frame::new().fill(theme::sidebar()))
+            .exact_size(TITLE_HEIGHT)
             .resizable(false)
-            .exact_size(224.0)
+            .show_separator_line(false)
+            .show(ui, |ui| self.title_bar(ui));
+        egui::Panel::left("nav")
+            .frame(
+                egui::Frame::new()
+                    .fill(theme::sidebar())
+                    .inner_margin(space(12, 0)),
+            )
+            .resizable(false)
+            .exact_size(SIDEBAR_WIDTH)
             .show_separator_line(false)
             .show(ui, |ui| self.sidebar(ui));
-        let bar = egui::Frame::new().fill(theme::SIDEBAR);
-        if (ready && self.page == Page::Screens) || self.busy.is_some() || self.message.is_some() {
+        let bar = egui::Frame::new().fill(theme::sidebar());
+        if list || self.busy.is_some() || self.message.is_some() {
             egui::Panel::bottom("send")
                 .frame(bar.inner_margin(space(24, 8)))
                 .show_separator_line(false)
                 .show(ui, |ui| self.send_panel(ui, total));
         }
-        let back = egui::Frame::new().fill(theme::BG);
-        egui::Panel::top("titulo")
-            .frame(back.inner_margin(egui::Margin {
-                left: 24,
-                right: 24,
-                top: 18,
-                bottom: 4,
-            }))
-            .show_separator_line(false)
-            .show(ui, |ui| self.page_header(ui));
-        if ready && matches!(self.page, Page::Lights | Page::Keys) {
+        let back = egui::Frame::new().fill(theme::bg());
+        if !locked {
+            egui::Panel::top("titulo")
+                .frame(back.inner_margin(egui::Margin {
+                    left: 24,
+                    right: 24,
+                    top: 16,
+                    bottom: 4,
+                }))
+                .show_separator_line(false)
+                .show(ui, |ui| self.page_header(ui));
+        }
+        if board {
             egui::Panel::top("teclado")
                 .frame(back.inner_margin(space(24, 10)))
                 .show_separator_line(false)
                 .show(ui, |ui| self.keyboard_view(ui));
         }
         self.library_rect = None;
-        if ready && self.page == Page::Screens {
+        if list {
             egui::Panel::right("library")
-                .frame(egui::Frame::new().fill(theme::SIDEBAR).inner_margin(12.0))
+                .frame(egui::Frame::new().fill(theme::sidebar()).inner_margin(12.0))
                 .resizable(true)
                 .default_size(230.0)
                 .show(ui, |ui| self.library_panel(ui, &ctx));
         }
         let page = back.inner_margin(space(24, 10));
         egui::CentralPanel::default().frame(page).show(ui, |ui| {
-            if keyboard_page && !ready {
+            if locked {
                 self.no_keyboard(ui);
                 return;
             }
+            if self.page.fixed() {
+                // Informação e ajustes: tudo à vista, sem rolar.
+                match self.page {
+                    Page::Updates => self.updates_page(ui),
+                    Page::Report => self.report_page(ui),
+                    _ => match self.settings_tab {
+                        SettingsTab::Keyboard => self.settings_keyboard(ui),
+                        SettingsTab::App => self.settings_app(ui),
+                    },
+                }
+                return;
+            }
+            let id = (self.page, self.screen_tab, self.settings_tab);
             egui::ScrollArea::vertical()
-                .id_salt(self.page as u8)
+                .id_salt(format!("{id:?}"))
                 .auto_shrink([false, false])
                 .show(ui, |ui| match self.page {
                     Page::Lights => self.lights_page(ui),
                     Page::Keys => self.keys_page(ui),
-                    Page::Screens => {
-                        self.show_now(ui);
-                        ui.add_space(6.0);
-                        self.screens_page(ui, &ctx);
-                    }
-                    Page::Clocks => self.clocks_page(ui, &ctx),
-                    Page::Firmware => self.firmware_page(ui),
-                    Page::Shortcuts => self.shortcuts_page(ui),
-                    Page::Claude => self.claude_page(ui, &ctx),
+                    Page::Macros => self.macros_section(ui),
+                    Page::Profiles => self.profiles_page(ui),
+                    Page::Screens => match self.screen_tab {
+                        ScreenTab::List => {
+                            self.show_now(ui);
+                            ui.add_space(6.0);
+                            self.screens_page(ui, &ctx);
+                        }
+                        ScreenTab::Clocks => self.clocks_page(ui, &ctx),
+                        ScreenTab::Claude => self.claude_page(ui, &ctx),
+                        ScreenTab::Shortcuts => self.shortcuts_page(ui),
+                    },
+                    Page::Updates | Page::Report | Page::Settings => {}
                 });
         });
 
         self.device_dialog(&ctx);
         self.clock_confirm_dialog(&ctx);
         self.flash_confirm_dialog(&ctx);
+        self.reset_dialog(&ctx);
         self.confirm_dialog(&ctx, total);
         self.drive_keyboard(&ctx);
+        self.resize_window(&ctx);
 
         // Anima as prévias e atualiza o tempo do envio.
-        let next = if matches!(self.page, Page::Lights | Page::Keys) {
+        let next = if board {
             33
-        } else if self.page == Page::Screens {
+        } else if list {
             self.drafts
                 .iter()
                 .filter(|d| d.slot.frames() > 1)
@@ -1294,5 +1811,76 @@ fn format_duration(d: Duration) -> String {
         format!("{} ms", d.as_millis())
     } else {
         format!("{secs:.1} s")
+    }
+}
+
+/// Bateria desenhada a partir de `at` (centro à esquerda): o contorno, o nível e a %, ou o raio
+/// de carregando. Devolve a explicação para a dica.
+fn battery(p: &egui::Painter, at: egui::Pos2, percent: Option<u8>, charging: bool) -> String {
+    let body = egui::Rect::from_min_size(egui::pos2(at.x, at.y - 5.5), Vec2::new(21.0, 11.0));
+    let nub = egui::Rect::from_min_size(
+        egui::pos2(body.right() + 0.5, at.y - 2.5),
+        Vec2::new(2.0, 5.0),
+    );
+    let level_color = match percent {
+        Some(n) if n <= 15 => red(),
+        Some(n) if n <= 30 => orange(),
+        _ => green(),
+    };
+    p.rect_stroke(
+        body,
+        2.5,
+        egui::Stroke::new(1.2, theme::muted()),
+        egui::StrokeKind::Inside,
+    );
+    p.rect_filled(nub, 1.0, theme::muted());
+    if let Some(n) = percent {
+        let inner = body.shrink(2.5);
+        let width = inner.width() * f32::from(n.min(100)) / 100.0;
+        let level = egui::Rect::from_min_size(inner.min, Vec2::new(width, inner.height()));
+        p.rect_filled(level, 1.0, level_color);
+    }
+    if charging {
+        // Raio no meio da bateria.
+        let c = body.center();
+        let bolt = [
+            c + egui::vec2(1.2, -4.2),
+            c + egui::vec2(-2.6, 0.6),
+            c + egui::vec2(-0.2, 0.6),
+            c + egui::vec2(-1.2, 4.2),
+            c + egui::vec2(2.6, -0.6),
+            c + egui::vec2(0.2, -0.6),
+        ];
+        p.add(egui::Shape::convex_polygon(
+            bolt[..3].to_vec(),
+            green(),
+            egui::Stroke::NONE,
+        ));
+        p.add(egui::Shape::convex_polygon(
+            bolt[3..].to_vec(),
+            green(),
+            egui::Stroke::NONE,
+        ));
+        p.line_segment([bolt[2], bolt[5]], egui::Stroke::new(1.6, green()));
+    }
+    let label = match (percent, charging) {
+        (Some(n), _) => format!("{n}%"),
+        (None, true) => t("carregando").to_string(),
+        (None, false) => String::new(),
+    };
+    if !label.is_empty() {
+        p.text(
+            egui::pos2(nub.right() + 6.0, at.y),
+            egui::Align2::LEFT_CENTER,
+            &label,
+            egui::FontId::proportional(12.0),
+            if charging { green() } else { theme::muted() },
+        );
+    }
+    match (percent, charging) {
+        (Some(n), true) => tr!("Bateria em {n}%, carregando pelo cabo", n = n),
+        (Some(n), false) => tr!("Bateria em {n}%", n = n),
+        (None, true) => t("Carregando pelo cabo").to_string(),
+        (None, false) => t("O teclado ainda não informa o nível da bateria").to_string(),
     }
 }

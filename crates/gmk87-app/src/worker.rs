@@ -14,23 +14,27 @@ use gmk87_proto::project_upload::{upload_frames, FrameWrite};
 use gmk87_proto::upload::{Progress, UploadRequest};
 use gmk87_proto::via::read_backup;
 use gmk87_proto::{
-    list_interfaces, open_keyboard_on, open_project_on, project, summarize, DeviceId,
-    DeviceSummary, Animation, Config, DeviceState,
-    DisplayMode, Error, Keyboard, ListFilter, Packet, Transport, DEFAULT_FRAME_DELAY_MS,
-    MAX_TOTAL_FRAMES, MAX_WRITABLE_REVISION, MIN_FRAME_DELAY_MS, PRODUCT_ID,
+    list_interfaces, open_keyboard_on, open_project_on, project, summarize, Animation, Config,
+    DeviceId, DeviceState, DeviceSummary, DisplayMode, Error, Keyboard, ListFilter, Packet,
+    Transport, DEFAULT_FRAME_DELAY_MS, MAX_TOTAL_FRAMES, MAX_WRITABLE_REVISION, MIN_FRAME_DELAY_MS,
+    PRODUCT_ID,
 };
 use tracing::{debug, info, warn};
 
 use crate::autoswitch::{AutoSwitch, Poll};
 use crate::claude::{AppSettings, ClaudeSettings, ClaudeState};
+use crate::i18n::{t, t_dyn};
 use crate::keyboard_settings::{KeyboardSettings, Remap};
 use crate::screens::{Layout, ScreenKind, Target};
 use crate::sent::{frame_data, layout_of, Screen, Sent, Stored};
 use crate::shortcuts::Action;
 use crate::status::{self, Usage};
+use crate::tr;
 
 /// De quanto em quanto tempo procurar o teclado quando nada está acontecendo.
 const PROBE_INTERVAL: Duration = Duration::from_secs(2);
+/// De quanto em quanto tempo ler a bateria (v9).
+const BATTERY_INTERVAL: Duration = Duration::from_secs(60);
 
 /// Intervalo entre perguntas "você é o firmware do projeto?" quando o teclado não responde.
 const IDENTIFY_INTERVAL: Duration = Duration::from_secs(10);
@@ -85,6 +89,9 @@ pub enum Request {
     FlashFirmware(Vec<u8>),
     /// A imagem em teste passa a ficar (`true`) ou o teclado volta à anterior ao religar.
     Confirm(bool),
+    /// Grava um firmware a partir do V0105 de fábrica, como o `gravador`: a primeira instalação
+    /// da v8, depois de voltar ao de fábrica e religar o teclado.
+    FlashFromFactory(Vec<u8>),
 }
 
 /// Tudo o que um envio precisa, já convertido. Regrava todas as telas do teclado.
@@ -122,6 +129,8 @@ pub enum Conn {
         /// Recursos da v8: ajustes salvos, hora, macros, bancos e atualização A/B.
         features2: Features2,
     },
+    /// O teclado está pareado pelo Bluetooth: aparece, mas o app não o configura por ele.
+    Bluetooth,
     /// Há um aparelho do fabricante, mas sem a interface de configuração.
     Unsupported,
     NotFound,
@@ -161,6 +170,8 @@ pub enum Event {
     },
     /// Resultado de salvar os ajustes no teclado (v8).
     SavedOnKeyboard(Result<String, String>),
+    /// Bateria lida do teclado (v9); `None` quando a conexão não informa.
+    Battery(Option<gmk87_proto::project_store::Battery>),
     /// Estado dos bancos de firmware (v8).
     Banks(Result<Banks, String>),
     /// Resultado da última aplicação de luzes e teclas.
@@ -331,6 +342,7 @@ impl Worker {
     fn run(mut self, rx: Receiver<Request>) {
         self.probe();
         let mut next_probe = Instant::now() + PROBE_INTERVAL;
+        let (mut next_battery, mut battery_on) = (Instant::now(), false);
         loop {
             let now = Instant::now();
             let mut wait = next_probe.saturating_duration_since(now);
@@ -358,6 +370,7 @@ impl Worker {
                 self.probe();
                 next_probe = Instant::now() + PROBE_INTERVAL;
             }
+            self.drive_battery(&mut next_battery, &mut battery_on);
             self.drive_auto();
             self.drive_clock();
             self.drive_keyboard();
@@ -400,6 +413,8 @@ impl Worker {
                         Conn::Receiver
                     } else if mine.is_empty() {
                         Conn::NotFound
+                    } else if mine.iter().all(|i| i.bluetooth) {
+                        Conn::Bluetooth
                     } else {
                         Conn::Unsupported
                     }
@@ -427,7 +442,9 @@ impl Worker {
                     Conn::Connected
                 }
                 Ok(list) if list.iter().any(|i| i.is_receiver()) => Conn::Receiver,
+                Ok(list) if list.iter().any(|i| i.bluetooth) => Conn::Bluetooth,
                 Ok(list) if !list.is_empty() => Conn::Unsupported,
+                Ok(_) if gmk87_by_bluetooth() => Conn::Bluetooth,
                 Ok(_) => Conn::NotFound,
                 Err(e) => Conn::Error(e.to_string()),
             },
@@ -521,12 +538,48 @@ impl Worker {
         let Conn::Project { wireless, .. } = self.conn else {
             return Err(Error::NotProjectFirmware);
         };
-        let result = open_project_on(wireless, self.device).and_then(|mut p| project::identify(&mut p));
+        let result =
+            open_project_on(wireless, self.device).and_then(|mut p| project::identify(&mut p));
         self.note_project(result.map(|i| i.config))
     }
 
     /// Anota o resultado de uma conversa com o firmware do projeto. Se quem respondeu foi outro
     /// firmware (o teclado voltou ao original), a conexão deixa de valer como tal.
+    /// Lê a bateria ao conectar um firmware que a informa (v9) e depois a cada minuto.
+    fn drive_battery(&mut self, next: &mut Instant, on: &mut bool) {
+        let Conn::Project {
+            wireless,
+            features2,
+            ..
+        } = self.conn
+        else {
+            if std::mem::take(on) {
+                self.emit(Event::Battery(None));
+            }
+            return;
+        };
+        if !features2.battery() {
+            if std::mem::take(on) {
+                self.emit(Event::Battery(None));
+            }
+            return;
+        }
+        if *on && Instant::now() < *next {
+            return;
+        }
+        *on = true;
+        *next = Instant::now() + BATTERY_INTERVAL;
+        let result = open_project_on(wireless, self.device)
+            .and_then(|mut p| project_store::battery(&mut p));
+        match self.note_project(result) {
+            Ok(b) => {
+                debug!(?b, "bateria");
+                self.emit(Event::Battery(Some(b)));
+            }
+            Err(e) => debug!(error = %e, "bateria não lida"),
+        }
+    }
+
     fn note_project<R>(&mut self, result: gmk87_proto::Result<R>) -> gmk87_proto::Result<R> {
         match &result {
             Ok(_) => self.project_io = Some(Instant::now()),
@@ -587,7 +640,7 @@ impl Worker {
         } = self.conn
         else {
             return Err(Error::InvalidValue(
-                "esta versão do firmware do projeto só troca de tela".into(),
+                t("esta versão do firmware do projeto só troca de tela").into(),
             ));
         };
         let frames = frame_data(&screens);
@@ -681,6 +734,7 @@ impl Worker {
             }
             Request::FlashFirmware(image) => return self.flash_firmware(&image),
             Request::Confirm(keep) => return self.confirm(keep),
+            Request::FlashFromFactory(image) => return self.flash_from_factory(&image),
             Request::UseDevice(device) => {
                 info!(?device, "aparelho escolhido");
                 self.device = device;
@@ -717,7 +771,7 @@ impl Worker {
                 .map(Event::Config),
             Request::SyncTime if self.is_project() => self.project_time().map(Event::Config),
             _ if self.is_project() => Err(Error::InvalidValue(
-                "pedido sem suporte no firmware do projeto".into(),
+                t("pedido sem suporte no firmware do projeto").into(),
             )),
             request => self.with_keyboard(|kb| match request {
                 Request::Refresh => kb.read_state().map(Event::State),
@@ -779,7 +833,11 @@ impl Worker {
                 if matches!(e, Error::NotFound) {
                     self.set_conn(Conn::NotFound);
                 }
-                self.emit(Event::Failed(format!("{what} falhou: {e}")));
+                self.emit(Event::Failed(tr!(
+                    "{what} falhou: {erro}",
+                    what = t_dyn(&what),
+                    erro = e
+                )));
             }
         }
     }
@@ -826,11 +884,19 @@ impl Worker {
         }
         let now = Local::now().format("%H:%M:%S");
         let text = if !self.auto.settings().enabled {
-            format!("{} ({now}) — integração desligada", state.label())
+            tr!(
+                "{estado} ({now}) — integração desligada",
+                estado = t(state.label()),
+                now = now
+            )
         } else if target.is_none() {
-            format!("{} ({now}) — tela não muda", state.label())
+            tr!(
+                "{estado} ({now}) — tela não muda",
+                estado = t(state.label()),
+                now = now
+            )
         } else {
-            format!("{} ({now})", state.label())
+            format!("{} ({now})", t(state.label()))
         };
         self.emit(Event::Claude(text));
     }
@@ -870,7 +936,7 @@ impl Worker {
         let say = |w: &Self, text: &str| w.emit(Event::Status(text.to_string()));
         if !self.can_upload() {
             if force {
-                say(self, "Teclado não conectado.");
+                say(self, t("Teclado não conectado."));
             }
             return;
         }
@@ -878,7 +944,7 @@ impl Worker {
             if force {
                 say(
                     self,
-                    "Ainda não chegaram números da status line do Claude Code.",
+                    t("Ainda não chegaram números da status line do Claude Code."),
                 );
             }
             return;
@@ -892,7 +958,7 @@ impl Worker {
         let Some(Sent { mut screens, .. }) = sent else {
             say(
                 self,
-                "Envie as telas por este app uma vez antes: sem a cópia do último envio, as outras seriam apagadas.",
+                t("Envie as telas por este app uma vez antes: sem a cópia do último envio, as outras seriam apagadas."),
             );
             return;
         };
@@ -911,7 +977,7 @@ impl Worker {
                 if used >= MAX_TOTAL_FRAMES {
                     say(
                         self,
-                        "Não há espaço para a tela de status: deixe 1 quadro livre na lista de telas e envie de novo.",
+                        t("Não há espaço para a tela de status: deixe 1 quadro livre na lista de telas e envie de novo."),
                     );
                     return;
                 }
@@ -936,7 +1002,11 @@ impl Worker {
         self.status_last = Some((Instant::now(), usage.clone()));
         say(
             self,
-            &format!("Enviando status ({}), {frames} quadros…", usage.summary()),
+            &tr!(
+                "Enviando status ({resumo}), {frames} quadros…",
+                resumo = usage.summary(),
+                frames = frames
+            ),
         );
         self.handle(Request::Upload(Box::new(UploadJob { screens, show })));
     }
@@ -1105,8 +1175,12 @@ impl Worker {
             ..
         } = self.conn
         else {
-            let e = "a cópia precisa do firmware do projeto conectado".to_string();
-            self.emit(Event::Failed(format!("{what}: {e}")));
+            let e = t("a cópia precisa do firmware do projeto conectado").to_string();
+            self.emit(Event::Failed(tr!(
+                "{what}: {erro}",
+                what = t_dyn(&what),
+                erro = e
+            )));
             self.emit(Event::BackupDone(Err(e)));
             return;
         };
@@ -1139,7 +1213,7 @@ impl Worker {
             let again = read_flash(&mut port, DATA_START, data, |n| report(FLASH_LEN + n))?;
             if again[..] != flash[DATA_START..] {
                 return Err(Error::Checksum(
-                    "a área de dados da flash veio diferente nas duas leituras".into(),
+                    t("a área de dados da flash veio diferente nas duas leituras").into(),
                 ));
             }
             let system = if read_images {
@@ -1149,8 +1223,10 @@ impl Worker {
             };
             Ok((flash, system))
         });
-        let result = self.note_project(result).map_err(|e| e.to_string()).and_then(
-            |(flash, system)| {
+        let result = self
+            .note_project(result)
+            .map_err(|e| e.to_string())
+            .and_then(|(flash, system)| {
                 let contents = crate::firmware_backup::Contents {
                     flash: Some(flash),
                     images: Vec::new(),
@@ -1163,8 +1239,7 @@ impl Worker {
                     "lida do teclado, pelo cabo"
                 };
                 crate::firmware_backup::save(&contents, origin)
-            },
-        );
+            });
         match &result {
             Ok(dir) => {
                 info!(dir = %dir.display(), "cópia de segurança feita");
@@ -1175,7 +1250,11 @@ impl Worker {
             }
             Err(e) => {
                 warn!(error = %e, "cópia de segurança falhou");
-                self.emit(Event::Failed(format!("{what} falhou: {e}")));
+                self.emit(Event::Failed(tr!(
+                    "{what} falhou: {erro}",
+                    what = t_dyn(&what),
+                    erro = e
+                )));
             }
         }
         self.emit(Event::BackupDone(result));
@@ -1201,35 +1280,46 @@ impl Worker {
             return;
         }
         self.save_due = None;
-        let Conn::Project { wireless, features2, .. } = self.conn else {
+        let Conn::Project {
+            wireless,
+            features2,
+            ..
+        } = self.conn
+        else {
             return;
         };
         if !features2.save() {
             return;
         }
-        let result = open_project_on(wireless, self.device).and_then(|mut p| project_store::save(&mut p));
+        let result =
+            open_project_on(wireless, self.device).and_then(|mut p| project_store::save(&mut p));
         let result = self.note_project(result);
         match &result {
             Ok(s) if s.unchanged => debug!("ajustes já estavam salvos no teclado"),
             Ok(s) => info!(sequence = s.sequence, "ajustes salvos no teclado"),
             Err(e) => warn!(error = %e, "ajustes não salvos no teclado"),
         }
+        // Só a hora: a página monta a frase no idioma da hora em que mostrar.
         let text = result
-            .map(|_| format!("salvo no teclado às {}", Local::now().format("%H:%M:%S")))
+            .map(|_| Local::now().format("%H:%M:%S").to_string())
             .map_err(|e| e.to_string());
         self.emit(Event::SavedOnKeyboard(text));
     }
 
     fn write_macros(&mut self, buffer: &[u8]) {
         let result = match self.conn {
-            Conn::Project { wireless, features2, .. } if features2.macros() => {
+            Conn::Project {
+                wireless,
+                features2,
+                ..
+            } if features2.macros() => {
                 let r = open_project_on(wireless, self.device)
                     .and_then(|mut p| macros::write(&mut p, buffer));
                 self.note_project(r)
             }
             Conn::Simulated => Ok(()),
             _ => Err(Error::InvalidValue(
-                "gravar macros precisa do firmware do projeto v8".into(),
+                t("gravar macros precisa do firmware do projeto v8").into(),
             )),
         };
         match result {
@@ -1247,12 +1337,17 @@ impl Worker {
 
     /// Acerta a hora pelo firmware do projeto v8 (cabo ou 2.4G).
     fn project_time(&mut self) -> gmk87_proto::Result<Config> {
-        let Conn::Project { wireless, features2, .. } = self.conn else {
+        let Conn::Project {
+            wireless,
+            features2,
+            ..
+        } = self.conn
+        else {
             return Err(Error::NotProjectFirmware);
         };
         if !features2.time() {
             return Err(Error::InvalidValue(
-                "acertar a hora precisa do firmware do projeto v8 (ou do de fábrica, pelo cabo)"
+                t("acertar a hora precisa do firmware do projeto v8 (ou do de fábrica, pelo cabo)")
                     .into(),
             ));
         }
@@ -1265,15 +1360,21 @@ impl Worker {
     }
 
     fn read_banks(&mut self) -> gmk87_proto::Result<Banks> {
-        let Conn::Project { wireless, features2, .. } = self.conn else {
+        let Conn::Project {
+            wireless,
+            features2,
+            ..
+        } = self.conn
+        else {
             return Err(Error::NotProjectFirmware);
         };
         if !features2.banks() {
             return Err(Error::InvalidValue(
-                "o estado dos bancos precisa do firmware do projeto v8".into(),
+                t("o estado dos bancos precisa do firmware do projeto v8").into(),
             ));
         }
-        let result = open_project_on(wireless, self.device).and_then(|mut p| project_store::banks(&mut p));
+        let result =
+            open_project_on(wireless, self.device).and_then(|mut p| project_store::banks(&mut p));
         self.note_project(result)
     }
 
@@ -1283,27 +1384,38 @@ impl Worker {
         let what = crate::app::FLASH.to_string();
         let fail = |w: &mut Self, e: String| {
             warn!(error = %e, "firmware não gravado");
-            w.emit(Event::Failed(format!("{what}: {e}")));
+            w.emit(Event::Failed(tr!(
+                "{what}: {erro}",
+                what = t_dyn(&what),
+                erro = e
+            )));
         };
         let check = || -> Result<(), String> {
-            let Conn::Project { wireless, features2, .. } = self.conn else {
-                return Err("conecte o teclado com o firmware do projeto".into());
+            let Conn::Project {
+                wireless,
+                features2,
+                ..
+            } = self.conn
+            else {
+                return Err(t("conecte o teclado com o firmware do projeto").into());
             };
             if wireless {
-                return Err("gravar firmware só pelo cabo USB".into());
+                return Err(t("gravar firmware só pelo cabo USB").into());
             }
             if !features2.ab() {
-                return Err(
-                    "este firmware do projeto não se atualiza sozinho; instale a v8 pelo                      gravador (página Firmware)"
-                        .into(),
-                );
+                return Err(t(
+                    "este firmware do projeto não se atualiza sozinho; instale a v8 pelo \
+                       assistente (Configurações > Firmware)",
+                )
+                .into());
             }
             gmk87_proto::chip::check_image(image).map_err(|e| e.to_string())?;
             let backups = crate::firmware_backup::list();
             if !backups.iter().any(|b| b.has_factory() && b.has_flash()) {
-                return Err(
-                    "faça antes uma cópia de segurança com o firmware de fábrica e a flash".into(),
-                );
+                return Err(t(
+                    "faça antes uma cópia de segurança com o firmware de fábrica e a flash",
+                )
+                .into());
             }
             Ok(())
         };
@@ -1317,7 +1429,7 @@ impl Worker {
         if !banks.can_update() {
             return fail(
                 self,
-                "há uma versão em teste: confirme ou desligue o teclado antes".into(),
+                t("há uma versão em teste: confirme ou desligue o teclado antes").into(),
             );
         }
         let started = Instant::now();
@@ -1325,9 +1437,10 @@ impl Worker {
         let result = gmk87_proto::firmware_update::open_updater().and_then(|(mut port, _)| {
             let running = gmk87_proto::firmware_update::running_crc(&mut port)?;
             if running != banks.crc {
-                return Err(Error::InvalidValue(format!(
-                    "o teclado diz rodar {running:08X}, não {:08X}; nada foi gravado",
-                    banks.crc
+                return Err(Error::InvalidValue(tr!(
+                    "o teclado diz rodar {rodando}, não {esperado}; nada foi gravado",
+                    rodando = format!("{running:08X}"),
+                    esperado = format!("{:08X}", banks.crc)
                 )));
             }
             let mut last = 0;
@@ -1352,10 +1465,90 @@ impl Worker {
         }
     }
 
+    /// Primeira instalação de um firmware com atualização pelo app (v8): o teclado está no V0105
+    /// de fábrica, pelo cabo. Mesmas travas do `gravador`: imagem íntegra e que não seja o V0111,
+    /// revisão USB e CRC do V0105 conferidos antes de enviar qualquer coisa, nenhuma repetição.
+    fn flash_from_factory(&mut self, image: &[u8]) {
+        use gmk87_proto::firmware_update::{
+            open_updater, running_crc, send_image, CRC_V0105, CRC_V0111, REVISION_V0105,
+        };
+        let what = crate::app::FLASH.to_string();
+        let fail = |w: &mut Self, e: String| {
+            warn!(error = %e, "firmware não gravado");
+            w.emit(Event::Failed(tr!(
+                "{what}: {erro}",
+                what = t_dyn(&what),
+                erro = e
+            )));
+        };
+        if self.conn != Conn::Connected {
+            return fail(
+                self,
+                t("ligue o teclado pelo cabo USB, com o firmware de fábrica").into(),
+            );
+        }
+        match gmk87_proto::chip::check_image(image) {
+            Err(e) => return fail(self, e.to_string()),
+            Ok(CRC_V0111) => return fail(
+                self,
+                t(
+                    "o V0111 apaga o firmware guardado no outro banco ao ligar; não é instalado \
+                       por aqui",
+                )
+                .into(),
+            ),
+            Ok(_) => {}
+        }
+        let started = Instant::now();
+        self.emit(Event::Started(what.clone()));
+        let result = open_updater().and_then(|(mut port, revision)| {
+            if revision != REVISION_V0105 {
+                return Err(Error::InvalidValue(tr!(
+                    "só grava a partir do V0105 de fábrica (o teclado mostra a revisão \
+                     {revisao}); nada foi gravado",
+                    revisao = format!("{revision:04x}")
+                )));
+            }
+            let running = running_crc(&mut port)?;
+            if running != CRC_V0105 {
+                return Err(Error::InvalidValue(tr!(
+                    "o teclado roda {rodando}, não o V0105 conhecido; nada foi gravado",
+                    rodando = format!("{running:08X}")
+                )));
+            }
+            info!("gravando firmware a partir do V0105");
+            let mut last = 0;
+            send_image(&mut port, image, |i, n| {
+                let sent = i * 1000 / n;
+                if sent >= last + 5 || i == n {
+                    last = sent;
+                    self.emit(Event::Progress(Progress { sent, total: 1000 }));
+                }
+            })
+        });
+        match result {
+            Ok(()) => {
+                info!("firmware gravado a partir do de fábrica; o teclado reinicia");
+                self.set_conn(Conn::Unknown);
+                self.emit(Event::Finished {
+                    what,
+                    elapsed: started.elapsed(),
+                });
+            }
+            Err(e) => fail(self, e.to_string()),
+        }
+    }
+
     fn confirm(&mut self, keep: bool) {
-        let what = if keep { "Confirmar firmware" } else { "Voltar ao firmware anterior" };
+        let what = if keep {
+            crate::app::CONFIRM
+        } else {
+            crate::app::ROLL_BACK
+        };
         let result = match self.conn {
-            Conn::Project { wireless: false, .. } => {
+            Conn::Project {
+                wireless: false, ..
+            } => {
                 let r = open_project_on(false, self.device).and_then(|mut p| {
                     if keep {
                         gmk87_proto::firmware_update::confirm(&mut p)
@@ -1365,7 +1558,7 @@ impl Worker {
                 });
                 self.note_project(r).map_err(|e| e.to_string())
             }
-            _ => Err("só pelo cabo, com o firmware do projeto".into()),
+            _ => Err(t("só pelo cabo, com o firmware do projeto").into()),
         };
         match result {
             Ok(()) => {
@@ -1375,10 +1568,17 @@ impl Worker {
                     elapsed: Duration::ZERO,
                 });
             }
-            Err(e) => self.emit(Event::Failed(format!("{what}: {e}"))),
+            Err(e) => self.emit(Event::Failed(tr!(
+                "{what}: {erro}",
+                what = t_dyn(what),
+                erro = e
+            ))),
         }
-        let banks = self.read_banks().map_err(|e| e.to_string());
-        self.emit(Event::Banks(banks));
+        // Antes da v8 não há estado dos bancos para ler.
+        if matches!(self.conn, Conn::Project { features2, .. } if features2.banks()) {
+            let banks = self.read_banks().map_err(|e| e.to_string());
+            self.emit(Event::Banks(banks));
+        }
     }
 
     /// Regrava o relógio do teclado (firmware do projeto v7).
@@ -1390,14 +1590,19 @@ impl Worker {
             ..
         } = self.conn
         else {
-            self.emit(Event::Failed(format!(
-                "{what}: precisa do firmware do projeto v7 conectado"
+            self.emit(Event::Failed(tr!(
+                "{what}: precisa do firmware do projeto v7 conectado",
+                what = t_dyn(&what)
             )));
             return;
         };
-        if !crate::firmware_backup::list().iter().any(|b| b.has_system()) {
-            self.emit(Event::Failed(format!(
-                "{what}: faça antes uma cópia de segurança com os desenhos do relógio"
+        if !crate::firmware_backup::list()
+            .iter()
+            .any(|b| b.has_system())
+        {
+            self.emit(Event::Failed(tr!(
+                "{what}: faça antes uma cópia de segurança com os desenhos do relógio",
+                what = t_dyn(&what)
             )));
             return;
         }
@@ -1421,7 +1626,11 @@ impl Worker {
             }),
             Err(e) => {
                 warn!(error = %e, "relógio do teclado não gravado");
-                self.emit(Event::Failed(format!("{what} falhou: {e}")));
+                self.emit(Event::Failed(tr!(
+                    "{what} falhou: {erro}",
+                    what = t_dyn(&what),
+                    erro = e
+                )));
             }
         }
     }
@@ -1430,7 +1639,11 @@ impl Worker {
     /// mudaram também), para gravar a flash uma vez só.
     fn drive_side(&mut self, side: SideLight, light: Option<Lighting>) {
         let result = match self.conn {
-            Conn::Project { side: true, wireless, .. } => {
+            Conn::Project {
+                side: true,
+                wireless,
+                ..
+            } => {
                 let result = open_project_on(wireless, self.device)
                     .and_then(|mut port| lighting::apply_side(&mut port, &side));
                 self.note_project(result)
@@ -1482,9 +1695,10 @@ impl Worker {
         if matches!(target, Target::Screen(i) if usize::from(i) >= layout.screens.len()) {
             // As telas mudaram depois de configurar: não é erro do teclado.
             debug!(%state, tela = %label, "tela do estado não existe");
-            self.emit(Event::Claude(format!(
-                "{}: {label}. Escolha outra tela na lista acima.",
-                state.label()
+            self.emit(Event::Claude(tr!(
+                "{estado}: {tela}. Escolha outra tela na lista acima.",
+                estado = t(state.label()),
+                tela = label
             )));
             return;
         }
@@ -1509,9 +1723,11 @@ impl Worker {
                 let event = Event::Config(config);
                 self.track(&event);
                 self.emit(event);
-                self.emit(Event::Claude(format!(
-                    "{}: {label} às {now}",
-                    state.label()
+                self.emit(Event::Claude(tr!(
+                    "{estado}: {tela} às {hora}",
+                    estado = t(state.label()),
+                    tela = label,
+                    hora = now
                 )));
             }
             Err(e) => {
@@ -1519,9 +1735,11 @@ impl Worker {
                 if matches!(e, Error::NotFound) {
                     self.set_conn(Conn::NotFound);
                 }
-                self.emit(Event::Claude(format!(
-                    "{}: troca para {label} falhou ({e})",
-                    state.label()
+                self.emit(Event::Claude(tr!(
+                    "{estado}: troca para {tela} falhou ({erro})",
+                    estado = t(state.label()),
+                    tela = label,
+                    erro = e
                 )));
             }
         }
@@ -1618,4 +1836,17 @@ impl<T: Transport> Transport for SlowTransport<T> {
     fn read(&mut self, timeout: Duration) -> gmk87_proto::Result<Option<Vec<u8>>> {
         self.inner.read(timeout)
     }
+}
+
+/// Pelo Bluetooth o teclado pode não mostrar o código do fabricante: procura pelo nome.
+fn gmk87_by_bluetooth() -> bool {
+    list_interfaces(ListFilter::All).is_ok_and(|list| {
+        list.iter().any(|i| {
+            i.bluetooth
+                && [&i.product, &i.manufacturer]
+                    .into_iter()
+                    .flatten()
+                    .any(|n| n.to_uppercase().contains("GMK87"))
+        })
+    })
 }

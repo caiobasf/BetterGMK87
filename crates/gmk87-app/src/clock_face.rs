@@ -14,6 +14,7 @@ use image::RgbImage;
 use serde::{Deserialize, Serialize};
 
 use crate::font;
+use crate::i18n::t;
 
 /// Cores dos desenhos originais.
 const ORIGINAL: Palette = Palette {
@@ -153,13 +154,13 @@ impl DigitStyle {
         Self::Pixel,
     ];
 
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::Original => "Original",
-            Self::Outline => "Contorno",
-            Self::Shadow => "Sombra",
-            Self::Segments => "Segmentos",
-            Self::Pixel => "Pixel",
+            Self::Original => t("Original"),
+            Self::Outline => t("Contorno"),
+            Self::Shadow => t("Sombra"),
+            Self::Segments => t("Segmentos"),
+            Self::Pixel => t("Pixel"),
         }
     }
 }
@@ -200,7 +201,7 @@ pub fn import_original(from: &std::path::Path) -> Result<SystemImage, String> {
     let bytes = std::fs::read(from).map_err(|e| e.to_string())?;
     let img = SystemImage::parse(bytes.clone()).map_err(|e| e.to_string())?;
     if img.at(map::BIG).is_none() || img.at(map::MONTH).is_none() {
-        return Err("não parece a cópia dos desenhos do GMK87 (faltam os algarismos)".into());
+        return Err(t("não parece a cópia dos desenhos do GMK87 (faltam os algarismos)").into());
     }
     let to = original_path();
     if let Some(dir) = to.parent() {
@@ -212,7 +213,9 @@ pub fn import_original(from: &std::path::Path) -> Result<SystemImage, String> {
 
 fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
     let t = t.clamp(0.0, 1.0);
-    std::array::from_fn(|i| (f32::from(a[i]) + (f32::from(b[i]) - f32::from(a[i])) * t).round() as u8)
+    std::array::from_fn(|i| {
+        (f32::from(a[i]) + (f32::from(b[i]) - f32::from(a[i])) * t).round() as u8
+    })
 }
 
 /// Posição de `c` na reta `a`→`b` (0 a 1) e a distância até ela.
@@ -221,7 +224,10 @@ fn along(c: Rgb, a: Rgb, b: Rgb) -> (f32, f32) {
     let w: [f32; 3] = std::array::from_fn(|i| f32::from(c[i]) - f32::from(a[i]));
     let vv: f32 = v.iter().map(|x| x * x).sum();
     let t = (v.iter().zip(&w).map(|(x, y)| x * y).sum::<f32>() / vv).clamp(0.0, 1.0);
-    let d: f32 = (0..3).map(|i| (w[i] - v[i] * t).powi(2)).sum::<f32>().sqrt();
+    let d: f32 = (0..3)
+        .map(|i| (w[i] - v[i] * t).powi(2))
+        .sum::<f32>()
+        .sqrt();
     (t, d)
 }
 
@@ -468,7 +474,12 @@ pub fn preview(img: &SystemImage, now: NaiveDateTime) -> RgbImage {
         0 => 12,
         h => h,
     } as usize;
-    let digits = [hour / 10, hour % 10, now.minute() as usize / 10, now.minute() as usize % 10];
+    let digits = [
+        hour / 10,
+        hour % 10,
+        now.minute() as usize / 10,
+        now.minute() as usize % 10,
+    ];
     for (slot, n) in HOUR_SLOTS.iter().zip(digits) {
         put(map::BIG + n * map::BIG_STEP, *slot);
     }

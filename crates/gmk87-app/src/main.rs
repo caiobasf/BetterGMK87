@@ -25,11 +25,14 @@ mod clock;
 mod clock_face;
 mod effects;
 mod firmware_backup;
+mod firmware_install;
 mod firmware_page;
+mod firmware_versions;
 mod font;
 mod gradient;
 mod hooks;
 mod hotkey;
+mod i18n;
 mod ipc;
 mod keyboard_settings;
 mod keycodes;
@@ -39,8 +42,11 @@ mod lights_page;
 mod logging;
 mod mascot;
 mod other_pages;
+mod profiles_page;
+mod report_page;
 mod screens;
 mod screens_page;
+mod settings_page;
 mod sent;
 mod shortcuts;
 mod slot;
@@ -215,6 +221,8 @@ fn main() -> eframe::Result {
             .with_inner_size([1240.0, 880.0])
             .with_min_inner_size([940.0, 620.0])
             .with_drag_and_drop(true)
+            // A barra da janela é desenhada pelo app (arrastar, minimizar, maximizar e fechar).
+            .with_decorations(false)
             .with_visible(!background),
         ..Default::default()
     };
@@ -361,7 +369,8 @@ fn export_clock_faces(from: &std::path::Path, out: &std::path::Path) -> anyhow::
         .and_then(|d| d.and_hms_opt(21, 47, 0))
         .ok_or_else(|| anyhow::anyhow!("data"))?;
     let (cols, rows) = (DigitStyle::ALL.len() as u32, PALETTES.len() as u32);
-    let mut sheet = image::RgbImage::from_pixel(cols * 244 + 4, rows * 139 + 4, image::Rgb([40, 40, 40]));
+    let mut sheet =
+        image::RgbImage::from_pixel(cols * 244 + 4, rows * 139 + 4, image::Rgb([40, 40, 40]));
     for (r, (_, palette)) in PALETTES.iter().enumerate() {
         for (c, digits) in DigitStyle::ALL.into_iter().enumerate() {
             let face = ClockFace {

@@ -8,6 +8,8 @@ use gmk87_proto::lighting::{
 
 use crate::app::GmkApp;
 use crate::gradient::{Direction, MAX_STOPS, PRESETS};
+use crate::i18n::t;
+use crate::tr;
 use crate::worker::Conn;
 use crate::{board, effects, theme};
 
@@ -80,7 +82,9 @@ impl GmkApp {
         let base = match s.mode {
             SIDE_OFF => return Color32::BLACK,
             SIDE_SPECTRUM => crate::gradient::hue(t * 60.0),
-            SIDE_BREATHING if s.rainbow => crate::gradient::hue((t / std::f32::consts::PI).floor() * 50.0),
+            SIDE_BREATHING if s.rainbow => {
+                crate::gradient::hue((t / std::f32::consts::PI).floor() * 50.0)
+            }
             SIDE_WAVE if s.rainbow => crate::gradient::hue(t * 90.0),
             _ if s.rainbow => [255, 60, 200],
             _ => s.color,
@@ -156,7 +160,7 @@ impl GmkApp {
 
     fn effect_grid(&mut self, ui: &mut egui::Ui, support: Support, l: &mut Lighting) {
         let keys = self.settings.keyboard.key_colors();
-        let t = self.clock.elapsed().as_secs_f64();
+        let now = self.clock.elapsed().as_secs_f64();
         let gap = 10.0;
         let columns = (ui.available_width() / 138.0).floor().max(2.0);
         let w = (ui.available_width() - gap * (columns - 1.0)) / columns;
@@ -173,6 +177,7 @@ impl GmkApp {
                         PER_KEY => ("Cor por tecla", false),
                         e => effects::NAMES[usize::from(e)],
                     };
+                    let name = t(name);
                     let enabled =
                         effect != PER_KEY || !matches!(support, Support::Basic | Support::Config);
                     let sense = if enabled {
@@ -189,13 +194,13 @@ impl GmkApp {
                     let p = ui.painter();
                     let round = CornerRadius::same(6);
                     let fill = if selected || (enabled && response.hovered()) {
-                        theme::RAISED
+                        theme::raised()
                     } else {
-                        theme::PANEL
+                        theme::panel()
                     };
                     p.rect_filled(rect, round, fill);
                     if selected || response.has_focus() {
-                        let stroke = Stroke::new(2.0, theme::ACCENT);
+                        let stroke = Stroke::new(2.0, theme::accent());
                         p.rect_stroke(rect, round, stroke, StrokeKind::Inside);
                     }
                     let lights = if enabled {
@@ -205,16 +210,16 @@ impl GmkApp {
                             speed: 2,
                             ..*l
                         };
-                        effects::colors(&mini, &keys, t)
+                        effects::colors(&mini, &keys, now)
                     } else {
                         [Color32::BLACK; LEDS]
                     };
                     let board = egui::Rect::from_min_size(rect.min + vec2(8.0, 9.0), mini_size);
                     board::miniature(p, board, &lights);
                     let color = match (enabled, selected) {
-                        (false, _) => theme::LINE,
-                        (_, true) => theme::TEXT,
-                        _ => theme::MUTED,
+                        (false, _) => theme::line(),
+                        (_, true) => theme::text(),
+                        _ => theme::muted(),
                     };
                     p.text(
                         egui::pos2(rect.left() + 9.0, rect.bottom() - 13.0),
@@ -227,9 +232,9 @@ impl GmkApp {
                         l.effect = effect;
                     }
                     if !enabled {
-                        response.on_hover_text("Precisa do firmware do projeto v6");
+                        response.on_hover_text(t("Precisa do firmware do projeto v6"));
                     } else if reacts {
-                        response.on_hover_text("Reage às teclas que você aperta");
+                        response.on_hover_text(t("Reage às teclas que você aperta"));
                     } else {
                         response.on_hover_cursor(egui::CursorIcon::PointingHand);
                     }
@@ -242,9 +247,9 @@ impl GmkApp {
         let per_key = l.effect == PER_KEY;
         theme::card().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            theme::steps(ui, "Brilho", &mut l.brightness, 0..=MAX_BRIGHTNESS);
+            theme::steps(ui, t("Brilho"), &mut l.brightness, 0..=MAX_BRIGHTNESS);
             if !per_key {
-                theme::steps(ui, "Velocidade", &mut l.speed, 0..=MAX_SPEED);
+                theme::steps(ui, t("Velocidade"), &mut l.speed, 0..=MAX_SPEED);
             }
             ui.add_space(6.0);
             if per_key {
@@ -252,13 +257,13 @@ impl GmkApp {
                 return;
             }
             if effects::own_colors(l.effect) {
-                ui.weak("Este efeito usa as próprias cores.");
+                ui.weak(t("Este efeito usa as próprias cores."));
                 return;
             }
             if support != Support::Basic {
                 ui.horizontal(|ui| {
-                    ui.selectable_value(&mut l.rainbow, false, "Uma cor");
-                    ui.selectable_value(&mut l.rainbow, true, "Arco-íris");
+                    ui.selectable_value(&mut l.rainbow, false, t("Uma cor"));
+                    ui.selectable_value(&mut l.rainbow, true, t("Arco-íris"));
                 });
             }
             if !l.rainbow || support == Support::Basic {
@@ -267,24 +272,30 @@ impl GmkApp {
                     l.color = color;
                     l.rainbow = false;
                 }
-                ui.weak("Nos efeitos, o teclado usa a mais próxima das 256 cores dele.");
+                ui.weak(t(
+                    "Nos efeitos, o teclado usa a mais próxima das 256 cores dele.",
+                ));
             }
         });
         ui.add_space(8.0);
         self.saved_note(ui);
         match (&self.keyboard_error, support) {
-            (Some(e), _) => ui.colored_label(theme::RED, format!("O teclado não aceitou: {e}")),
+            (Some(e), _) => {
+                ui.colored_label(theme::red(), tr!("O teclado não aceitou: {e}", e = e))
+            }
             (None, Support::None) => ui.colored_label(
-                theme::ORANGE,
-                "Sem teclado: a escolha vale assim que ele conectar.",
+                theme::orange(),
+                t("Sem teclado: a escolha vale assim que ele conectar."),
             ),
-            (None, Support::Config) => ui.weak("Gravado no teclado pelo cabo."),
+            (None, Support::Config) => ui.weak(t("Gravado no teclado pelo cabo.")),
             (None, _) if matches!(self.conn, Conn::Project { features2, .. } if features2.save()) => {
-                ui.weak("Salvo no teclado alguns segundos depois da última mudança.")
+                ui.weak(t(
+                    "Salvo no teclado alguns segundos depois da última mudança.",
+                ))
             }
-            (None, _) => {
-                ui.weak("O teclado esquece isto ao desligar. Com o app aberto, ele volta sozinho.")
-            }
+            (None, _) => ui.weak(t(
+                "O teclado esquece isto ao desligar. Com o app aberto, ele volta sozinho.",
+            )),
         };
     }
 
@@ -296,32 +307,32 @@ impl GmkApp {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 let (rect, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
-                theme::icon(ui.painter(), rect, theme::Icon::Side, theme::MUTED);
-                ui.label(egui::RichText::new("LED lateral").font(theme::legend(15.5)));
-                ui.label(egui::RichText::new("embaixo do Page Down").small().color(theme::MUTED));
+                theme::icon(ui.painter(), rect, theme::Icon::Side, theme::muted());
+                ui.label(egui::RichText::new(t("LED lateral")).font(theme::legend(15.5)));
+                ui.label(egui::RichText::new(t("embaixo do Page Down")).small().color(theme::muted()));
             });
             ui.horizontal_wrapped(|ui| {
                 for (mode, name) in SIDE_MODES {
-                    ui.selectable_value(&mut s.mode, mode, name);
+                    ui.selectable_value(&mut s.mode, mode, t(name));
                 }
             });
             if s.mode != SIDE_OFF {
                 if s.mode == SIDE_STEADY && !s.rainbow {
-                    ui.weak("No modo fixo com uma cor, o brilho é o das teclas.");
+                    ui.weak(t("No modo fixo com uma cor, o brilho é o das teclas."));
                 } else {
-                    theme::steps(ui, "Brilho", &mut s.brightness, 0..=MAX_BRIGHTNESS);
+                    theme::steps(ui, t("Brilho"), &mut s.brightness, 0..=MAX_BRIGHTNESS);
                 }
             }
             if s.mode != SIDE_OFF && s.mode != SIDE_SPECTRUM {
                 ui.horizontal(|ui| {
-                    ui.selectable_value(&mut s.rainbow, false, "Uma cor");
-                    ui.selectable_value(&mut s.rainbow, true, "Arco-íris");
+                    ui.selectable_value(&mut s.rainbow, false, t("Uma cor"));
+                    ui.selectable_value(&mut s.rainbow, true, t("Arco-íris"));
                 });
                 if s.rainbow {
                     ui.weak(match s.mode {
-                        SIDE_WAVE => "O arco-íris passa pelos 3 LEDs.",
-                        SIDE_BREATHING => "A cor muda a cada respiração.",
-                        _ => "Os 3 LEDs ficam com cores diferentes.",
+                        SIDE_WAVE => t("O arco-íris passa pelos 3 LEDs."),
+                        SIDE_BREATHING => t("A cor muda a cada respiração."),
+                        _ => t("Os 3 LEDs ficam com cores diferentes."),
                     });
                 } else {
                     let mut color = s.color;
@@ -332,16 +343,18 @@ impl GmkApp {
             }
             match (&self.side_error, support) {
                 (Some(e), _) => {
-                    ui.colored_label(theme::RED, format!("O teclado não aceitou: {e}"));
+                    ui.colored_label(theme::red(), tr!("O teclado não aceitou: {e}", e = e));
                 }
                 (None, Support::Config) => {
-                    ui.weak("Gravado na config pelo cabo; pode só aparecer depois de religar o teclado.");
+                    ui.weak(t(
+                        "Gravado na config pelo cabo; pode só aparecer depois de religar o teclado.",
+                    ));
                 }
                 (None, Support::Full | Support::Basic) if !self.side_live() => {
                     ui.colored_label(
-                        theme::ORANGE,
-                        "Este firmware do projeto não muda o LED lateral (precisa da v7). A \
-                         escolha fica guardada; no teclado, use Fn+Page Up e Fn+Page Down.",
+                        theme::orange(),
+                        t("Este firmware do projeto não muda o LED lateral (precisa da v7). A \
+                         escolha fica guardada; no teclado, use Fn+Page Up e Fn+Page Down."),
                     );
                 }
                 _ => {}
@@ -359,21 +372,21 @@ impl GmkApp {
     }
 
     fn paint_tools(&mut self, ui: &mut egui::Ui) {
-        ui.label("Escolha a cor e arraste sobre as teclas.");
+        ui.label(t("Escolha a cor e arraste sobre as teclas."));
         swatches(ui, &mut self.paint);
         ui.add_space(4.0);
         let all: Vec<u8> = (0..LEDS as u8).collect();
         let mut fill = None;
         ui.horizontal_wrapped(|ui| {
-            if ui.button("Todas").clicked() {
+            if ui.button(t("Todas")).clicked() {
                 fill = Some((all.clone(), self.paint));
             }
             for (name, leds) in GROUPS {
-                if ui.button(name).clicked() {
+                if ui.button(t(name)).clicked() {
                     fill = Some((leds.to_vec(), self.paint));
                 }
             }
-            if ui.button("Apagar todas").clicked() {
+            if ui.button(t("Apagar todas")).clicked() {
                 fill = Some((all, [0; 3]));
             }
         });
@@ -391,7 +404,7 @@ impl GmkApp {
 
     /// Degradê ou arco-íris parado, pintado pela posição de cada tecla.
     fn gradient_tools(&mut self, ui: &mut egui::Ui) {
-        theme::section(ui, "Degradê", "cores paradas, pela posição da tecla");
+        theme::section(ui, t("Degradê"), t("cores paradas, pela posição da tecla"));
         let mut g = self.settings.keyboard.gradient.clone();
         ui.horizontal_wrapped(|ui| {
             for (name, stops) in PRESETS {
@@ -400,7 +413,7 @@ impl GmkApp {
                 } else {
                     !g.rainbow && g.stops == stops
                 };
-                if ui.selectable_label(selected, name).clicked() {
+                if ui.selectable_label(selected, t(name)).clicked() {
                     g.rainbow = stops.is_empty();
                     if !stops.is_empty() {
                         g.stops = stops.to_vec();
@@ -410,7 +423,7 @@ impl GmkApp {
         });
         if !g.rainbow {
             ui.horizontal(|ui| {
-                ui.label("Cores");
+                ui.label(t("Cores"));
                 ui.spacing_mut().interact_size = vec2(34.0, 28.0);
                 let mut remove = None;
                 let n = g.stops.len();
@@ -419,12 +432,13 @@ impl GmkApp {
                     if n > 2 && r.secondary_clicked() {
                         remove = Some(i);
                     }
-                    r.on_hover_text("Clique para mudar; botão direito tira a cor");
+                    r.on_hover_text(t("Clique para mudar; botão direito tira a cor"));
                 }
                 if let Some(i) = remove {
                     g.stops.remove(i);
                 }
-                if g.stops.len() < MAX_STOPS && ui.button("+").on_hover_text("Mais uma cor").clicked()
+                if g.stops.len() < MAX_STOPS
+                    && ui.button("+").on_hover_text(t("Mais uma cor")).clicked()
                 {
                     let last = *g.stops.last().unwrap_or(&[255, 255, 255]);
                     g.stops.push(last);
@@ -432,11 +446,11 @@ impl GmkApp {
             });
         }
         ui.horizontal_wrapped(|ui| {
-            ui.label("Direção");
+            ui.label(t("Direção"));
             for d in Direction::ALL {
-                ui.selectable_value(&mut g.direction, d, d.label());
+                ui.selectable_value(&mut g.direction, d, t(d.label()));
             }
-            ui.checkbox(&mut g.reverse, "Inverter");
+            ui.checkbox(&mut g.reverse, t("Inverter"));
         });
         // Faixa com o degradê, para ver antes de aplicar.
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 14.0), Sense::hover());
@@ -446,17 +460,24 @@ impl GmkApp {
             let c = g.at(t0 + 0.5 / steps as f32);
             let x0 = rect.left() + rect.width() * t0;
             let x1 = rect.left() + rect.width() * (k + 1) as f32 / steps as f32 + 0.5;
-            let part = egui::Rect::from_min_max(egui::pos2(x0, rect.top()), egui::pos2(x1, rect.bottom()));
-            ui.painter().rect_filled(part, 0.0, Color32::from_rgb(c[0], c[1], c[2]));
+            let part =
+                egui::Rect::from_min_max(egui::pos2(x0, rect.top()), egui::pos2(x1, rect.bottom()));
+            ui.painter()
+                .rect_filled(part, 0.0, Color32::from_rgb(c[0], c[1], c[2]));
         }
-        ui.painter().rect_stroke(rect, 3.0, Stroke::new(1.0, theme::LINE), StrokeKind::Outside);
+        ui.painter().rect_stroke(
+            rect,
+            3.0,
+            Stroke::new(1.0, theme::line()),
+            StrokeKind::Outside,
+        );
         let mut apply = None;
         ui.horizontal_wrapped(|ui| {
-            if ui.add(theme::primary("Aplicar em todas")).clicked() {
+            if ui.add(theme::primary(t("Aplicar em todas"))).clicked() {
                 apply = Some((0..LEDS as u8).collect::<Vec<u8>>());
             }
             for (name, leds) in GROUPS {
-                if ui.button(name).clicked() {
+                if ui.button(t(name)).clicked() {
                     apply = Some(leds.to_vec());
                 }
             }
@@ -480,6 +501,7 @@ fn swatches(ui: &mut egui::Ui, color: &mut Rgb) -> bool {
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
         for (c, name) in SWATCHES {
+            let name = t(name);
             let (rect, response) = ui.allocate_exact_size(vec2(30.0, 30.0), Sense::click());
             let selected = *color == c;
             response.widget_info(|| {
@@ -487,8 +509,15 @@ fn swatches(ui: &mut egui::Ui, color: &mut Rgb) -> bool {
             });
             let p = ui.painter();
             p.rect_filled(rect, 5.0, Color32::from_rgb(c[0], c[1], c[2]));
+            // Borda fina: o branco não some no cartão claro.
+            p.rect_stroke(
+                rect,
+                5.0,
+                Stroke::new(1.0, theme::line()),
+                StrokeKind::Inside,
+            );
             if selected || response.has_focus() {
-                let stroke = Stroke::new(2.0, theme::TEXT);
+                let stroke = Stroke::new(2.0, theme::text());
                 p.rect_stroke(rect.expand(1.5), 6.0, stroke, StrokeKind::Outside);
             }
             if response.on_hover_text(name).clicked() {
@@ -497,7 +526,7 @@ fn swatches(ui: &mut egui::Ui, color: &mut Rgb) -> bool {
         }
     });
     ui.horizontal(|ui| {
-        ui.label("Outra cor");
+        ui.label(t("Outra cor"));
         ui.spacing_mut().interact_size = vec2(54.0, 28.0);
         ui.color_edit_button_srgb(color);
     });

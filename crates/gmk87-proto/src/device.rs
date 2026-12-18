@@ -49,6 +49,10 @@ pub struct HidInterface {
     pub path: String,
     pub manufacturer: Option<String>,
     pub product: Option<String>,
+    /// Número de série que o aparelho informa (muitos não informam nenhum).
+    pub serial: Option<String>,
+    /// Ligado pelo Bluetooth (e não pelo USB, cabo ou receptor).
+    pub bluetooth: bool,
 }
 
 impl HidInterface {
@@ -85,6 +89,12 @@ fn to_interface(d: &hidapi::DeviceInfo) -> HidInterface {
         path: d.path().to_string_lossy().into_owned(),
         manufacturer: d.manufacturer_string().map(str::to_owned),
         product: d.product_string().map(str::to_owned),
+        serial: d
+            .serial_number()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned),
+        bluetooth: matches!(d.bus_type(), hidapi::BusType::Bluetooth),
     }
 }
 
@@ -146,6 +156,9 @@ pub struct DeviceSummary {
     /// Tem a interface de configuração da tela (`0xFF1C`, ou a nº 3 sem usage page).
     pub config: bool,
     pub revision: u16,
+    pub manufacturer: Option<String>,
+    pub product: Option<String>,
+    pub serial: Option<String>,
 }
 
 impl DeviceSummary {
@@ -183,11 +196,17 @@ pub fn summarize(list: &[HidInterface]) -> Vec<DeviceSummary> {
                     via: false,
                     config: false,
                     revision: i.revision,
+                    manufacturer: i.manufacturer.clone(),
+                    product: i.product.clone(),
+                    serial: None,
                 });
                 out.len() - 1
             }
         };
         let d = &mut out[index];
+        if d.serial.is_none() {
+            d.serial.clone_from(&i.serial);
+        }
         d.via |= i.is_via();
         d.config |= i.usage_page == CONFIG_USAGE_PAGE
             || (i.usage_page == 0 && i.interface_number == CONFIG_INTERFACE);
@@ -360,6 +379,8 @@ mod tests {
             path: format!("pid{pid:04x}-mi{n}-up{page:04x}"),
             manufacturer: None,
             product: None,
+            serial: None,
+            bluetooth: false,
         }
     }
 

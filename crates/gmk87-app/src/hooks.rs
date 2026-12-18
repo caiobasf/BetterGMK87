@@ -134,12 +134,14 @@ pub fn install(settings: &mut Value, exe: &Path) -> io::Result<()> {
     remove(settings);
     let root = settings
         .as_object_mut()
-        .ok_or_else(|| io::Error::other("settings.json não é um objeto JSON"))?;
+        .ok_or_else(|| io::Error::other(crate::i18n::t("settings.json não é um objeto JSON")))?;
     let events = root
         .entry("hooks")
         .or_insert_with(|| Value::Object(Map::new()))
         .as_object_mut()
-        .ok_or_else(|| io::Error::other("\"hooks\" em settings.json não é um objeto"))?;
+        .ok_or_else(|| {
+            io::Error::other(crate::i18n::t("\"hooks\" em settings.json não é um objeto"))
+        })?;
     for &(event, matcher, state) in HOOKS {
         let handler = json!({
             "type": "command",
@@ -156,7 +158,9 @@ pub fn install(settings: &mut Value, exe: &Path) -> io::Result<()> {
             .entry(event)
             .or_insert_with(|| Value::Array(Vec::new()))
             .as_array_mut()
-            .ok_or_else(|| io::Error::other(format!("hooks.{event} não é uma lista")))?
+            .ok_or_else(|| {
+                io::Error::other(crate::tr!("hooks.{event} não é uma lista", event = event))
+            })?
             .push(Value::Object(group));
     }
     Ok(())
@@ -167,9 +171,10 @@ pub fn read(path: &Path) -> io::Result<Value> {
     match std::fs::read_to_string(path) {
         Ok(text) if text.trim().is_empty() => Ok(Value::Object(Map::new())),
         Ok(text) => serde_json::from_str(&text).map_err(|e| {
-            io::Error::other(format!(
-                "{} não é um JSON válido ({e}); nada foi alterado",
-                path.display()
+            io::Error::other(crate::tr!(
+                "{path} não é um JSON válido ({error}); nada foi alterado",
+                path = path.display(),
+                error = e
             ))
         }),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Value::Object(Map::new())),

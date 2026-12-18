@@ -1,5 +1,8 @@
 //! Nomes das funções das teclas, nos códigos que o firmware usa (os do HID nos primeiros 256).
 
+use crate::i18n::t;
+use crate::tr;
+
 /// Grupos oferecidos para trocar a função de uma tecla.
 pub const GROUPS: [(&str, &[u16]); 6] = [
     (
@@ -121,17 +124,17 @@ pub fn short(code: u16) -> String {
         0x64 => "ISO \\",
         0x65 => "Menu",
         0x87 => "/ ?",
-        0xA8 => "Mudo",
-        0xA9 => "Vol +",
-        0xAA => "Vol -",
-        0xAB => "Próx",
-        0xAC => "Ant",
-        0xAD => "Parar",
-        0xAE => "Play",
-        0xAF => "Mídia",
-        0xB1 => "E-mail",
-        0xB2 => "Calc",
-        0xB5 => "Web",
+        0xA8 => t("Mudo"),
+        0xA9 => t("Vol +"),
+        0xAA => t("Vol -"),
+        0xAB => t("Próx"),
+        0xAC => t("Ant"),
+        0xAD => t("Parar"),
+        0xAE => t("Play"),
+        0xAF => t("Mídia"),
+        0xB1 => t("E-mail"),
+        0xB2 => t("Calc"),
+        0xB5 => t("Web"),
         0xE0 | 0xE4 => "Ctrl",
         0xE1 | 0xE5 => "Shift",
         0xE2 => "Alt",
@@ -146,33 +149,33 @@ pub fn short(code: u16) -> String {
 /// Nome por extenso, para a lista.
 pub fn long(code: u16) -> String {
     if let Some(i) = macro_index(code) {
-        return format!("Macro {}", i + 1);
+        return tr!("Macro {n}", n = i + 1);
     }
     let s = match code {
-        NONE => "Sem função",
-        0x2C => "Espaço",
-        0x4F => "Seta para a direita",
-        0x50 => "Seta para a esquerda",
-        0x51 => "Seta para baixo",
-        0x52 => "Seta para cima",
-        0xA9 => "Aumentar volume",
-        0xAA => "Diminuir volume",
-        0xAB => "Próxima faixa",
-        0xAC => "Faixa anterior",
-        0xAD => "Parar",
-        0xAE => "Tocar e pausar",
-        0xAF => "Abrir o player",
-        0xB1 => "Abrir o e-mail",
-        0xB2 => "Calculadora",
-        0xB5 => "Abrir o navegador",
-        0xE0 => "Ctrl esquerdo",
-        0xE1 => "Shift esquerdo",
-        0xE2 => "Alt esquerdo",
-        0xE3 => "Windows esquerdo",
-        0xE4 => "Ctrl direito",
-        0xE5 => "Shift direito",
-        0xE6 => "Alt direito (AltGr)",
-        0xE7 => "Windows direito",
+        NONE => t("Sem função"),
+        0x2C => t("Espaço"),
+        0x4F => t("Seta para a direita"),
+        0x50 => t("Seta para a esquerda"),
+        0x51 => t("Seta para baixo"),
+        0x52 => t("Seta para cima"),
+        0xA9 => t("Aumentar volume"),
+        0xAA => t("Diminuir volume"),
+        0xAB => t("Próxima faixa"),
+        0xAC => t("Faixa anterior"),
+        0xAD => t("Parar"),
+        0xAE => t("Tocar e pausar"),
+        0xAF => t("Abrir o player"),
+        0xB1 => t("Abrir o e-mail"),
+        0xB2 => t("Calculadora"),
+        0xB5 => t("Abrir o navegador"),
+        0xE0 => t("Ctrl esquerdo"),
+        0xE1 => t("Shift esquerdo"),
+        0xE2 => t("Alt esquerdo"),
+        0xE3 => t("Windows esquerdo"),
+        0xE4 => t("Ctrl direito"),
+        0xE5 => t("Shift direito"),
+        0xE6 => t("Alt direito (AltGr)"),
+        0xE7 => t("Windows direito"),
         0x46 => "Print Screen",
         0x47 => "Scroll Lock",
         0x39 => "Caps Lock",
@@ -183,7 +186,7 @@ pub fn long(code: u16) -> String {
         _ => {
             let s = short(code);
             return if s == "•••" {
-                format!("Função do teclado ({code:04X})")
+                tr!("Função do teclado ({code})", code = format!("{code:04X}"))
             } else {
                 s
             };

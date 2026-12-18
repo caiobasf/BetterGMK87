@@ -32,6 +32,8 @@ pub const HEIGHT_KEYS: f32 = SIZE.y;
 /// Tamanho em teclas, sem a borda.
 const SIZE: Vec2 = vec2(18.25, 6.25);
 const EDGE: f32 = 0.35;
+/// Letra das teclas e ponteiro do botão: o teclado desenhado é escuro nos dois temas.
+const LEGEND: Color32 = Color32::from_rgb(237, 237, 239);
 
 /// Posição, LED e largura de cada tecla, uma fileira por vez.
 pub fn keys() -> &'static [Key] {
@@ -200,7 +202,7 @@ pub fn show(ui: &mut egui::Ui, width: f32, view: &View<'_>) -> Touch {
                 };
             let room = top.width() - 0.1 * unit;
             let font = theme::legend(size.min(room / (n as f32 * 0.5)));
-            let white = mix(theme::TEXT, Color32::WHITE, 0.3);
+            let white = mix(LEGEND, Color32::WHITE, 0.3);
             let color = mix(white, light, 0.55 * l);
             if n == 1 && "←→↑↓".contains(&text) {
                 arrow(&painter, top.center(), 0.15 * unit, &text, color);
@@ -210,13 +212,13 @@ pub fn show(ui: &mut egui::Ui, width: f32, view: &View<'_>) -> Touch {
         }
         if (view.changed)(key.position) {
             let dot = top.right_top() + vec2(-0.12, 0.12) * unit;
-            painter.circle_filled(dot, 0.055 * unit, theme::ACCENT);
+            painter.circle_filled(dot, 0.055 * unit, theme::accent());
         }
         if view.selected == Some(key.position) {
             painter.rect_stroke(
                 cap,
                 radius(0.14),
-                Stroke::new(2.0, theme::ACCENT),
+                Stroke::new(2.0, theme::accent()),
                 StrokeKind::Outside,
             );
         }
@@ -242,7 +244,7 @@ pub fn show(ui: &mut egui::Ui, width: f32, view: &View<'_>) -> Touch {
             painter.rect_stroke(
                 bar.expand(2.0),
                 radius(0.12),
-                Stroke::new(1.5, theme::ACCENT),
+                Stroke::new(1.5, theme::accent()),
                 StrokeKind::Outside,
             );
         }
@@ -270,7 +272,7 @@ pub fn show(ui: &mut egui::Ui, width: f32, view: &View<'_>) -> Touch {
         painter.rect_stroke(
             window,
             radius(0.1),
-            Stroke::new(2.0, theme::ACCENT),
+            Stroke::new(2.0, theme::accent()),
             StrokeKind::Outside,
         );
     }
@@ -286,19 +288,19 @@ pub fn show(ui: &mut egui::Ui, width: f32, view: &View<'_>) -> Touch {
     for k in 0..28 {
         let a = std::f32::consts::TAU * k as f32 / 28.0;
         let d = vec2(a.cos(), a.sin());
-        painter.line_segment([c + d * r * 0.86, c + d * r], Stroke::new(1.0, theme::LINE));
+        painter.line_segment([c + d * r * 0.86, c + d * r], Stroke::new(1.0, theme::line()));
     }
     let face = if over { 84 } else { 68 };
     painter.circle_filled(c, r * 0.8, Color32::from_rgb(face, face, face + 3));
     painter.line_segment(
         [c + vec2(0.0, -r * 0.72), c + vec2(0.0, -r * 0.42)],
-        Stroke::new(2.0, theme::TEXT),
+        Stroke::new(2.0, LEGEND),
     );
     if view.selected == Some(KNOB) {
-        painter.circle_stroke(c, r + 2.0, Stroke::new(2.0, theme::ACCENT));
+        painter.circle_stroke(c, r + 2.0, Stroke::new(2.0, theme::accent()));
     }
     if (view.changed)(KNOB) {
-        painter.circle_filled(c + vec2(r, -r) * 0.7, 0.055 * unit, theme::ACCENT);
+        painter.circle_filled(c + vec2(r, -r) * 0.7, 0.055 * unit, theme::accent());
     }
 
     if hovered.is_some() || screen_over || side_over {

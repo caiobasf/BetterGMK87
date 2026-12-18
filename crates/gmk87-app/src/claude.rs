@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::i18n::t;
 use crate::keyboard_settings::KeyboardSettings;
 use crate::screens::{Layout, Target};
 use crate::shortcuts::Shortcut;
@@ -28,9 +29,9 @@ impl ClaudeState {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Working => "Trabalhando",
-            Self::Waiting => "Esperando você",
-            Self::Idle => "Parado",
+            Self::Working => t("Trabalhando"),
+            Self::Waiting => t("Esperando você"),
+            Self::Idle => t("Parado"),
         }
     }
 
@@ -104,7 +105,7 @@ impl TryFrom<String> for ScreenChoice {
 impl ScreenChoice {
     pub fn label(self, layout: &Layout) -> String {
         match self.target() {
-            None => "não mudar".into(),
+            None => t("não mudar").into(),
             Some(t) => layout.target_label(t),
         }
     }
@@ -197,6 +198,13 @@ pub struct AppSettings {
     pub device: Option<SavedDevice>,
     /// Visual escolhido para o relógio do próprio teclado.
     pub clock_face: crate::clock_face::ClockFace,
+    /// Tema e cor de destaque do app.
+    pub appearance: crate::theme::Appearance,
+    /// Idioma da interface.
+    pub language: crate::i18n::Language,
+    /// Perfis guardados e o último aplicado ou salvo.
+    pub profiles: Vec<crate::profiles_page::Profile>,
+    pub profile: Option<String>,
 }
 
 /// VID/PID guardados do aparelho escolhido.
@@ -229,6 +237,10 @@ impl Default for AppSettings {
         Self {
             device: None,
             clock_face: crate::clock_face::ClockFace::default(),
+            appearance: crate::theme::Appearance::default(),
+            language: crate::i18n::Language::default(),
+            profiles: Vec::new(),
+            profile: None,
             claude: ClaudeSettings::default(),
             shortcuts: vec![Shortcut::default()],
             keyboard: KeyboardSettings::default(),

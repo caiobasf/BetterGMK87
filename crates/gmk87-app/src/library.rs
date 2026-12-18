@@ -3,6 +3,8 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
+use crate::tr;
+
 /// Extensões que o app sabe abrir.
 pub const EXTENSIONS: &[&str] = &["gif", "png", "jpg", "jpeg", "bmp"];
 
@@ -61,7 +63,7 @@ impl Library {
                 return;
             }
             Err(e) => {
-                self.error = Some(format!("não deu para ler a biblioteca: {e}"));
+                self.error = Some(tr!("não deu para ler a biblioteca: {error}", error = e));
                 return;
             }
         };

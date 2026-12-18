@@ -1,0 +1,357 @@
+//! Página "Perfis": conjuntos de ajustes do teclado (luzes, LED lateral e teclas trocadas)
+//! guardados com um nome, para trocar de uma vez. Ficam nas configurações do app e podem ir e
+//! vir em arquivo `.json`.
+
+use eframe::egui::{self, vec2, RichText};
+use gmk87_proto::lighting::PER_KEY;
+use serde::{Deserialize, Serialize};
+
+use crate::app::{green, red, GmkApp, Message};
+use crate::i18n::t;
+use crate::keyboard_settings::KeyboardSettings;
+use crate::{effects, theme, tr};
+
+/// Um perfil guardado.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Profile {
+    pub name: String,
+    /// Quando foi salvo, já formatado.
+    pub saved: String,
+    pub keyboard: KeyboardSettings,
+}
+
+impl Profile {
+    fn new(name: String, keyboard: &KeyboardSettings) -> Self {
+        Self {
+            name,
+            saved: chrono::Local::now().format("%d/%m/%Y %H:%M").to_string(),
+            keyboard: keyboard.clone(),
+        }
+    }
+
+    /// Nome do efeito de luz do perfil.
+    fn effect(&self) -> &'static str {
+        let effect = self.keyboard.lighting().effect;
+        if effect == PER_KEY {
+            return t("Cor por tecla");
+        }
+        effects::NAMES
+            .get(usize::from(effect))
+            .map_or("—", |(name, _)| t(name))
+    }
+}
+
+/// Nome que ainda não existe na lista: "Perfil 1", "Perfil 2"...
+fn free_name(list: &[Profile]) -> String {
+    (1..)
+        .map(|n| tr!("Perfil {n}", n = n))
+        .find(|name| list.iter().all(|p| &p.name != name))
+        .unwrap_or_default()
+}
+
+/// Ação pedida num cartão, feita depois de desenhar.
+enum Action {
+    Apply(usize),
+    Overwrite(usize),
+    Rename(usize),
+    Export(usize),
+    Delete(usize),
+}
+
+impl GmkApp {
+    pub fn profiles_page(&mut self, ui: &mut egui::Ui) {
+        if self.profile_name.is_empty() {
+            self.profile_name = free_name(&self.settings.profiles);
+        }
+        theme::card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            theme::eyebrow(ui, t("Novo perfil"));
+            ui.horizontal(|ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.profile_name)
+                        .desired_width(260.0)
+                        .hint_text(t("Nome do perfil")),
+                );
+                let name = self.profile_name.trim().to_string();
+                let taken = self.settings.profiles.iter().any(|p| p.name == name);
+                if ui
+                    .add_enabled(
+                        !name.is_empty() && !taken,
+                        theme::primary(t("Salvar os ajustes de agora")),
+                    )
+                    .on_disabled_hover_text(t("Escolha um nome que ainda não existe"))
+                    .clicked()
+                {
+                    let profile = Profile::new(name.clone(), &self.settings.keyboard);
+                    self.settings.profiles.push(profile);
+                    self.settings.profile = Some(name);
+                    self.profile_name.clear();
+                    self.save_settings();
+                }
+                if ui.button(t("Importar…")).clicked() {
+                    self.import_profile();
+                }
+            });
+            ui.label(
+                RichText::new(t(
+                    "Um perfil guarda as luzes, o LED lateral e as teclas trocadas. As telas e as \
+                     macros ficam no teclado e não mudam ao trocar de perfil.",
+                ))
+                .small()
+                .color(theme::muted()),
+            );
+        });
+        if let Some(note) = &self.profile_note {
+            ui.colored_label(if note.ok { green() } else { red() }, &note.text);
+        }
+        ui.add_space(12.0);
+
+        if self.settings.profiles.is_empty() {
+            ui.add_space(30.0);
+            ui.vertical_centered(|ui| {
+                ui.label(RichText::new(t("Nenhum perfil ainda")).font(theme::legend(22.0)));
+                ui.label(
+                    RichText::new(t(
+                        "Deixe as luzes e as teclas como quiser e salve aqui. Depois é só um \
+                         clique para voltar a elas.",
+                    ))
+                    .color(theme::muted()),
+                );
+            });
+            return;
+        }
+
+        let mut action = None;
+        let width = 300.0;
+        let columns = ((ui.available_width() + 12.0) / (width + 12.0))
+            .floor()
+            .max(1.0) as usize;
+        let profiles = self.settings.profiles.clone();
+        for (row, chunk) in profiles.chunks(columns).enumerate() {
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 12.0;
+                for (k, profile) in chunk.iter().enumerate() {
+                    let i = row * columns + k;
+                    if let Some(a) = self.profile_card(ui, i, profile, width) {
+                        action = Some(a);
+                    }
+                }
+            });
+            ui.add_space(12.0);
+        }
+        if let Some(a) = action {
+            self.profile_action(a);
+        }
+    }
+
+    fn profile_card(
+        &mut self,
+        ui: &mut egui::Ui,
+        i: usize,
+        profile: &Profile,
+        width: f32,
+    ) -> Option<Action> {
+        let active = self.settings.profile.as_deref() == Some(profile.name.as_str());
+        let mut action = None;
+        let frame = egui::Frame::new()
+            .fill(theme::panel())
+            .stroke(if active {
+                egui::Stroke::new(1.5, theme::accent())
+            } else {
+                egui::Stroke::NONE
+            })
+            .corner_radius(12)
+            .inner_margin(egui::Margin::symmetric(18, 16));
+        frame.show(ui, |ui| {
+            ui.set_width(width - 36.0);
+            ui.horizontal(|ui| {
+                theme::eyebrow(ui, t("Perfil"));
+                if active {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        theme::chip(ui, t("em uso"), theme::accent());
+                    });
+                }
+            });
+            if self.profile_rename == Some(i) {
+                let edit = ui.add(
+                    egui::TextEdit::singleline(&mut self.profile_rename_text)
+                        .desired_width(f32::INFINITY),
+                );
+                if edit.lost_focus() || ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    action = Some(Action::Rename(i));
+                } else {
+                    edit.request_focus();
+                }
+            } else {
+                let name = ui.add(
+                    egui::Label::new(RichText::new(&profile.name).font(theme::legend(22.0)))
+                        .truncate()
+                        .sense(egui::Sense::click()),
+                );
+                if name
+                    .on_hover_text(t("Clique duas vezes para renomear"))
+                    .double_clicked()
+                {
+                    self.profile_rename = Some(i);
+                    self.profile_rename_text = profile.name.clone();
+                }
+            }
+            ui.label(
+                RichText::new(tr!("salvo em {data}", data = profile.saved))
+                    .small()
+                    .color(theme::muted()),
+            );
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                theme::chip(ui, profile.effect(), theme::muted());
+                let n = profile.keyboard.remaps.len();
+                let keys = match n {
+                    0 => t("teclas originais").to_string(),
+                    1 => t("1 tecla trocada").to_string(),
+                    _ => tr!("{n} teclas trocadas", n = n),
+                };
+                theme::chip(ui, &keys, theme::muted());
+            });
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                if ui
+                    .add_enabled(!active, theme::primary(t("Aplicar")))
+                    .clicked()
+                {
+                    action = Some(Action::Apply(i));
+                }
+                if ui
+                    .button(t("Atualizar"))
+                    .on_hover_text(t("Troca o que está guardado pelos ajustes de agora"))
+                    .clicked()
+                {
+                    action = Some(Action::Overwrite(i));
+                }
+                ui.menu_button("···", |ui| {
+                    if ui.button(t("Renomear")).clicked() {
+                        self.profile_rename = Some(i);
+                        self.profile_rename_text = profile.name.clone();
+                    }
+                    if ui.button(t("Exportar…")).clicked() {
+                        action = Some(Action::Export(i));
+                    }
+                    if ui
+                        .button(RichText::new(t("Excluir")).color(red()))
+                        .clicked()
+                    {
+                        action = Some(Action::Delete(i));
+                    }
+                });
+            });
+        });
+        action
+    }
+
+    fn profile_action(&mut self, action: Action) {
+        match action {
+            Action::Apply(i) => {
+                let Some(p) = self.settings.profiles.get(i).cloned() else {
+                    return;
+                };
+                let mut keyboard = p.keyboard;
+                // O perfil é aplicado ao teclado, não só guardado.
+                keyboard.lights_set = true;
+                keyboard.side.set = true;
+                self.settings.keyboard = keyboard;
+                self.settings.profile = Some(p.name.clone());
+                self.keyboard_dirty = true;
+                self.profile_note = Some(Message {
+                    ok: true,
+                    text: tr!("Perfil \"{nome}\" aplicado.", nome = p.name),
+                });
+            }
+            Action::Overwrite(i) => {
+                let keyboard = self.settings.keyboard.clone();
+                if let Some(p) = self.settings.profiles.get_mut(i) {
+                    *p = Profile::new(p.name.clone(), &keyboard);
+                    self.settings.profile = Some(p.name.clone());
+                }
+            }
+            Action::Rename(i) => {
+                let name = self.profile_rename_text.trim().to_string();
+                let free = !self
+                    .settings
+                    .profiles
+                    .iter()
+                    .enumerate()
+                    .any(|(k, p)| k != i && p.name == name);
+                if let Some(p) = self.settings.profiles.get_mut(i) {
+                    if !name.is_empty() && free {
+                        if self.settings.profile.as_deref() == Some(p.name.as_str()) {
+                            self.settings.profile = Some(name.clone());
+                        }
+                        p.name = name;
+                    }
+                }
+                self.profile_rename = None;
+            }
+            Action::Export(i) => {
+                let Some(p) = self.settings.profiles.get(i) else {
+                    return;
+                };
+                if let Some(file) = rfd::FileDialog::new()
+                    .add_filter(t("Perfil do GMK87"), &["json"])
+                    .set_file_name(format!("{}.json", p.name))
+                    .save_file()
+                {
+                    let result = serde_json::to_string_pretty(p)
+                        .map_err(|e| e.to_string())
+                        .and_then(|json| std::fs::write(&file, json).map_err(|e| e.to_string()));
+                    self.profile_note = Some(match result {
+                        Ok(()) => Message {
+                            ok: true,
+                            text: tr!("Perfil salvo em {arquivo}.", arquivo = file.display()),
+                        },
+                        Err(e) => Message {
+                            ok: false,
+                            text: tr!("Não deu para exportar: {erro}", erro = e),
+                        },
+                    });
+                }
+                return;
+            }
+            Action::Delete(i) => {
+                if i < self.settings.profiles.len() {
+                    let gone = self.settings.profiles.remove(i);
+                    if self.settings.profile.as_deref() == Some(gone.name.as_str()) {
+                        self.settings.profile = None;
+                    }
+                }
+            }
+        }
+        self.save_settings();
+    }
+
+    fn import_profile(&mut self) {
+        let Some(file) = rfd::FileDialog::new()
+            .add_filter(t("Perfil do GMK87"), &["json"])
+            .pick_file()
+        else {
+            return;
+        };
+        let result = std::fs::read_to_string(&file)
+            .map_err(|e| e.to_string())
+            .and_then(|s| serde_json::from_str::<Profile>(&s).map_err(|e| e.to_string()));
+        self.profile_note = Some(match result {
+            Ok(mut p) => {
+                if self.settings.profiles.iter().any(|o| o.name == p.name) {
+                    p.name = tr!("{nome} (importado)", nome = p.name);
+                }
+                let text = tr!("Perfil \"{nome}\" importado.", nome = p.name);
+                self.settings.profiles.push(p);
+                self.save_settings();
+                Message { ok: true, text }
+            }
+            Err(e) => Message {
+                ok: false,
+                text: tr!("Arquivo recusado: {erro}", erro = e),
+            },
+        });
+    }
+}

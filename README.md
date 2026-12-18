@@ -47,7 +47,11 @@ Rust, sem instalador.
 | Macros pelo app | não | não | não | não | sim, também sem cabo |
 | Atualizar firmware pelo app, com volta | não | não | não | não | só no cabo |
 
-A **v6, a v7 e a v8 só foram testadas no simulador**: nunca foram gravadas num teclado. Os controles de luzes e de teclas
+A **v9** é a v8 com a **bateria**: o app mostra a porcentagem e se está carregando, no cabo e sem fio
+(comando `04 28`, que lê as mesmas variáveis que o firmware usa para desenhar o ícone de bateria).
+Antes dela, o app só sabe que está no cabo.
+
+A **v6, a v7, a v8 e a v9 só foram testadas no simulador**: nunca foram gravadas num teclado. Os controles de luzes e de teclas
 também foram conferidos só no simulador. As versões e a situação de cada uma estão em
 [`firmware/VERSOES.txt`](firmware/VERSOES.txt).
 
@@ -224,8 +228,9 @@ Sem uma cópia conferida dos desenhos do relógio, o app não deixa gravar o rel
 uma cópia de segurança com o firmware de fábrica e a flash, e com a versão atual confirmada. A nova
 reinicia em teste: **Confirmar esta versão** a deixa ficar; desligar antes (ou **Voltar à
 anterior**) volta à versão de antes. Gravar um firmware de fábrica também é possível, mas ele fica
-sem volta e apaga o outro banco ao ligar. A primeira instalação da v8 é pelo `gravador`, com os passos
-mostrados na página. O
+sem volta e apaga o outro banco ao ligar. A primeira instalação da v8 (ou da v9) é feita pelo
+assistente da página **Atualizações**, em etapas: cópia de segurança, volta ao firmware de fábrica,
+desligar e ligar o teclado (a única etapa manual), gravar e testar. O
 firmware de fábrica não deixa ler o chip: a cópia é feita depois da primeira instalação do firmware
 do projeto, enquanto o de fábrica continua no outro banco. A flash contém as chaves de pareamento:
 não compartilhe essas cópias.

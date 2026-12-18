@@ -5,6 +5,9 @@ use chrono::{Local, Timelike};
 use gmk87_proto::{Config, DisplayMode, Error, Result, Window, MIN_FRAME_DELAY_MS};
 use serde::{Deserialize, Serialize};
 
+use crate::i18n::t;
+use crate::tr;
+
 /// O que a tela do teclado mostra.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Target {
@@ -64,15 +67,15 @@ impl Layout {
     pub fn label(&self, index: u8) -> String {
         let n = usize::from(index) + 1;
         match self.screens.get(usize::from(index)) {
-            Some(s) if s.name.is_empty() => format!("Tela {n}"),
+            Some(s) if s.name.is_empty() => tr!("Tela {n}", n = n),
             Some(s) => format!("{n}. {}", s.name),
-            None => format!("Tela {n} (não gravada)"),
+            None => tr!("Tela {n} (não gravada)", n = n),
         }
     }
 
     pub fn target_label(&self, target: Target) -> String {
         match target {
-            Target::Clock => "Relógio do teclado".into(),
+            Target::Clock => t("Relógio do teclado").into(),
             Target::Screen(i) => self.label(i),
         }
     }
@@ -158,7 +161,7 @@ impl Layout {
     pub fn apply(&self, config: &mut Config, target: Target, step: u8) -> Result<()> {
         if !self.matches(config) {
             return Err(Error::InvalidValue(
-                "as imagens do teclado mudaram fora do app; clique em \"Ler de novo\"".into(),
+                t("as imagens do teclado mudaram fora do app; clique em \"Ler de novo\"").into(),
             ));
         }
         self.place(config, target, step)
@@ -172,9 +175,9 @@ impl Layout {
             Target::Screen(i) => {
                 let index = usize::from(i);
                 let Some(screen) = self.screens.get(index) else {
-                    return Err(Error::InvalidValue(format!(
-                        "a tela {} não está gravada no teclado",
-                        index + 1
+                    return Err(Error::InvalidValue(tr!(
+                        "a tela {n} não está gravada no teclado",
+                        n = index + 1
                     )));
                 };
                 config.set_window(self.window(index, step), self.total())?;

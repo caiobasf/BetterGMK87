@@ -7,9 +7,27 @@ use eframe::egui;
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
+use crate::i18n::{self, t, Language};
+
 /// Precisa ficar vivo enquanto o ícone deve aparecer.
 pub struct Tray {
     _icon: TrayIcon,
+    open: MenuItem,
+    exit: MenuItem,
+    /// Idioma em que os itens do menu estão escritos agora.
+    language: Language,
+}
+
+impl Tray {
+    /// Reescreve o menu quando o idioma da interface muda.
+    pub fn sync_language(&mut self) {
+        let now = i18n::current();
+        if now != self.language {
+            self.language = now;
+            self.open.set_text(t("Abrir GMK87 Screen"));
+            self.exit.set_text(t("Sair"));
+        }
+    }
 }
 
 /// Mostra a janela (de qualquer thread).
@@ -27,8 +45,8 @@ pub fn create(
     icon: &egui::IconData,
     quit: Arc<AtomicBool>,
 ) -> Result<Tray, String> {
-    let open = MenuItem::new("Abrir GMK87 Screen", true, None);
-    let exit = MenuItem::new("Sair", true, None);
+    let open = MenuItem::new(t("Abrir GMK87 Screen"), true, None);
+    let exit = MenuItem::new(t("Sair"), true, None);
     let menu = Menu::new();
     menu.append_items(&[&open, &PredefinedMenuItem::separator(), &exit])
         .map_err(|e| e.to_string())?;
@@ -70,5 +88,10 @@ pub fn create(
             show_window(&click_ctx);
         }
     }));
-    Ok(Tray { _icon: tray })
+    Ok(Tray {
+        _icon: tray,
+        open,
+        exit,
+        language: i18n::current(),
+    })
 }

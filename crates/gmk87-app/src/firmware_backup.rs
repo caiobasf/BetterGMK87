@@ -162,7 +162,7 @@ fn save_in(root: &Path, contents: &Contents, origin: &str) -> Result<PathBuf, St
         .transpose()?;
     if flash.is_none() && sistema.is_none() && bancos.is_empty() {
         let _ = std::fs::remove_dir(&dir);
-        return Err("nada para guardar".into());
+        return Err(crate::i18n::t("nada para guardar").into());
     }
     let manifest = Manifest {
         feita_em: now.format("%d/%m/%Y %H:%M").to_string(),
@@ -183,7 +183,7 @@ pub fn verify(dir: &Path, m: &Manifest) -> Result<(), String> {
     let check = |name: &str, crc: &str, len: Option<usize>| -> Result<(), String> {
         let data = std::fs::read(dir.join(name)).map_err(|e| format!("{name}: {e}"))?;
         if len.is_some_and(|l| l != data.len()) || crc_text(&data) != crc {
-            return Err(format!("{name} mudou depois da cópia"));
+            return Err(crate::tr!("{name} mudou depois da cópia", name = name));
         }
         Ok(())
     };
@@ -192,7 +192,7 @@ pub fn verify(dir: &Path, m: &Manifest) -> Result<(), String> {
         let img = std::fs::read(dir.join(&b.arquivo)).map_err(|e| format!("{}: {e}", b.arquivo))?;
         let crc = check_image(&img).map_err(|e| format!("{}: {e}", b.arquivo))?;
         if format!("{crc:08X}") != b.crc32 {
-            return Err(format!("{} mudou depois da cópia", b.arquivo));
+            return Err(crate::tr!("{name} mudou depois da cópia", name = b.arquivo));
         }
     }
     if let Some(f) = &m.flash {
@@ -256,9 +256,9 @@ pub fn scan_folder(dir: &Path) -> Result<Contents, String> {
         }
     }
     if c.flash.is_none() && c.system.is_none() && c.images.is_empty() {
-        return Err(format!(
-            "nenhum arquivo de cópia em {} (flash de 1 MB, firmware ou desenhos)",
-            dir.display()
+        return Err(crate::tr!(
+            "nenhum arquivo de cópia em {dir} (flash de 1 MB, firmware ou desenhos)",
+            dir = dir.display()
         ));
     }
     Ok(c)
@@ -317,7 +317,10 @@ mod tests {
             let flash = c.flash.expect("flash_1mb.bin");
             let banks: Vec<_> = BANKS.iter().filter_map(|&b| bank_in(&flash, b)).collect();
             assert!(banks.iter().any(|b| b.crc == 0x7A1B_C5FC), "V0105 na flash");
-            assert!(c.images.iter().any(|i| check_image(i).ok() == Some(0x7A1B_C5FC)));
+            assert!(c
+                .images
+                .iter()
+                .any(|i| check_image(i).ok() == Some(0x7A1B_C5FC)));
         }
         if let Ok(c) = scan_folder(&base.join("desenhos-originais")) {
             assert!(c.system.is_some());

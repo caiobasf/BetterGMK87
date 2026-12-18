@@ -1,9 +1,11 @@
-//! Página "Teclas": troca a função de uma tecla, na camada normal ou na do Fn.
+//! Página "Teclas": troca a função de uma tecla, na camada normal ou na do Fn, e as macros.
 
 use eframe::egui::{self, vec2, RichText};
 use gmk87_proto::project_store::macros::{self, Part};
 
 use crate::app::GmkApp;
+use crate::i18n::t;
+use crate::tr;
 use crate::worker::{Conn, Request};
 use crate::{board, keycodes, theme};
 
@@ -41,16 +43,16 @@ impl GmkApp {
     pub fn keys_page(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             for (layer, name) in [(0, "Sem Fn"), (1, "Com Fn apertado")] {
-                ui.selectable_value(&mut self.layer, layer, name);
+                ui.selectable_value(&mut self.layer, layer, t(name));
             }
             let n = self.settings.keyboard.remaps.len();
             if n > 0 {
                 ui.separator();
                 ui.label(match n {
-                    1 => "1 tecla trocada".to_string(),
-                    _ => format!("{n} teclas trocadas"),
+                    1 => t("1 tecla trocada").to_string(),
+                    _ => tr!("{n} teclas trocadas", n = n),
                 });
-                if ui.button("Restaurar todas").clicked() {
+                if ui.button(t("Restaurar todas")).clicked() {
                     self.settings.keyboard.remaps.clear();
                     self.keyboard_dirty = true;
                 }
@@ -59,20 +61,20 @@ impl GmkApp {
         if !self.can_remap() {
             ui.horizontal(|ui| {
                 if matches!(self.conn, Conn::Project { .. }) {
-                    ui.colored_label(theme::ORANGE, "As teclas ainda não foram lidas.");
-                    if ui.button("Ler agora").clicked() {
+                    ui.colored_label(theme::orange(), t("As teclas ainda não foram lidas."));
+                    if ui.button(t("Ler agora")).clicked() {
                         self.worker.send(Request::ReadKeys);
                     }
                 } else {
                     ui.colored_label(
-                        theme::ORANGE,
-                        "Trocar teclas precisa do teclado conectado, com o firmware do projeto.",
+                        theme::orange(),
+                        t("Trocar teclas precisa do teclado conectado, com o firmware do projeto."),
                     );
                 }
             });
         }
         if let Some(e) = &self.keyboard_error {
-            ui.colored_label(theme::RED, format!("O teclado não aceitou: {e}"));
+            ui.colored_label(theme::red(), tr!("O teclado não aceitou: {e}", e = e));
         }
         self.saved_note(ui);
         ui.add_space(4.0);
@@ -80,11 +82,11 @@ impl GmkApp {
         let Some(position) = self.key else {
             theme::card().show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.heading("Clique em uma tecla");
-                ui.weak("Depois escolha aqui o que ela faz. O ponto marca as teclas trocadas.");
+                ui.heading(t("Clique em uma tecla"));
+                ui.weak(t(
+                    "Depois escolha aqui o que ela faz. O ponto marca as teclas trocadas.",
+                ));
             });
-            ui.add_space(10.0);
-            self.macros_section(ui);
             return;
         };
         let code = self.key_code(self.layer, position);
@@ -99,19 +101,24 @@ impl GmkApp {
                 .set_key(self.layer, position, c, code);
             self.keyboard_dirty = true;
         }
-        ui.add_space(10.0);
-        self.macros_section(ui);
     }
 
     /// Com a v8, diz se os ajustes já foram salvos no teclado.
     pub fn saved_note(&self, ui: &mut egui::Ui) {
         let v8 = matches!(self.conn, Conn::Project { features2, .. } if features2.save());
         match (&self.keyboard_saved, v8) {
-            (Some(Ok(text)), true) => {
-                ui.colored_label(theme::GREEN, format!("Ajustes {text}; ficam ao desligar."));
+            (Some(Ok(time)), true) => {
+                let note = tr!(
+                    "Ajustes salvos no teclado às {time}; ficam ao desligar.",
+                    time = time
+                );
+                ui.colored_label(theme::green(), note);
             }
             (Some(Err(e)), true) => {
-                ui.colored_label(theme::RED, format!("Não deu para salvar no teclado: {e}"));
+                ui.colored_label(
+                    theme::red(),
+                    tr!("Não deu para salvar no teclado: {e}", e = e),
+                );
             }
             _ => {}
         }
@@ -126,8 +133,12 @@ impl GmkApp {
     }
 
     /// As 16 macros: texto que a tecla digita.
-    fn macros_section(&mut self, ui: &mut egui::Ui) {
-        theme::section(ui, "Macros", "cada uma digita um texto; ponha \"Macro N\" numa tecla acima");
+    pub fn macros_section(&mut self, ui: &mut egui::Ui) {
+        theme::section(
+            ui,
+            t("Macros"),
+            t("cada uma digita um texto; ponha \"Macro N\" numa tecla, na aba Teclas"),
+        );
         let editable = self.can_edit_macros();
         let decoded = macros::decode(self.macro_buffer.as_deref().unwrap_or(&[]));
         if self.macro_drafts.is_none() {
@@ -153,9 +164,9 @@ impl GmkApp {
             ui.set_width(ui.available_width());
             if !editable {
                 ui.colored_label(
-                    theme::ORANGE,
-                    "Editar macros precisa do firmware do projeto v8. As teclas de macro tocam o \
-                     que está gravado no teclado.",
+                    theme::orange(),
+                    t("Editar macros precisa do firmware do projeto v8. As teclas de macro tocam o \
+                     que está gravado no teclado."),
                 );
             }
             let Some(drafts) = self.macro_drafts.as_mut() else {
@@ -166,16 +177,18 @@ impl GmkApp {
                 .spacing([10.0, 6.0])
                 .show(ui, |ui| {
                     for (i, (text, free)) in drafts.iter_mut().enumerate() {
-                        ui.label(format!("Macro {}", i + 1));
+                        ui.label(tr!("Macro {n}", n = i + 1));
                         ui.horizontal(|ui| {
                             let edit = egui::TextEdit::singleline(text)
                                 .desired_width(360.0)
-                                .hint_text("vazia");
+                                .hint_text(t("vazia"));
                             ui.add_enabled(editable && *free, edit);
                             if !*free
                                 && ui
-                                    .add_enabled(editable, egui::Button::new("Trocar por texto"))
-                                    .on_hover_text("Esta tem ações além de texto (teclas apertadas, esperas)")
+                                    .add_enabled(editable, egui::Button::new(t("Trocar por texto")))
+                                    .on_hover_text(t(
+                                        "Esta tem ações além de texto (teclas apertadas, esperas)",
+                                    ))
                                     .clicked()
                             {
                                 text.retain(|_| false);
@@ -188,12 +201,17 @@ impl GmkApp {
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 write = ui
-                    .add_enabled(editable && self.busy.is_none(), theme::primary("Gravar macros"))
+                    .add_enabled(
+                        editable && self.busy.is_none(),
+                        theme::primary(t("Gravar macros")),
+                    )
                     .clicked();
                 ui.label(
-                    RichText::new("Só letras sem acento, números e sinais do teclado americano.")
-                        .small()
-                        .color(theme::MUTED),
+                    RichText::new(t(
+                        "Só letras sem acento, números e sinais do teclado americano.",
+                    ))
+                    .small()
+                    .color(theme::muted()),
                 );
             });
         });
@@ -227,21 +245,23 @@ impl GmkApp {
         let enabled = self.can_remap() && !is_fn;
         ui.horizontal(|ui| {
             ui.heading(if position == board::KNOB {
-                "Apertar o botão giratório".to_string()
+                t("Apertar o botão giratório").to_string()
             } else {
                 let factory = keycodes::FACTORY[usize::from(position)];
-                format!("Tecla {}", keycodes::long(factory))
+                tr!("Tecla {name}", name = keycodes::long(factory))
             });
-            ui.label(format!("faz: {}", keycodes::long(code)));
+            ui.label(tr!("faz: {name}", name = keycodes::long(code)));
             if let Some(r) = self.settings.keyboard.remap(self.layer, position) {
-                let text = format!("Restaurar ({})", keycodes::long(r.original));
+                let text = tr!("Restaurar ({name})", name = keycodes::long(r.original));
                 if ui.add_enabled(enabled, egui::Button::new(text)).clicked() {
                     *choice = Some(r.original);
                 }
             }
         });
         if is_fn {
-            ui.weak("A tecla Fn não pode ser trocada: sem ela, os atalhos do teclado somem.");
+            ui.weak(t(
+                "A tecla Fn não pode ser trocada: sem ela, os atalhos do teclado somem.",
+            ));
             return;
         }
         ui.add_space(4.0);
@@ -251,7 +271,7 @@ impl GmkApp {
                     let layout = egui::Layout::left_to_right(egui::Align::Center);
                     ui.allocate_ui_with_layout(vec2(150.0, 28.0), layout, |ui| {
                         ui.set_min_width(150.0);
-                        ui.weak(group);
+                        ui.weak(t(group));
                     });
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing = vec2(5.0, 5.0);
@@ -269,7 +289,7 @@ impl GmkApp {
                 let layout = egui::Layout::left_to_right(egui::Align::Center);
                 ui.allocate_ui_with_layout(vec2(150.0, 28.0), layout, |ui| {
                     ui.set_min_width(150.0);
-                    ui.weak("Macros");
+                    ui.weak(t("Macros"));
                 });
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = vec2(5.0, 5.0);
@@ -284,7 +304,7 @@ impl GmkApp {
                 });
             });
             let off = code == keycodes::NONE;
-            if ui.selectable_label(off, "Desligar esta tecla").clicked() {
+            if ui.selectable_label(off, t("Desligar esta tecla")).clicked() {
                 *choice = Some(keycodes::NONE);
             }
         });

@@ -21,6 +21,10 @@ pub const UPDATE_USAGE_PAGE: u16 = 0xFFEF;
 const REPORT: u8 = 0x05;
 /// V0111 de fábrica: ao ligar, apaga o outro banco (não há volta depois dele).
 pub const CRC_V0111: u32 = 0xB890_4DD7;
+/// V0105 de fábrica: o único de fábrica de que se sabe gravar outro firmware (como o `gravador`).
+pub const CRC_V0105: u32 = 0x7A1B_C5FC;
+/// Revisão USB que o V0105 mostra.
+pub const REVISION_V0105: u16 = 0x0105;
 
 /// Canal com a interface de atualização: pacotes de 64 bytes, com o report ID.
 pub trait UpdatePort {

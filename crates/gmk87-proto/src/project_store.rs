@@ -15,6 +15,7 @@ const SAVED: u8 = 0x24;
 const ERASE: u8 = 0x25;
 const TIME: u8 = 0x26;
 const BANKS: u8 = 0x27;
+const BATTERY: u8 = 0x28;
 
 /// Recursos da v8, no byte 12 da resposta ao `04 00`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -38,6 +39,25 @@ impl Features2 {
     pub fn banks(self) -> bool {
         self.0 & 16 != 0
     }
+    /// Nível e carga da bateria (v9, `04 28`).
+    pub fn battery(self) -> bool {
+        self.0 & 32 != 0
+    }
+}
+
+/// Bateria como o firmware a vê: as mesmas variáveis que ele usa para desenhar o ícone na tela.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Battery {
+    /// 0 a 100.
+    pub percent: u8,
+    pub charge: Charge,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Charge {
+    Discharging,
+    Charging,
+    Full,
 }
 
 fn request(port: &mut impl ViaPort, args: &[u8]) -> Result<[u8; VIA_PACKET]> {
@@ -155,6 +175,20 @@ pub fn banks(port: &mut impl ViaPort) -> Result<Banks> {
     })
 }
 
+/// Lê a bateria (v9). Só lê.
+pub fn battery(port: &mut impl ViaPort) -> Result<Battery> {
+    let r = request(port, &[COMMAND, BATTERY])?;
+    let charge = match r[6] {
+        1 => Charge::Charging,
+        2 => Charge::Full,
+        _ => Charge::Discharging,
+    };
+    Ok(Battery {
+        percent: r[5].min(100),
+        charge,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -185,10 +219,36 @@ mod tests {
         };
         let b = banks(&mut One(reply(0x07), Vec::new())).unwrap();
         assert!(b.can_update() && !b.testing());
-        assert_eq!((b.bank, b.crc, b.other_crc), (0x4_0000, 0x2EE7_8D02, Some(0x7A1B_C5FC)));
+        assert_eq!(
+            (b.bank, b.crc, b.other_crc),
+            (0x4_0000, 0x2EE7_8D02, Some(0x7A1B_C5FC))
+        );
         // 0C: em teste, a anterior está ativa e volta ao desligar.
         let b = banks(&mut One(reply(0x0C), Vec::new())).unwrap();
         assert!(b.testing() && !b.can_update());
+    }
+
+    #[test]
+    fn battery_reads_level_and_charge() {
+        let mut port = One(vec![4, 0x28, 0, 0, 0, 87, 1], Vec::new());
+        let b = battery(&mut port).unwrap();
+        assert_eq!(
+            b,
+            Battery {
+                percent: 87,
+                charge: Charge::Charging
+            }
+        );
+        assert_eq!(port.1[0][..2], [4, 0x28]);
+        // Valor fora da faixa não passa de 100.
+        let b = battery(&mut One(vec![4, 0x28, 0, 0, 0, 200, 2], Vec::new())).unwrap();
+        assert_eq!(
+            b,
+            Battery {
+                percent: 100,
+                charge: Charge::Full
+            }
+        );
     }
 
     #[test]
@@ -199,7 +259,10 @@ mod tests {
             .unwrap();
         let mut port = One(vec![4, 0x26, 0, 0, 0], Vec::new());
         set_time(&mut port, &now).unwrap();
-        assert_eq!(&port.1[0][..9], &[4, 0x26, 0x05, 0x47, 0x21, 0, 0x20, 0x12, 0x26]);
+        assert_eq!(
+            &port.1[0][..9],
+            &[4, 0x26, 0x05, 0x47, 0x21, 0, 0x20, 0x12, 0x26]
+        );
         let mut refused = One(vec![4, 0x26, 0, 0, 1], Vec::new());
         assert!(set_time(&mut refused, &now).is_err());
     }
@@ -210,7 +273,10 @@ mod tests {
         let s = save(&mut One(ok, Vec::new())).unwrap();
         assert_eq!((s.sequence, s.unchanged), (9, true));
         let bad = vec![4, 0x23, 0, 0, 3];
-        assert!(matches!(save(&mut One(bad, Vec::new())), Err(Error::Checksum(_))));
+        assert!(matches!(
+            save(&mut One(bad, Vec::new())),
+            Err(Error::Checksum(_))
+        ));
     }
 }
 
