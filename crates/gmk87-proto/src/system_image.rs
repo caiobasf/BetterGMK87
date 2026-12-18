@@ -205,7 +205,10 @@ mod tests {
         let mut img = SystemImage::parse(sample()).unwrap();
         assert_eq!(img.drawings().len(), 2);
         let digit = img.drawings()[1];
-        assert_eq!((digit.x, digit.y, digit.width, digit.height), (10, 20, 32, 56));
+        assert_eq!(
+            (digit.x, digit.y, digit.width, digit.height),
+            (10, 20, 32, 56)
+        );
         img.set_pixel(&digit, 3, 4, [255, 0, 0]);
         assert_eq!(img.pixel(&digit, 3, 4), [255, 0, 0]);
         img.move_to(digit.offset, 50, 60).unwrap();

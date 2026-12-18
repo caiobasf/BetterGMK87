@@ -68,13 +68,10 @@ const KNOWN: [(u32, &str, Origin); 12] = [
 
 /// Nome e origem de um firmware pelo CRC32.
 pub fn identify_firmware(crc: u32) -> (String, Origin) {
-    KNOWN
-        .iter()
-        .find(|(c, ..)| *c == crc)
-        .map_or_else(
-            || (format!("desconhecido {crc:08X}"), Origin::Unknown),
-            |(_, name, origin)| ((*name).to_string(), *origin),
-        )
+    KNOWN.iter().find(|(c, ..)| *c == crc).map_or_else(
+        || (format!("desconhecido {crc:08X}"), Origin::Unknown),
+        |(_, name, origin)| ((*name).to_string(), *origin),
+    )
 }
 
 /// Confere uma imagem de firmware do GMK87 por dentro e devolve o CRC32 dela (o mesmo que o
@@ -102,7 +99,8 @@ pub fn check_image(img: &[u8]) -> Result<u32> {
 /// Firmware no banco que começa em `start` de uma cópia da flash, se houver um inteiro.
 pub fn bank_in(flash: &[u8], start: usize) -> Option<BankImage> {
     let header = flash.get(start..start + 0x24)?;
-    let size = u32::from_le_bytes([header[0x18], header[0x19], header[0x1A], header[0x1B]]) as usize;
+    let size =
+        u32::from_le_bytes([header[0x18], header[0x19], header[0x1A], header[0x1B]]) as usize;
     if &header[0x21..0x24] != b"NLT" || !(0x1_0000..=0x3_F000).contains(&size) {
         return None;
     }
@@ -209,7 +207,10 @@ fn image_chunk(
         if checksum(&v) == before && fetch(port, start)? == before {
             return Ok(v);
         }
-        debug!(start, attempt, "trecho da memória de imagens não conferiu; de novo");
+        debug!(
+            start,
+            attempt, "trecho da memória de imagens não conferiu; de novo"
+        );
     }
     Err(Error::Checksum(format!(
         "trecho {start:#x} da memória de imagens"
@@ -224,7 +225,9 @@ pub fn read_images(
     mut progress: impl FnMut(usize),
 ) -> Result<Vec<u8>> {
     if !range.start.is_multiple_of(IMAGE_UNIT) {
-        return Err(Error::InvalidValue("começo fora de um bloco de 4 KB".into()));
+        return Err(Error::InvalidValue(
+            "começo fora de um bloco de 4 KB".into(),
+        ));
     }
     image_request(port, [COMMAND, 0x10, 0, 0])?;
     let mut read = || {

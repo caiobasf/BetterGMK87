@@ -46,7 +46,9 @@ impl UpdatePort for HidUpdate {
 
     fn read(&mut self, timeout: Duration) -> Result<Option<Vec<u8>>> {
         let mut r = [0; 64];
-        let ms = i32::try_from(timeout.as_millis()).unwrap_or(i32::MAX).max(1);
+        let ms = i32::try_from(timeout.as_millis())
+            .unwrap_or(i32::MAX)
+            .max(1);
         let n = self.0.read_timeout(&mut r, ms)?;
         Ok((n > 0).then(|| r[..n].to_vec()))
     }
@@ -113,9 +115,9 @@ pub fn running_crc(port: &mut impl UpdatePort) -> Result<u32> {
     let mut p = [0xFF; 64];
     p[..4].copy_from_slice(&[REPORT, 1, 0, 0]);
     port.write(&p)?;
-    let r = port
-        .read(Duration::from_secs(3))?
-        .ok_or_else(|| Error::InvalidValue("o teclado não respondeu à consulta de versão".into()))?;
+    let r = port.read(Duration::from_secs(3))?.ok_or_else(|| {
+        Error::InvalidValue("o teclado não respondeu à consulta de versão".into())
+    })?;
     if r.len() < 12 || r[..4] != [REPORT, 1, 8, 0] {
         return Err(Error::UnexpectedPacket(format!(
             "resposta à consulta de versão: {r:02x?}"

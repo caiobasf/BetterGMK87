@@ -121,7 +121,9 @@ impl Gradient {
 }
 
 fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
-    std::array::from_fn(|i| (f32::from(a[i]) + (f32::from(b[i]) - f32::from(a[i])) * t).round() as u8)
+    std::array::from_fn(|i| {
+        (f32::from(a[i]) + (f32::from(b[i]) - f32::from(a[i])) * t).round() as u8
+    })
 }
 
 /// Cor pura do matiz `h` (graus), que é como os LEDs mostram melhor.

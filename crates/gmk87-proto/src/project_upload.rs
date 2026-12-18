@@ -189,11 +189,23 @@ fn write_page(
     // Pedaços 0–14 cabem juntos na RAM.
     load_ram(port, &data[..IN_RAM], |f| step(f * 0.45))?;
     check_ram(port, IN_RAM, &data[..IN_RAM], page, "na chegada")?;
-    when_ready_with(port, &[COMMAND, SYSTEM_ERASE, page, 0, 0, key[0], key[1], key[2]])?;
+    when_ready_with(
+        port,
+        &[COMMAND, SYSTEM_ERASE, page, 0, 0, key[0], key[1], key[2]],
+    )?;
     for piece in 0..15u8 {
         when_ready_with(
             port,
-            &[COMMAND, SYSTEM_WRITE, page, piece, piece, key[0], key[1], key[2]],
+            &[
+                COMMAND,
+                SYSTEM_WRITE,
+                page,
+                piece,
+                piece,
+                key[0],
+                key[1],
+                key[2],
+            ],
         )?;
         step(0.45 + 0.3 * f32::from(piece + 1) / 15.0);
     }
@@ -201,7 +213,10 @@ fn write_page(
     let last = &data[IN_RAM..];
     load_ram(port, last, |f| step(0.75 + f * 0.1))?;
     check_ram(port, PIECE, last, page, "na chegada (fim)")?;
-    when_ready_with(port, &[COMMAND, SYSTEM_WRITE, page, 15, 0, key[0], key[1], key[2]])?;
+    when_ready_with(
+        port,
+        &[COMMAND, SYSTEM_WRITE, page, 15, 0, key[0], key[1], key[2]],
+    )?;
     // Relê da memória e confere.
     for (pos, part) in [
         (u16::from(page) * 16, &data[..IN_RAM]),

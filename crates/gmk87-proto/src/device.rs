@@ -211,7 +211,13 @@ pub fn summarize(list: &[HidInterface]) -> Vec<DeviceSummary> {
         d.config |= i.usage_page == CONFIG_USAGE_PAGE
             || (i.usage_page == 0 && i.interface_number == CONFIG_INTERFACE);
     }
-    out.sort_by_key(|d| (!d.is_candidate(), d.id.vendor_id != VENDOR_ID, d.name.to_lowercase()));
+    out.sort_by_key(|d| {
+        (
+            !d.is_candidate(),
+            d.id.vendor_id != VENDOR_ID,
+            d.name.to_lowercase(),
+        )
+    });
     out
 }
 

@@ -569,8 +569,8 @@ impl Worker {
         }
         *on = true;
         *next = Instant::now() + BATTERY_INTERVAL;
-        let result = open_project_on(wireless, self.device)
-            .and_then(|mut p| project_store::battery(&mut p));
+        let result =
+            open_project_on(wireless, self.device).and_then(|mut p| project_store::battery(&mut p));
         match self.note_project(result) {
             Ok(b) => {
                 debug!(?b, "bateria");
