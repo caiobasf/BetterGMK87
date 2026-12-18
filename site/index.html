@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BetterGMK87 — a better app for the Zuoya GMK87</title>
+  <meta name="description" content="Open-source Windows app for the Zuoya GMK87 keyboard: RGB lighting, key remapping, macros and a smarter 240×135 screen with many GIFs, instant switching, clocks and Claude Code status.">
+  <link rel="icon" type="image/png" href="img/icon.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="#">
+      <img src="img/icon.png" alt="" width="28" height="28">
+      <span>BetterGMK87</span>
+    </a>
+    <nav>
+      <a href="#demo" data-i18n="nav.demo">Demo</a>
+      <a href="#features" data-i18n="nav.features">Features</a>
+      <a href="#how" data-i18n="nav.how">How it works</a>
+      <a href="#start" data-i18n="nav.start">Get started</a>
+      <button class="lang" id="lang" type="button" aria-label="Português / English">PT</button>
+      <a class="gh" href="https://github.com/caiobasf/BetterGMK87">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="hero-text">
+        <p class="eyebrow" data-i18n="hero.eyebrow">Open source · Windows · Rust</p>
+        <h1 data-i18n="hero.title">Your GMK87, finally unlocked.</h1>
+        <p class="lead" data-i18n="hero.lead">BetterGMK87 replaces the stock software of the Zuoya GMK87 with a single, fast <code>.exe</code>: RGB lighting, key remapping, macros and a screen that does a lot more than show two GIFs.</p>
+        <div class="cta">
+          <a class="btn primary" href="#start" data-i18n="hero.cta1">Get started</a>
+          <a class="btn" href="#demo" data-i18n="hero.cta2">See it in action</a>
+        </div>
+        <ul class="facts">
+          <li><b>90</b> <span data-i18n="hero.f1">frames, split across as many screens as you want</span></li>
+          <li><b>~0.1 s</b> <span data-i18n="hero.f2">to switch screens, no re-upload</span></li>
+          <li><b>1</b> <span data-i18n="hero.f3">portable .exe, no installer</span></li>
+        </ul>
+      </div>
+      <div class="hero-board" aria-hidden="true">
+        <div class="board" id="board">
+          <div class="keys" id="keys"></div>
+          <div class="tft-wrap"><canvas class="tft small" id="tft-small" width="240" height="135"></canvas></div>
+          <div class="knob"></div>
+        </div>
+        <div class="effects" id="effects">
+          <button data-fx="wave" class="on" data-i18n="fx.wave">Wave</button>
+          <button data-fx="breathe" data-i18n="fx.breathe">Breathing</button>
+          <button data-fx="rainbow" data-i18n="fx.rainbow">Rainbow</button>
+          <button data-fx="static" data-i18n="fx.static">Static</button>
+          <button data-fx="off" data-i18n="fx.off">Off</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="demo" class="demo">
+      <h2 data-i18n="demo.title">The screen follows what you are doing</h2>
+      <p class="sub" data-i18n="demo.sub">Hook it up to Claude Code and the keyboard shows when it is working, when it needs your permission, and when it is done. Or switch screens yourself with a hotkey, from the tray or from the app.</p>
+      <div class="demo-grid">
+        <div class="terminal">
+          <div class="term-bar"><i></i><i></i><i></i><span>claude</span></div>
+          <pre id="term"></pre>
+        </div>
+        <div class="demo-screen">
+          <canvas class="tft big" id="tft-big" width="240" height="135"></canvas>
+          <div class="states" id="states">
+            <button data-state="working" data-i18n="state.working">Working</button>
+            <button data-state="waiting" data-i18n="state.waiting">Waiting for you</button>
+            <button data-state="idle" data-i18n="state.idle">Idle</button>
+            <button data-state="status" data-i18n="state.status">Usage status</button>
+            <button data-state="clock" data-i18n="state.clock">Clock</button>
+          </div>
+          <label class="auto"><input type="checkbox" id="auto" checked> <span data-i18n="demo.auto">Play automatically</span></label>
+        </div>
+      </div>
+    </section>
+
+    <section id="features">
+      <h2 data-i18n="feat.title">Everything the keyboard can do, in one place</h2>
+      <div class="cards">
+        <article class="card">
+          <h3 data-i18n="feat.screens.t">Screens without limits</h3>
+          <p data-i18n="feat.screens.d">Drop in GIFs, PNGs, JPGs or BMPs. Crop, zoom, rotate, trim GIFs and fit everything into the keyboard's 90 frames. Five GIFs, one photo and a status screen? Sure.</p>
+        </article>
+        <article class="card">
+          <h3 data-i18n="feat.switch.t">Instant switching</h3>
+          <p data-i18n="feat.switch.d">The keyboard only knows two slots. BetterGMK87 moves them around the stored frames, so any screen shows up in about 0.1 s, without uploading anything.</p>
+        </article>
+        <article class="card">
+          <h3 data-i18n="feat.light.t">Lighting</h3>
+          <p data-i18n="feat.light.d">All 18 effects with live animated previews, brightness, speed, single color or rainbow, per-key colors, gradients and the side LED.</p>
+        </article>
+        <article class="card">
+          <h3 data-i18n="feat.keys.t">Keys and macros</h3>
+          <p data-i18n="feat.keys.d">Remap any key and the knob, with and without Fn, on a keyboard drawn like the real one. Write the 16 text macros and save profiles.</p>
+        </article>
+        <article class="card">
+          <h3 data-i18n="feat.claude.t">Claude Code integration</h3>
+          <p data-i18n="feat.claude.d">One click installs the hooks. A status screen shows context use and the 5-hour and 7-day limits as bars, right on the keyboard.</p>
+        </article>
+        <article class="card">
+          <h3 data-i18n="feat.clock.t">Clocks</h3>
+          <p data-i18n="feat.clock.d">Restyle the keyboard's own clock with new palettes and digit styles, and sync the time with your PC.</p>
+        </article>
+        <article class="card">
+          <h3 data-i18n="feat.hotkeys.t">Hotkeys and tray</h3>
+          <p data-i18n="feat.hotkeys.d">Global shortcuts for next screen, previous screen or a specific one. The app lives quietly in the tray.</p>
+        </article>
+        <article class="card">
+          <h3 data-i18n="feat.extras.t">Extras</h3>
+          <p data-i18n="feat.extras.d">A key tester that lights up every key you press, a typing test with WPM and records, light and dark themes, English, Portuguese and Chinese.</p>
+        </article>
+        <article class="card">
+          <h3 data-i18n="feat.wireless.t">Wireless, with the project firmware</h3>
+          <p data-i18n="feat.wireless.d">An optional patched firmware adds screen switching and uploads over the 2.4 GHz receiver, battery level, settings saved on the keyboard and safe updates with rollback.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="how" class="how">
+      <h2 data-i18n="how.title">How it works</h2>
+      <div class="how-grid">
+        <div>
+          <h3 data-i18n="how.flow.t">One thread talks to the keyboard</h3>
+          <ol class="flow">
+            <li data-i18n="how.flow.1">You (window, hotkeys, tray) and Claude Code (hooks, through a named pipe) send requests to the app.</li>
+            <li data-i18n="how.flow.2">A single worker thread turns them into USB HID packets, one request at a time.</li>
+            <li data-i18n="how.flow.3">Every config write is read → modify → write: unknown bytes are kept as they were.</li>
+            <li data-i18n="how.flow.4">With the stock firmware, only packet sequences captured from the official app are sent, and tests compare them byte by byte with real captures.</li>
+          </ol>
+        </div>
+        <div>
+          <h3 data-i18n="how.mem.t">Switching screens without re-uploading</h3>
+          <p data-i18n="how.mem.d">Every image or GIF frame becomes a 240×135 RGB565 frame. All screens are stored back to back in 90 frames of keyboard memory. To show one, the app only changes where the slot starts and how many frames it has. Click a screen:</p>
+          <div class="strip" id="strip"></div>
+          <div class="strip-legend" id="strip-legend"></div>
+          <p class="strip-info" id="strip-info"></p>
+        </div>
+      </div>
+    </section>
+
+    <section id="start" class="start">
+      <h2 data-i18n="start.title">Get started</h2>
+      <div class="start-grid">
+        <div>
+          <h3 data-i18n="start.req.t">Requirements</h3>
+          <ul>
+            <li data-i18n="start.req.1">Windows 10 or 11, 64-bit.</li>
+            <li data-i18n="start.req.2">A Zuoya GMK87 on the USB cable (stock firmware up to V0105). With the project firmware, also over the 2.4 GHz receiver.</li>
+            <li data-i18n="start.req.3">Close the official app first: both would talk to the same interface.</li>
+          </ul>
+        </div>
+        <div>
+          <h3 data-i18n="start.build.t">Build from source</h3>
+          <pre class="code"><span class="c" data-i18n="start.build.c1"># Rust stable + Visual Studio Build Tools (C++ and Windows SDK)</span>
+git clone https://github.com/caiobasf/BetterGMK87
+cd BetterGMK87
+cargo build --release
+<span class="c" data-i18n="start.build.c2"># try it without a keyboard</span>
+target\release\gmk87-claude.exe --sim</pre>
+          <p class="note" data-i18n="start.build.note">Ready-made downloads are coming with the first release.</p>
+        </div>
+      </div>
+      <p class="warn" data-i18n="start.warn">Uploading images erases the images stored on the keyboard, and the keyboard cannot read them back: keep your files. The project firmware is optional and experimental; flashing firmware can brick a keyboard.</p>
+    </section>
+  </main>
+
+  <footer>
+    <p data-i18n="foot.1">BetterGMK87 is an independent project, not affiliated with Zuoya or Anthropic. Claude Code is a trademark of Anthropic.</p>
+    <p><a href="https://github.com/caiobasf/BetterGMK87">github.com/caiobasf/BetterGMK87</a></p>
+  </footer>
+
+  <script src="script.js"></script>
+</body>
+</html>
