@@ -11,7 +11,7 @@ image.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 
-# No Windows usa a implementação nativa em Rust (sem compilar a lib C do hidapi).
+# On Windows it uses the native Rust implementation (without compiling hidapi's C library).
 [target.'cfg(windows)'.dependencies]
 hidapi = { version = "2.6.7", default-features = false, features = ["windows-native"] }
 
@@ -19,5 +19,5 @@ hidapi = { version = "2.6.7", default-features = false, features = ["windows-nat
 hidapi = "2.6.7"
 
 [dev-dependencies]
-# Os pacotes de gravação de firmware são conferidos contra o gravador, testado no simulador.
+# The firmware flashing packets are checked against the gravador, tested in the simulator.
 gravador = { path = "../../firmware/ferramentas/gravador" }

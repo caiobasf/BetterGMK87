@@ -1,7 +1,7 @@
-//! Tela de status (M6): contexto e limites de uso do Claude Code numa imagem 240×135.
+//! Status screen (M6): Claude Code context and usage limits in a 240×135 image.
 //!
-//! Os números vêm da status line do Claude Code (`gmk87-claude statusline`), que repassa o
-//! JSON dela para o app pelo pipe.
+//! The numbers come from the Claude Code status line (`gmk87-claude statusline`), which forwards
+//! its JSON to the app through the pipe.
 
 use chrono::{DateTime, Local, TimeZone};
 use image::{Rgb, RgbImage};
@@ -21,14 +21,14 @@ const GREEN: Rgb<u8> = Rgb([80, 190, 90]);
 const YELLOW: Rgb<u8> = Rgb([230, 180, 50]);
 const RED: Rgb<u8> = Rgb([230, 80, 64]);
 
-/// Números de uso, como a status line manda.
+/// Usage numbers, as the status line sends them.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Usage {
-    /// Contexto usado, em %.
+    /// Context used, in %.
     pub context_pct: Option<f32>,
-    /// Limite de 5 horas usado, em %.
+    /// 5-hour limit used, in %.
     pub five_hour_pct: Option<f32>,
-    /// Quando o limite de 5 horas zera (segundos desde 1970, UTC).
+    /// When the 5-hour limit resets (seconds since 1970, UTC).
     pub five_hour_resets: Option<i64>,
     pub seven_day_pct: Option<f32>,
     pub seven_day_resets: Option<i64>,
@@ -36,7 +36,7 @@ pub struct Usage {
 }
 
 impl Usage {
-    /// Lê o JSON que o Claude Code manda para a status line. Campos ausentes ficam `None`.
+    /// Reads the JSON Claude Code sends to the status line. Missing fields become `None`.
     pub fn from_statusline(v: &Value) -> Self {
         let limit = |name: &str| v.get("rate_limits").and_then(|r| r.get(name));
         Self {
@@ -68,8 +68,8 @@ impl Usage {
         self.context_pct.is_none() && self.five_hour_pct.is_none() && self.seven_day_pct.is_none()
     }
 
-    /// Mudou o bastante para valer um novo envio? (Algum número andou `min_points` ou mais,
-    /// ou apareceu/sumiu.)
+    /// Did it change enough to justify a new upload? (Some number moved by `min_points` or
+    /// more, or appeared/disappeared.)
     pub fn differs(&self, other: &Usage, min_points: f32) -> bool {
         let far = |a: Option<f32>, b: Option<f32>| match (a, b) {
             (Some(a), Some(b)) => (a - b).abs() >= min_points,
@@ -81,7 +81,7 @@ impl Usage {
             || far(self.seven_day_pct, other.seven_day_pct)
     }
 
-    /// Linha curta para o terminal e para o painel.
+    /// Short line for the terminal and the panel.
     pub fn summary(&self) -> String {
         let pct = |p: Option<f32>| p.map_or("--".to_string(), |p| format!("{:.0}%", p));
         format!(
@@ -93,11 +93,11 @@ impl Usage {
     }
 }
 
-/// Quanto um número precisa andar para justificar um novo envio automático.
+/// How far a number must move to justify a new automatic upload.
 pub const MIN_POINTS: f32 = 2.0;
 
-/// Hora de mandar a tela de status de novo? `last` é o último envio (quando e com quais
-/// números).
+/// Time to send the status screen again? `last` is the last upload (when and with which
+/// numbers).
 pub fn refresh_due(
     interval: std::time::Duration,
     last: Option<(std::time::Instant, &Usage)>,
@@ -119,11 +119,11 @@ fn number(v: &Value) -> Option<f32> {
     v.as_f64().map(|n| n as f32).filter(|n| n.is_finite())
 }
 
-/// `resets_at` como segundos ou milissegundos desde 1970, ou texto ISO 8601.
+/// `resets_at` as seconds or milliseconds since 1970, or ISO 8601 text.
 fn timestamp(v: &Value) -> Option<i64> {
     if let Some(n) = v.as_f64() {
         let n = n as i64;
-        // Acima de ~ano 5000 em segundos, só pode ser milissegundos.
+        // Above ~year 5000 in seconds, it can only be milliseconds.
         return Some(if n > 100_000_000_000 { n / 1000 } else { n });
     }
     let text = v.as_str()?;
@@ -149,8 +149,8 @@ fn level_color(pct: f32) -> Rgb<u8> {
     }
 }
 
-/// Desenha a tela de status. `now` decide se o horário de reset é "hoje" (mostra a hora) ou
-/// outro dia (mostra a data).
+/// Draws the status screen. `now` decides whether the reset time is "today" (shows the time) or
+/// another day (shows the date).
 pub fn render(usage: &Usage, now: DateTime<Local>) -> RgbImage {
     let mut img = RgbImage::from_pixel(WIDTH, HEIGHT, BG);
     let reset = |ts: Option<i64>| -> Option<String> {
@@ -231,12 +231,12 @@ mod tests {
         assert_eq!(u.model.as_deref(), Some("Opus"));
         assert_eq!(u.summary(), "contexto 42% · 5h 13% · 7d 30%");
 
-        // Milissegundos também.
+        // Milliseconds too.
         assert_eq!(
             timestamp(&json!(1_765_000_000_000_i64)),
             Some(1_765_000_000)
         );
-        // Sem limites (plano sem rate_limits).
+        // No limits (plan without rate_limits).
         let u = Usage::from_statusline(&json!({"context_window": {"used_percentage": 5}}));
         assert_eq!(u.five_hour_pct, None);
         assert!(!u.is_empty());
@@ -263,10 +263,10 @@ mod tests {
         let min = std::time::Duration::from_secs(60);
         assert!(refresh_due(min, None, &a, t0));
         assert!(!refresh_due(min, None, &Usage::default(), t0));
-        // Cedo demais, mesmo tendo mudado.
+        // Too soon, even though it changed.
         assert!(!refresh_due(min, Some((t0, &a)), &b, t0 + min / 2));
         assert!(refresh_due(min, Some((t0, &a)), &b, t0 + min));
-        // Sem mudança, não envia nem depois do intervalo.
+        // No change: does not upload, even after the interval.
         assert!(!refresh_due(min, Some((t0, &a)), &a, t0 + 10 * min));
     }
 
@@ -282,13 +282,13 @@ mod tests {
         };
         let img = render(&u, now);
         assert_eq!(img.dimensions(), (WIDTH, HEIGHT));
-        // Barra do contexto: metade cheia (verde), metade vazia.
+        // Context bar: half full (green), half empty.
         let bar_y = 2 + GLYPH_H * 3 + 4 + 5;
         assert_eq!(*img.get_pixel(10, bar_y), GREEN);
         assert_eq!(*img.get_pixel(230, bar_y), TRACK);
-        // 5 horas em 95%: vermelho.
+        // 5 hours at 95%: red.
         assert_eq!(*img.get_pixel(10, 45 + bar_y), RED);
-        // 7 dias sem dado: trilho vazio.
+        // 7 days with no data: empty track.
         assert_eq!(*img.get_pixel(10, 90 + bar_y), TRACK);
     }
 }

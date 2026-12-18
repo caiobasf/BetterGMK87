@@ -1,10 +1,10 @@
-//! Relógio do próprio teclado, personalizado: parte da cópia dos desenhos originais
-//! (`backup/desenhos-originais/sistema_000000.bin`), troca a paleta de todos os desenhos e, se o
-//! usuário quiser, redesenha os algarismos. Os tamanhos ficam os mesmos dos originais, para o
-//! firmware continuar montando a tela igual.
+//! The keyboard's own clock, customized: starts from the copy of the stock graphics
+//! (`backup/desenhos-originais/sistema_000000.bin`), swaps the palette of every graphic and, if
+//! the user wants, redraws the digits. Sizes stay the same as the originals, so the firmware
+//! keeps composing the screen the same way.
 //!
-//! O resultado é uma cópia nova das páginas 0–3. Gravar no teclado depende do firmware do projeto
-//! (o comando original `0x24` é proibido no app).
+//! The result is a new copy of pages 0–3. Writing it to the keyboard depends on the project
+//! firmware (the stock `0x24` command is forbidden in the app).
 
 use std::path::PathBuf;
 
@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::font;
 use crate::i18n::t;
 
-/// Cores dos desenhos originais.
+/// Colors of the stock graphics.
 const ORIGINAL: Palette = Palette {
     background: [0, 117, 148],
     foreground: [197, 255, 246],
@@ -24,32 +24,32 @@ const ORIGINAL: Palette = Palette {
     detail: [205, 206, 164],
 };
 
-/// Onde ficam os desenhos do relógio na cópia (offset do cabeçalho). Conferido na cópia do
-/// teclado real (`docs/PESQUISA_HARDWARE.md`).
+/// Where the clock graphics sit in the copy (header offset). Checked against the copy taken
+/// from the real keyboard (`docs/PESQUISA_HARDWARE.md`).
 mod map {
     pub const BACKGROUND: usize = 0x00000;
-    /// Ícones de conexão (2.4G, BT1–3, cabo, vazio), 88×32 no canto.
+    /// Connection icons (2.4G, BT1–3, cable, empty), 88×32 in the corner.
     pub const CONNECTION: [usize; 6] = [0x0FD28, 0x11330, 0x12938, 0x13F40, 0x15548, 0x16B50];
-    /// Bateria, do raio (carregando) à cheia.
+    /// Battery, from the bolt (charging) to full.
     pub const BATTERY: [usize; 7] = [
         0x19978, 0x1A580, 0x1B188, 0x1BD90, 0x1C998, 0x1D5A0, 0x1E1A8,
     ];
-    /// Algarismos grandes da hora, 0–9 (32×56).
+    /// Large hour digits, 0–9 (32×56).
     pub const BIG: usize = 0x1EDB0;
     pub const BIG_STEP: usize = 0xE08;
     pub const COLON: usize = 0x27A00;
     pub const AM: usize = 0x28108;
     pub const PM: usize = 0x28590;
-    /// Meses, janeiro a dezembro (32×32).
+    /// Months, January to December (32×32).
     pub const MONTH: usize = 0x28A18;
     pub const MONTH_STEP: usize = 0x808;
-    /// Algarismos pequenos do dia, 0–9 (16×24).
+    /// Small day digits, 0–9 (16×24).
     pub const SMALL: usize = 0x2EA78;
     pub const SMALL_STEP: usize = 0x308;
 }
 
-/// Onde o firmware põe cada algarismo, somado ao x do desenho (estimado pelo lugar do dois-pontos;
-/// conferir no teclado).
+/// Where the firmware places each digit, added to the graphic's x (estimated from the colon's
+/// position; verify on the keyboard).
 const HOUR_SLOTS: [i32; 4] = [0, 32, 80, 112];
 const DAY_SLOTS: [i32; 2] = [0, 16];
 
@@ -57,9 +57,9 @@ const DAY_SLOTS: [i32; 2] = [0, 16];
 pub struct Palette {
     pub background: Rgb,
     pub foreground: Rgb,
-    /// AM/PM e bateria.
+    /// AM/PM and battery.
     pub accent: Rgb,
-    /// Enfeites do fundo.
+    /// Background decorations.
     pub detail: Rgb,
 }
 
@@ -130,18 +130,18 @@ pub const PALETTES: [(&str, Palette); 8] = [
     ),
 ];
 
-/// Desenho dos algarismos.
+/// Digit drawing style.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum DigitStyle {
     #[default]
     Original,
-    /// Só a borda dos originais.
+    /// Only the outline of the originals.
     Outline,
-    /// Os originais com sombra na cor de destaque.
+    /// The originals with a shadow in the accent color.
     Shadow,
-    /// Sete segmentos, de relógio digital.
+    /// Seven segments, like a digital clock.
     Segments,
-    /// Pixels grandes, a fonte da tela de status.
+    /// Large pixels, the status screen's font.
     Pixel,
 }
 
@@ -165,13 +165,13 @@ impl DigitStyle {
     }
 }
 
-/// O que o usuário escolheu.
+/// What the user picked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ClockFace {
     pub palette: Palette,
     pub digits: DigitStyle,
-    /// Mantém o traço, o quadrado e os tracinhos do fundo.
+    /// Keeps the line, the square and the small dashes of the background.
     pub decor: bool,
 }
 
@@ -185,7 +185,7 @@ impl Default for ClockFace {
     }
 }
 
-/// Onde o app guarda a cópia dos desenhos originais.
+/// Where the app keeps the copy of the stock graphics.
 pub fn original_path() -> PathBuf {
     crate::claude::app_dir()
         .join("relogio")
@@ -196,7 +196,7 @@ pub fn load_original() -> Option<SystemImage> {
     SystemImage::parse(std::fs::read(original_path()).ok()?).ok()
 }
 
-/// Lê uma cópia escolhida pelo usuário e guarda para as próximas vezes.
+/// Reads a copy picked by the user and stores it for next time.
 pub fn import_original(from: &std::path::Path) -> Result<SystemImage, String> {
     let bytes = std::fs::read(from).map_err(|e| e.to_string())?;
     let img = SystemImage::parse(bytes.clone()).map_err(|e| e.to_string())?;
@@ -218,7 +218,7 @@ fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
     })
 }
 
-/// Posição de `c` na reta `a`→`b` (0 a 1) e a distância até ela.
+/// Position of `c` along the line `a`→`b` (0 to 1) and its distance from that line.
 fn along(c: Rgb, a: Rgb, b: Rgb) -> (f32, f32) {
     let v: [f32; 3] = std::array::from_fn(|i| f32::from(b[i]) - f32::from(a[i]));
     let w: [f32; 3] = std::array::from_fn(|i| f32::from(c[i]) - f32::from(a[i]));
@@ -231,7 +231,7 @@ fn along(c: Rgb, a: Rgb, b: Rgb) -> (f32, f32) {
     (t, d)
 }
 
-/// Cor nova de um pixel: cada cor original (e as misturas das bordas) vira a da paleta nova.
+/// New color of a pixel: each original color (and the edge blends) maps to the new palette's.
 fn recolor(c: Rgb, to: &Palette) -> Rgb {
     let from = ORIGINAL;
     let lines = [
@@ -248,12 +248,12 @@ fn recolor(c: Rgb, to: &Palette) -> Rgb {
         .min_by(|a, b| a.0.total_cmp(&b.0));
     match best {
         Some((d, t, n)) if d < 48.0 => mix(to.background, n, t),
-        // Cores que não são da paleta (a bateria fraca, em vermelho) ficam.
+        // Colors outside the palette (the low battery, in red) are kept.
         _ => c,
     }
 }
 
-/// Máscara (0 a 1) da parte clara de um desenho original.
+/// Mask (0 to 1) of the light part of an original graphic.
 fn ink(img: &SystemImage, d: &Drawing) -> Vec<f32> {
     let mut out = Vec::with_capacity(usize::from(d.width) * usize::from(d.height));
     for y in 0..d.height {
@@ -265,7 +265,7 @@ fn ink(img: &SystemImage, d: &Drawing) -> Vec<f32> {
     out
 }
 
-/// Pinta pela cobertura de `inside`, com 4×4 amostras por pixel.
+/// Paints by the coverage of `inside`, with 4×4 samples per pixel.
 fn coverage(w: u16, h: u16, inside: impl Fn(f32, f32) -> bool) -> Vec<f32> {
     const SS: u16 = 4;
     let mut out = Vec::with_capacity(usize::from(w) * usize::from(h));
@@ -285,7 +285,7 @@ fn coverage(w: u16, h: u16, inside: impl Fn(f32, f32) -> bool) -> Vec<f32> {
     out
 }
 
-/// Segmentos acesos de cada algarismo: a, b, c, d, e, f, g.
+/// Lit segments of each digit: a, b, c, d, e, f, g.
 const SEGMENTS: [u8; 10] = [
     0b1111110, 0b0110000, 0b1101101, 0b1111001, 0b0110011, 0b1011011, 0b1011111, 0b1110000,
     0b1111111, 0b1111011,
@@ -293,14 +293,14 @@ const SEGMENTS: [u8; 10] = [
 
 fn segments(digit: usize, w: u16, h: u16) -> Vec<f32> {
     let (w, h) = (f32::from(w), f32::from(h));
-    // Nos algarismos pequenos, barras mais grossas para não sumirem.
+    // On the small digits, thicker bars so they don't vanish.
     let t = if w < 24.0 { w * 0.24 } else { w * 0.19 };
     let m = w * 0.1;
     let (l, r) = (m, w - m);
     let (top, mid, bottom) = (h * 0.07, h / 2.0, h * 0.93);
     let gap = t * 0.25;
     let on = SEGMENTS[digit];
-    // Cada segmento: barra com pontas em bisel.
+    // Each segment: a bar with beveled ends.
     let horizontal = |y: f32| {
         move |px: f32, py: f32| {
             let dy = (py - y).abs();
@@ -366,7 +366,7 @@ fn outline(mask: &[f32], w: u16, h: u16) -> Vec<f32> {
     out
 }
 
-/// Pixels de um algarismo (grande ou pequeno) no estilo escolhido.
+/// Pixels of a digit (large or small) in the chosen style.
 fn digit_pixels(
     img: &SystemImage,
     d: &Drawing,
@@ -406,7 +406,7 @@ fn digit_pixels(
         .collect()
 }
 
-/// Monta a cópia nova das páginas 0–3.
+/// Builds the new copy of pages 0–3.
 pub fn build(original: &SystemImage, face: &ClockFace) -> SystemImage {
     let mut img = original.clone();
     let p = face.palette;
@@ -452,7 +452,7 @@ pub fn build(original: &SystemImage, face: &ClockFace) -> SystemImage {
     img
 }
 
-/// Como o teclado deve mostrar a hora `now`, para a prévia.
+/// How the keyboard should show the time `now`, for the preview.
 pub fn preview(img: &SystemImage, now: NaiveDateTime) -> RgbImage {
     let mut out = RgbImage::new(240, 135);
     let mut put = |offset: usize, dx: i32| {
@@ -520,7 +520,7 @@ mod tests {
         assert_eq!(recolor(ORIGINAL.background, &p), p.background);
         assert_eq!(recolor(ORIGINAL.foreground, &p), p.foreground);
         assert_eq!(recolor(ORIGINAL.accent, &p), p.accent);
-        // Borda suavizada: meio caminho.
+        // Anti-aliased edge: halfway.
         let half = mix(ORIGINAL.background, ORIGINAL.foreground, 0.5);
         let n = recolor(half, &p);
         assert!(n[0] > 100 && n[0] < 160, "{n:?}");
@@ -532,7 +532,7 @@ mod tests {
         let eight = segments(8, 32, 56);
         let lit = |m: &[f32]| m.iter().filter(|&&v| v > 0.5).count();
         assert!(lit(&eight) > lit(&one) * 2);
-        // O "1" não acende o lado esquerdo.
+        // The "1" does not light the left side.
         assert!(one[30 * 32 + 4] < 0.1);
     }
 }

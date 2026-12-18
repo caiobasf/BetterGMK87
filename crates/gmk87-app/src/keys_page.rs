@@ -1,4 +1,4 @@
-//! Página "Teclas": troca a função de uma tecla, na camada normal ou na do Fn, e as macros.
+//! "Keys" page: changes a key's function, on the normal layer or the Fn layer, and the macros.
 
 use eframe::egui::{self, vec2, RichText};
 use gmk87_proto::project_store::macros::{self, Part};
@@ -18,7 +18,8 @@ impl GmkApp {
         }
     }
 
-    /// Função da tecla agora: a troca do usuário, a lida do teclado ou a de fábrica.
+    /// The key's current function: the user's remap, the one read from the keyboard or the
+    /// factory one.
     pub fn key_code(&self, layer: u8, position: u8) -> u16 {
         if let Some(r) = self.settings.keyboard.remap(layer, position) {
             return r.code;
@@ -103,7 +104,7 @@ impl GmkApp {
         }
     }
 
-    /// Com a v8, diz se os ajustes já foram salvos no teclado.
+    /// With v8, tells whether the settings have already been saved to the keyboard.
     pub fn saved_note(&self, ui: &mut egui::Ui) {
         let v8 = matches!(self.conn, Conn::Project { features2, .. } if features2.save());
         match (&self.keyboard_saved, v8) {
@@ -132,7 +133,7 @@ impl GmkApp {
         }
     }
 
-    /// As 16 macros: texto que a tecla digita.
+    /// The 16 macros: text that the key types.
     pub fn macros_section(&mut self, ui: &mut egui::Ui) {
         theme::section(
             ui,

@@ -1,22 +1,22 @@
-//! Teclas apertadas no teclado de verdade, para o teste de teclas: um gancho de teclado do
-//! Windows (`WH_KEYBOARD_LL`), ligado só enquanto a página de teste está aberta. Lê o código de
-//! varredura, que não depende do layout (ABNT2, US...), e o traduz para o código HID que o
-//! firmware usa. No modo de teste, com a janela do app em foco, segura as teclas para o Windows
-//! não reagir (Win, Alt+Tab, volume, Print).
+//! Keys pressed on the real keyboard, for the key test: a Windows keyboard hook
+//! (`WH_KEYBOARD_LL`), enabled only while the test page is open. It reads the scan code,
+//! which does not depend on the layout (ABNT2, US...), and translates it to the HID code the
+//! firmware uses. In test mode, with the app window focused, it swallows the keys so Windows
+//! does not react (Win, Alt+Tab, volume, Print).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use eframe::egui;
 
-/// Uma tecla apertada (`down`) ou solta, já em código HID.
+/// A key pressed (`down`) or released, already as a HID code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KeyEvent {
     pub hid: u16,
     pub down: bool,
 }
 
-/// Código HID pelo código de varredura (conjunto 1) e o bit de tecla estendida.
+/// HID code from the scan code (set 1) and the extended-key bit.
 pub fn hid_from_scan(scan: u32, extended: bool) -> Option<u16> {
     let code = match (extended, scan) {
         (false, 0x01) => 0x29,
@@ -94,16 +94,16 @@ pub fn hid_from_scan(scan: u32, extended: bool) -> Option<u16> {
     Some(code)
 }
 
-/// Teclas de mídia chegam sem código de varredura útil: pelo código virtual do Windows.
+/// Media keys arrive without a useful scan code: use the Windows virtual-key code instead.
 fn hid_from_vk(vk: u32) -> Option<u16> {
     Some(match vk {
-        0xAD => 0xA8, // mudo
+        0xAD => 0xA8, // mute
         0xAE => 0xAA, // volume -
         0xAF => 0xA9, // volume +
-        0xB0 => 0xAB, // próxima
-        0xB1 => 0xAC, // anterior
-        0xB2 => 0xAD, // parar
-        0xB3 => 0xAE, // tocar/pausar
+        0xB0 => 0xAB, // next
+        0xB1 => 0xAC, // previous
+        0xB2 => 0xAD, // stop
+        0xB3 => 0xAE, // play/pause
         _ => return None,
     })
 }
@@ -112,12 +112,12 @@ static EVENTS: Mutex<Vec<KeyEvent>> = Mutex::new(Vec::new());
 static CTX: Mutex<Option<egui::Context>> = Mutex::new(None);
 static SWALLOW: AtomicBool = AtomicBool::new(false);
 
-/// Segura as teclas (o Windows não as recebe) enquanto a janela do app estiver em foco.
+/// Swallows the keys (Windows does not receive them) while the app window is focused.
 pub fn set_swallow(on: bool) {
     SWALLOW.store(on, Ordering::Relaxed);
 }
 
-/// Teclas desde a última chamada.
+/// Keys since the last call.
 pub fn drain() -> Vec<KeyEvent> {
     EVENTS
         .lock()
@@ -139,12 +139,12 @@ mod imp {
 
     use super::{hid_from_scan, hid_from_vk, KeyEvent, CTX, EVENTS, SWALLOW};
 
-    /// Thread do gancho (0: desligado).
+    /// Hook thread (0: off).
     static THREAD: AtomicU32 = AtomicU32::new(0);
 
     fn app_in_focus() -> bool {
         let mut pid = 0u32;
-        // SAFETY: chamadas sem ponteiros guardados; `pid` vive até o fim.
+        // SAFETY: calls hold no pointers; `pid` lives until the end.
         unsafe {
             let window = GetForegroundWindow();
             if window.is_null() {
@@ -157,9 +157,10 @@ mod imp {
 
     unsafe extern "system" fn proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
         if code == HC_ACTION as i32 {
-            // SAFETY: com HC_ACTION, o Windows passa um KBDLLHOOKSTRUCT válido em `lparam`.
+            // SAFETY: with HC_ACTION, Windows passes a valid KBDLLHOOKSTRUCT in `lparam`.
             let info = unsafe { &*(lparam as *const KBDLLHOOKSTRUCT) };
-            // O Ctrl falso que o AltGr manda (código 0x21D) e teclas simuladas por programas ficam de fora.
+            // The fake Ctrl that AltGr sends (code 0x21D) and keys injected by programs are
+            // left out.
             let fake = info.scanCode & 0x200 != 0 || info.flags & LLKHF_INJECTED != 0;
             if !fake {
                 let extended = info.flags & LLKHF_EXTENDED != 0;
@@ -181,13 +182,13 @@ mod imp {
                 return 1;
             }
         }
-        // SAFETY: repassa o evento como manda a documentação do gancho.
+        // SAFETY: forwards the event as the hook documentation prescribes.
         unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) }
     }
 
-    /// Liga o gancho numa thread só dele, que só espera teclas. Na thread da janela, o Windows
-    /// desistia do gancho quando ela estava ocupada desenhando (com o app em foco, as teclas
-    /// se perdiam).
+    /// Installs the hook on a dedicated thread that only waits for keys. On the window thread,
+    /// Windows dropped the hook when that thread was busy drawing (with the app focused, keys
+    /// were lost).
     pub fn start() -> Result<(), String> {
         if THREAD.load(Ordering::Relaxed) != 0 {
             return Ok(());
@@ -196,7 +197,7 @@ mod imp {
         std::thread::Builder::new()
             .name("gancho-teclas".into())
             .spawn(move || {
-                // SAFETY: gancho global de baixo nível, criado e removido nesta thread.
+                // SAFETY: global low-level hook, created and removed on this thread.
                 let hook = unsafe {
                     SetWindowsHookExW(WH_KEYBOARD_LL, Some(proc), std::ptr::null_mut(), 0)
                 };
@@ -204,9 +205,9 @@ mod imp {
                     let _ = tx.send(Err(std::io::Error::last_os_error().to_string()));
                     return;
                 }
-                // SAFETY: só lê o número da thread atual.
+                // SAFETY: only reads the current thread's id.
                 let _ = tx.send(Ok(unsafe { GetCurrentThreadId() }));
-                // SAFETY: `msg` é um MSG zerado que o Windows preenche; o laço acaba no WM_QUIT.
+                // SAFETY: `msg` is a zeroed MSG that Windows fills in; the loop ends on WM_QUIT.
                 unsafe {
                     let mut msg: MSG = std::mem::zeroed();
                     while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {}
@@ -224,7 +225,7 @@ mod imp {
     pub fn stop() {
         let thread = THREAD.swap(0, Ordering::Relaxed);
         if thread != 0 {
-            // SAFETY: só posta uma mensagem para a thread do gancho, que então se encerra.
+            // SAFETY: only posts a message to the hook thread, which then exits.
             unsafe {
                 PostThreadMessageW(thread, WM_QUIT, 0, 0);
             }
@@ -232,7 +233,7 @@ mod imp {
     }
 }
 
-/// Liga o gancho (numa thread própria).
+/// Installs the hook (on its own thread).
 pub fn start(ctx: &egui::Context) -> Result<(), String> {
     if let Ok(mut c) = CTX.lock() {
         *c = Some(ctx.clone());
@@ -247,7 +248,7 @@ pub fn start(ctx: &egui::Context) -> Result<(), String> {
     }
 }
 
-/// Desliga o gancho e para de segurar as teclas.
+/// Removes the hook and stops swallowing keys.
 pub fn stop() {
     set_swallow(false);
     #[cfg(windows)]
@@ -263,17 +264,17 @@ mod tests {
     fn scan_codes_become_hid_codes() {
         assert_eq!(hid_from_scan(0x1E, false), Some(0x04)); // A
         assert_eq!(hid_from_scan(0x0B, false), Some(0x27)); // 0
-        assert_eq!(hid_from_scan(0x1D, true), Some(0xE4)); // Ctrl direito
-        assert_eq!(hid_from_scan(0x48, true), Some(0x52)); // seta para cima
+        assert_eq!(hid_from_scan(0x1D, true), Some(0xE4)); // right Ctrl
+        assert_eq!(hid_from_scan(0x48, true), Some(0x52)); // up arrow
         assert_eq!(hid_from_scan(0x37, true), Some(0x46)); // Print Screen
         assert_eq!(hid_from_scan(0x58, false), Some(0x45)); // F12
-        assert_eq!(hid_from_scan(0x48, false), None); // 8 do teclado numérico
+        assert_eq!(hid_from_scan(0x48, false), None); // numpad 8
         assert_eq!(hid_from_vk(0xAF), Some(0xA9));
     }
 
     #[test]
     fn every_factory_key_can_be_heard() {
-        // Toda função de fábrica das teclas desenhadas, menos o Fn, tem um código de varredura.
+        // Every factory function of the drawn keys, except Fn, has a scan code.
         let heard: Vec<u16> = (0..0x80u32)
             .flat_map(|s| [hid_from_scan(s, false), hid_from_scan(s, true)])
             .flatten()

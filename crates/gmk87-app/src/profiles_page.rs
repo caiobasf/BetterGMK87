@@ -1,6 +1,6 @@
-//! Página "Perfis": conjuntos de ajustes do teclado (luzes, LED lateral e teclas trocadas)
-//! guardados com um nome, para trocar de uma vez. Ficam nas configurações do app e podem ir e
-//! vir em arquivo `.json`.
+//! "Profiles" page: named sets of keyboard settings (lighting, side LED and remapped keys),
+//! so they can be switched all at once. They live in the app settings and can be exported to
+//! and imported from a `.json` file.
 
 use eframe::egui::{self, vec2, RichText};
 use gmk87_proto::lighting::PER_KEY;
@@ -11,11 +11,11 @@ use crate::i18n::t;
 use crate::keyboard_settings::KeyboardSettings;
 use crate::{effects, theme, tr};
 
-/// Um perfil guardado.
+/// A saved profile.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Profile {
     pub name: String,
-    /// Quando foi salvo, já formatado.
+    /// When it was saved, already formatted.
     pub saved: String,
     pub keyboard: KeyboardSettings,
 }
@@ -29,7 +29,7 @@ impl Profile {
         }
     }
 
-    /// Nome do efeito de luz do perfil.
+    /// Name of the profile's lighting effect.
     fn effect(&self) -> &'static str {
         let effect = self.keyboard.lighting().effect;
         if effect == PER_KEY {
@@ -41,7 +41,7 @@ impl Profile {
     }
 }
 
-/// Nome que ainda não existe na lista: "Perfil 1", "Perfil 2"...
+/// A name not yet in the list: "Perfil 1", "Perfil 2"...
 fn free_name(list: &[Profile]) -> String {
     (1..)
         .map(|n| tr!("Perfil {n}", n = n))
@@ -49,7 +49,7 @@ fn free_name(list: &[Profile]) -> String {
         .unwrap_or_default()
 }
 
-/// Ação pedida num cartão, feita depois de desenhar.
+/// Action requested on a card, performed after drawing.
 enum Action {
     Apply(usize),
     Overwrite(usize),
@@ -255,7 +255,7 @@ impl GmkApp {
                     return;
                 };
                 let mut keyboard = p.keyboard;
-                // O perfil é aplicado ao teclado, não só guardado.
+                // The profile is applied to the keyboard, not just stored.
                 keyboard.lights_set = true;
                 keyboard.side.set = true;
                 self.settings.keyboard = keyboard;

@@ -1,5 +1,5 @@
-//! Comandos `04 02` (confirmar) e `04 03` (voltar): em qualquer corte de energia, o banco que o chip
-//! escolher tem de ter um firmware inteiro, e o antigo tem de poder voltar.
+//! Commands `04 02` (confirm) and `04 03` (roll back): at any power cut, the bank the chip
+//! picks must hold a complete firmware, and the old one must be able to come back.
 
 use crate::cpu::{Cpu, Parada};
 use crate::flash::{sorteia, Fase, Flash};
@@ -9,7 +9,7 @@ pub(crate) const CONFIRMAR: [u8; 5] = [4, 2, b'S', b'I', b'M'];
 pub(crate) const VOLTAR: [u8; 5] = [4, 3, b'V', b'O', b'L'];
 
 impl Cenario {
-    /// Liga a imagem nova, manda o pedido (com corte opcional) e devolve a flash e a resposta.
+    /// Boots the new image, sends the request (with an optional cut) and returns the flash and the response.
     pub(crate) fn pede(
         &self,
         f: Flash,
@@ -41,7 +41,7 @@ impl Cenario {
         m[..MARCA] == self.nova[..MARCA] && m[MARCA + 1..] == self.nova[MARCA + 1..]
     }
 
-    /// Onde o chip ligaria, com a garantia de que ali há um firmware inteiro.
+    /// Where the chip would boot, with the guarantee that a complete firmware is there.
     pub(crate) fn liga_inteiro(&self, f: &Flash) -> Result<usize, String> {
         let b = self.banco_de_boot(f).ok_or("MORTO: nenhum banco ativo")?;
         let ok = if b == self.novo_em {
@@ -49,7 +49,7 @@ impl Cenario {
         } else {
             self.antigo_perfeito(f)
         };
-        // Único caso sem defesa, o mesmo da volta automática: marca lida 0x4B no meio do apagamento.
+        // The only undefended case, same as the automatic rollback: marker read as 0x4B in the middle of the erase.
         if ok || f.meio_apagado == Some(b) {
             Ok(b)
         } else {
@@ -57,7 +57,7 @@ impl Cenario {
         }
     }
 
-    /// De qualquer estado em que a nova liga, pedir a volta tem de dar no antigo perfeito.
+    /// From any state in which the new one boots, requesting the rollback must yield the old one, intact.
     fn volta_de(&self, f: Flash) -> Result<(), String> {
         let (f, r) = self.pede(f, &VOLTAR, None)?;
         if r != Some(0) || !self.antigo_perfeito(&f) || f.mem[self.novo_em + MARCA] == 0x4B {
@@ -76,7 +76,7 @@ pub fn testa(nova: &[u8], novo_em: usize, prefere: usize) -> Result<(), String> 
     };
     let mut s = 0xBEEF ^ (novo_em + prefere / 2) as u64;
 
-    // Palavra errada não faz nada.
+    // A wrong keyword does nothing.
     for ruim in [
         [4, 2, b'V', b'O', b'L'],
         [4, 3, b'S', b'I', b'M'],
@@ -85,7 +85,7 @@ pub fn testa(nova: &[u8], novo_em: usize, prefere: usize) -> Result<(), String> 
         let (f, r) = c.pede(c.recem_atualizado(), &ruim, None)?;
         assert_eq!((r, f.operacoes), (Some(1), 0));
     }
-    // Confirmar, religar três vezes, voltar.
+    // Confirm, reboot three times, roll back.
     let (mut f, r) = c.pede(c.recem_atualizado(), &CONFIRMAR, None)?;
     assert_eq!(r, Some(0));
     let ops_confirma = f.operacoes;
@@ -106,7 +106,7 @@ pub fn testa(nova: &[u8], novo_em: usize, prefere: usize) -> Result<(), String> 
     let ops_volta = f.operacoes;
     assert!(c.antigo_perfeito(&f) && c.liga_inteiro(&f)? == c.antigo_em());
 
-    // Cortes em todas as operações dos dois comandos.
+    // Cuts at every operation of both commands.
     let mut cortes = 0;
     for (pedido, total) in [(&CONFIRMAR, ops_confirma), (&VOLTAR, ops_volta)] {
         for op in 0..total {
@@ -120,7 +120,7 @@ pub fn testa(nova: &[u8], novo_em: usize, prefere: usize) -> Result<(), String> 
                 assert_eq!(r, None);
                 let onde = |e| format!("{pedido:?} operação {op} {fase:?}: {e}");
                 if c.liga_inteiro(&f).map_err(onde)? == novo_em {
-                    // A nova liga: ou confirmada, ou ainda em teste (e aí volta sozinha).
+                    // The new one boots: either confirmed, or still on trial (and then it rolls back on its own).
                     let (f, _) = c.liga(f, None).map_err(onde)?;
                     if c.liga_inteiro(&f).map_err(onde)? == novo_em {
                         c.volta_de(f).map_err(onde)?;
@@ -134,8 +134,9 @@ pub fn testa(nova: &[u8], novo_em: usize, prefere: usize) -> Result<(), String> 
     Ok(())
 }
 
-/// v8: sem firmware íntegro no outro banco, a imagem nunca se desativa. Ao ligar ela só se dá por
-/// confirmada (grava o próprio CRC no registro de confirmação); confirmar faz o mesmo; voltar recusa.
+/// v8: without an intact firmware in the other bank, the image never deactivates itself. At
+/// power-up it just considers itself confirmed (writes its own CRC to the confirmation record);
+/// confirm does the same; roll back is refused.
 pub fn sem_antigo(nova: &[u8]) -> Result<(), String> {
     let mut quebrado = antigo_falso(0x3A34, 13);
     quebrado[0x2345] ^= 4;
@@ -167,7 +168,7 @@ pub fn sem_antigo(nova: &[u8]) -> Result<(), String> {
             let (f, _) = c.liga(f, None)?;
             assert_eq!(f.operacoes, 0, "{nome}: gravou de novo ao religar");
             assert_eq!(c.banco_de_boot(&f), Some(novo_em));
-            // Cortes no registro de confirmação: a imagem continua ativa e se confirma depois.
+            // Cuts in the confirmation record: the image stays active and confirms itself later.
             for op in 0..total {
                 for fase in [Fase::Antes, Fase::Durante, Fase::Depois] {
                     let (f, cortou) =
@@ -179,7 +180,7 @@ pub fn sem_antigo(nova: &[u8]) -> Result<(), String> {
                     casos += 1;
                 }
             }
-            // Confirmar: dá certo e não encosta no outro banco; voltar: recusado.
+            // Confirm: succeeds and doesn't touch the other bank; roll back: refused.
             let (f, r) = c.pede(c.recem_atualizado(), &CONFIRMAR, None)?;
             assert_eq!(r, Some(0), "{nome}: confirmar");
             assert!(f.mem[a..a + 0x4_0000] == outro_antes[..] && f.mem[novo_em + MARCA] == 0x4B);

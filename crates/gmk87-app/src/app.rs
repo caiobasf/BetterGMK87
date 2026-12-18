@@ -1,7 +1,7 @@
-//! Janela principal: barra da janela desenhada pelo app, barra lateral (Luzes, Teclas, Tela e, no
-//! rodapé, Reportar problema e Configurações), teclado desenhado, barra de baixo (envio) e estado.
-//! As páginas ficam em `lights_page.rs`, `keys_page.rs`, `screens_page.rs`, `other_pages.rs`,
-//! `claude_page.rs`, `firmware_page.rs` e `report_page.rs`.
+//! Main window: title bar drawn by the app, sidebar (Lights, Keys, Screen and, at the bottom,
+//! Report a problem and Settings), the drawn keyboard, the bottom bar (upload) and status.
+//! The pages live in `lights_page.rs`, `keys_page.rs`, `screens_page.rs`, `other_pages.rs`,
+//! `claude_page.rs`, `firmware_page.rs` and `report_page.rs`.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -30,24 +30,24 @@ use crate::tray::Tray;
 use crate::worker::{Conn, Event, Request, UploadJob, WorkerHandle};
 use crate::{board, keycodes, theme, tr};
 
-/// Estimativa de envio, medida no spike S3: ~0,38 s apagando + ~2,3 s de dados por quadro.
+/// Upload estimate, measured in spike S3: ~0.38 s erasing + ~2.3 s of data per frame.
 const UPLOAD_SECS_PER_FRAME: f32 = 2.7;
 
 pub use crate::theme::{blue, green, orange, red};
 
-/// Nome do envio de telas (o mesmo que o worker usa).
+/// Name of the screen upload (the same one the worker uses).
 pub const UPLOAD: &str = "Envio";
-/// Nome da operação de gravar o relógio do teclado (o mesmo que o worker usa).
+/// Name of the operation that writes the keyboard clock (the same one the worker uses).
 pub const CLOCK_WRITE: &str = "Relógio do teclado";
-/// Nome da operação de cópia de segurança.
+/// Name of the backup operation.
 pub const BACKUP: &str = "Cópia de segurança";
-/// Nome da operação de gravar firmware.
+/// Name of the firmware write operation.
 pub const FLASH: &str = "Gravação do firmware";
-/// Nomes de confirmar a versão em teste e de voltar à do outro banco.
+/// Names for confirming the version under test and for going back to the other bank's version.
 pub const CONFIRM: &str = "Confirmar firmware";
 pub const ROLL_BACK: &str = "Voltar ao firmware anterior";
 
-/// Espera entre dois envios de luzes enquanto o usuário arrasta um controle.
+/// Wait between two lighting sends while the user drags a control.
 const KEYBOARD_INTERVAL: Duration = Duration::from_millis(60);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,7 +64,7 @@ pub enum Page {
 }
 
 impl Page {
-    /// Páginas de configuração do teclado, no alto da barra lateral.
+    /// Keyboard configuration pages, at the top of the sidebar.
     const MAIN: [Self; 6] = [
         Self::Lights,
         Self::Keys,
@@ -102,19 +102,19 @@ impl Page {
         }
     }
 
-    /// Página que configura o teclado: sem teclado reconhecido, não aparece. As configurações
-    /// abrem sempre (o tema e o "sobre" não dependem do teclado).
+    /// Page that configures the keyboard: without a recognized keyboard, it does not appear. The
+    /// settings always open (the theme and "about" do not depend on the keyboard).
     pub const fn needs_keyboard(self) -> bool {
         !matches!(self, Self::Report | Self::Settings)
     }
 
-    /// Página de informação e ajustes: cabe na janela, sem rolar.
+    /// Information and settings page: fits in the window, no scrolling.
     const fn fixed(self) -> bool {
         matches!(self, Self::Updates | Self::Report | Self::Settings)
     }
 }
 
-/// Abas da página "Tela".
+/// Tabs of the "Screen" page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScreenTab {
     List,
@@ -123,17 +123,17 @@ pub enum ScreenTab {
     Shortcuts,
 }
 
-/// Abas da página "Configurações".
+/// Tabs of the "Settings" page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingsTab {
     Keyboard,
     App,
 }
 
-/// Página e aba pelo nome dado em `--page`.
+/// Page and tab for the name given in `--page`.
 type Route = (Page, Option<ScreenTab>, Option<SettingsTab>);
 
-/// Aceita os nomes do menu de agora e os antigos ("Relógios", "Firmware"...).
+/// Accepts the current menu names and the old ones ("Relógios", "Firmware"...).
 fn route(name: &str) -> Option<Route> {
     let name = name.trim().to_lowercase();
     Some(match name.as_str() {
@@ -155,13 +155,13 @@ fn route(name: &str) -> Option<Route> {
     })
 }
 
-/// Largura da barra lateral.
+/// Sidebar width.
 const SIDEBAR_WIDTH: f32 = 224.0;
-/// Altura da barra da janela (arrastar, minimizar, maximizar, fechar).
+/// Height of the title bar (drag, minimize, maximize, close).
 const TITLE_HEIGHT: f32 = 38.0;
-/// Faixa da borda da janela que redimensiona.
+/// Width of the window border strip used for resizing.
 const RESIZE_EDGE: f32 = 5.0;
-/// Quanto tempo um aviso de sucesso fica à vista.
+/// How long a success notice stays visible.
 const TOAST_TIME: Duration = Duration::from_secs(6);
 
 pub struct Busy {
@@ -175,21 +175,21 @@ pub struct Message {
     pub text: String,
 }
 
-/// O que o `main` prepara antes de abrir a janela.
+/// What `main` prepares before opening the window.
 pub struct Startup {
     pub worker: WorkerHandle,
     pub settings: AppSettings,
     pub preload: [Option<PathBuf>; 2],
     pub tray: Option<Tray>,
-    /// Vira `true` quando o usuário escolhe "Sair" na bandeja.
+    /// Becomes `true` when the user picks "Quit" in the tray.
     pub quit: Arc<AtomicBool>,
-    /// Este processo recebe os hooks (é o dono do pipe).
+    /// This process receives the hooks (it owns the pipe).
     pub owns_pipe: bool,
-    /// Começar só com o ícone na bandeja.
+    /// Start with only the tray icon.
     pub background: bool,
-    /// Atalhos globais (ou o motivo de não haver).
+    /// Global hotkeys (or the reason there are none).
     pub hotkeys: Result<Hotkeys, String>,
-    /// Página inicial, pelo nome no menu.
+    /// Initial page, by its menu name.
     pub page: Option<String>,
 }
 
@@ -199,60 +199,60 @@ pub struct GmkApp {
     tray: Option<Tray>,
     quit: Arc<AtomicBool>,
     pub owns_pipe: bool,
-    /// Quadros em que ainda é preciso esconder a janela (o eframe a mostra após o 1º quadro).
+    /// Frames in which the window still has to be hidden (eframe shows it after the 1st frame).
     hide_frames: u8,
     pub page: Page,
     pub screen_tab: ScreenTab,
     pub settings_tab: SettingsTab,
     pub extras_tab: ExtrasTab,
     pub lights_tab: LightsTab,
-    /// Janela de escolher o tipo da animação nova, aberta.
+    /// The window for choosing the new animation's type is open.
     pub adding_animation: bool,
-    /// Teste de teclas e typing test (página Extras).
+    /// Key test and typing test (Extras page).
     pub key_test: KeyTest,
     pub typing: Option<crate::typing::Test>,
-    /// Luzes mandadas no lugar das do usuário (teste de teclas).
+    /// Lights sent in place of the user's own (key test).
     pub keyboard_override: Option<crate::keyboard_settings::KeyboardSettings>,
-    /// Borda da janela sob o cursor (redimensiona ao clicar).
+    /// Window edge under the cursor (resizes on click).
     edge: Option<(egui::viewport::ResizeDirection, egui::CursorIcon)>,
-    /// Texto do problema, na página "Reportar problema".
+    /// Text of the problem, on the "Report a problem" page.
     pub report_text: String,
-    /// Página "Perfis": nome do novo, o que está sendo renomeado e o último aviso.
+    /// "Profiles" page: name of the new one, which one is being renamed and the last notice.
     pub profile_name: String,
     pub profile_rename: Option<usize>,
     pub profile_rename_text: String,
     pub profile_note: Option<Message>,
-    /// Última verificação de versões e a página do quadro anterior (para agir ao entrar numa).
+    /// Last version check and the previous frame's page (to act when entering one).
     pub updates_checked: Option<chrono::DateTime<chrono::Local>>,
     last_page: Option<Page>,
-    /// Pedido de voltar às configurações de fábrica esperando confirmação.
+    /// Request to return to factory settings, waiting for confirmation.
     pub reset_confirm: bool,
     pub claude_status: Option<String>,
     pub hooks_status: Result<hooks::Status, String>,
     pub statusline_status: Result<statusline::Status, String>,
     pub hotkeys: Result<Hotkeys, String>,
     pub registered: Registered,
-    /// Últimos números da status line e a prévia da tela de status.
+    /// Latest status line numbers and the preview of the status screen.
     pub usage: Option<Usage>,
     pub usage_texture: Option<egui::TextureHandle>,
     pub status_message: Option<String>,
     pub conn: Conn,
     state: Option<DeviceState>,
-    /// Telas gravadas no teclado e a que aparece agora.
+    /// Screens stored on the keyboard and the one showing now.
     pub layout: Layout,
     current: Option<Target>,
-    /// As telas do teclado foram enviadas por este app (há cópia delas).
+    /// The keyboard's screens were uploaded by this app (a copy of them exists).
     pub recorded: bool,
     pub busy: Option<Busy>,
     pub message: Option<Message>,
-    /// Editor de imagem aberto (zoom, posição, trecho do GIF).
+    /// Image editor open (zoom, position, GIF range).
     pub editor: Option<crate::editor::Editor>,
-    /// Desde quando o aviso de `message` está à vista.
+    /// Since when the `message` notice has been visible.
     message_since: Option<Instant>,
-    /// Lista que o usuário está montando para enviar.
+    /// List the user is building to upload.
     pub drafts: Vec<Draft>,
     pub next_draft_id: u64,
-    /// O usuário já mexeu na lista (não trocar pela do teclado).
+    /// The user has already touched the list (do not replace it with the keyboard's).
     pub edited: bool,
     pub library_rect: Option<egui::Rect>,
     pub fit: Fit,
@@ -260,24 +260,24 @@ pub struct GmkApp {
     confirm_upload: bool,
     pub library: Library,
     pub clock: Instant,
-    /// Cor do pincel na pintura por tecla.
+    /// Brush color for per-key painting.
     pub paint: Rgb,
-    /// Tecla escolhida e camada, na página "Teclas".
+    /// Chosen key and layer, on the "Keys" page.
     pub key: Option<u8>,
     pub layer: u8,
-    /// Funções lidas do teclado, por camada.
+    /// Functions read from the keyboard, per layer.
     pub keymap: Option<Vec<Vec<u16>>>,
     pub keyboard_error: Option<String>,
-    /// Luzes ou teclas mudaram e ainda não foram mandadas nem salvas.
+    /// Lights or keys changed and have not yet been sent or saved.
     pub keyboard_dirty: bool,
     keyboard_sent: Instant,
     keyboard_unsaved: bool,
-    /// Janela "Selecionar dispositivo" aberta, a lista recebida e se mostra todos os aparelhos.
+    /// "Select device" window open, the list received and whether it shows all devices.
     device_picker: bool,
     pub devices: Option<Result<Vec<DeviceSummary>, String>>,
     all_devices: bool,
-    /// Relógio do teclado: cópia dos desenhos originais (`None` = ainda não procurada), a versão
-    /// montada, a prévia (para qual visual e minuto) e o último aviso.
+    /// Keyboard clock: copy of the original graphics (`None` = not looked up yet), the built
+    /// version, the preview (for which look and minute) and the last notice.
     pub face_original: Option<Result<gmk87_proto::system_image::SystemImage, String>>,
     pub face_built: Option<(
         crate::clock_face::ClockFace,
@@ -285,34 +285,35 @@ pub struct GmkApp {
     )>,
     pub face_preview: Option<((crate::clock_face::ClockFace, u32), egui::TextureHandle)>,
     pub face_note: Option<Message>,
-    /// Gravação do relógio esperando confirmação: os bytes e se é a volta ao original.
+    /// Clock write waiting for confirmation: the bytes and whether it is the revert to the original.
     pub face_confirm: Option<(Vec<u8>, bool)>,
-    /// Cópias de segurança no disco (`None` = ler de novo) e o último aviso sobre elas.
+    /// Backups on disk (`None` = read again) and the last notice about them.
     pub backups: Option<Vec<crate::firmware_backup::Backup>>,
     pub backup_note: Option<Message>,
-    /// Protocolo VIA do teclado e o buffer de macros lido; o texto em edição de cada macro.
+    /// The keyboard's VIA protocol and the macro buffer read; the text being edited for each macro.
     pub via_protocol: u16,
     pub macro_buffer: Option<Vec<u8>>,
-    /// Texto de cada macro e se dá para editar (as que têm ações além de texto ficam como estão).
+    /// Text of each macro and whether it can be edited (those with actions beyond text stay as
+    /// they are).
     pub macro_drafts: Option<Vec<(String, bool)>>,
-    /// Último resultado de salvar os ajustes no teclado (v8).
+    /// Last result of saving the settings to the keyboard (v8).
     pub keyboard_saved: Option<Result<String, String>>,
-    /// Bancos de firmware (v8) e a gravação esperando confirmação (imagem e nome).
+    /// Firmware banks (v8) and the firmware write waiting for confirmation (image and name).
     pub banks: Option<Result<gmk87_proto::project_store::Banks, String>>,
     pub flash_confirm: Option<(Vec<u8>, String)>,
-    /// O que o usuário digitou na confirmação da gravação.
+    /// What the user typed in the firmware write confirmation.
     pub flash_typed: String,
-    /// A gravação esperando confirmação é a primeira, a partir do firmware de fábrica.
+    /// The write waiting for confirmation is the first one, from the factory firmware.
     pub flash_factory: bool,
-    /// Assistente de instalação: já pediu a volta ao de fábrica; seguir sem cópia de segurança.
+    /// Install wizard: already asked to go back to the factory firmware; proceed without a backup.
     pub install_rolled: bool,
     pub install_skip_backup: bool,
-    /// Clicou no LED lateral desenhado: mostrar os ajustes dele.
+    /// Clicked the drawn side LED: show its settings.
     pub side_focus: bool,
-    /// Último erro ao aplicar o LED lateral.
+    /// Last error applying the side LED.
     pub side_error: Option<String>,
-    /// Bateria em %, quando o teclado informar. Nenhum firmware informa ainda: sem ela, o cartão
-    /// do teclado mostra só se está carregando (no cabo).
+    /// Battery in %, when the keyboard reports it. No firmware reports it yet: without it, the
+    /// keyboard card only shows whether it is charging (on the cable).
     pub battery: Option<gmk87_proto::project_store::Battery>,
 }
 
@@ -453,7 +454,7 @@ impl GmkApp {
             .send(Request::ClaudeSettings(self.settings.claude.clone()));
     }
 
-    /// Há um teclado reconhecido (qualquer firmware) ou o simulado.
+    /// A keyboard is recognized (any firmware) or the simulated one is in use.
     pub fn keyboard_ready(&self) -> bool {
         matches!(
             self.conn,
@@ -461,7 +462,7 @@ impl GmkApp {
         )
     }
 
-    /// O LED lateral muda na hora com esta conexão?
+    /// Does the side LED change immediately with this connection?
     pub fn side_live(&self) -> bool {
         matches!(
             self.conn,
@@ -473,35 +474,35 @@ impl GmkApp {
         matches!(self.conn, Conn::Connected | Conn::Simulated)
     }
 
-    /// Dá para trocar a tela?
+    /// Can the screen be switched?
     pub fn can_show(&self) -> bool {
         (self.online() || matches!(self.conn, Conn::Project { .. })) && self.busy.is_none()
     }
 
-    /// O que a tela do teclado mostra agora, se o app sabe.
+    /// What the keyboard's screen is showing now, if the app knows.
     pub fn current_target(&self) -> Option<Target> {
         self.current
     }
 
-    /// Dá para enviar imagens?
+    /// Can images be uploaded?
     pub fn can_upload(&self) -> bool {
         (self.online() || matches!(self.conn, Conn::Project { upload: true, .. }))
             && self.busy.is_none()
     }
 
-    /// Envio de quadros, do relógio ou cópia de segurança: não pode ser interrompido.
+    /// Frame upload, clock write or backup: cannot be interrupted.
     fn uploading(&self) -> bool {
         self.busy
             .as_ref()
             .is_some_and(|b| [UPLOAD, CLOCK_WRITE, BACKUP, FLASH].contains(&b.what.as_str()))
     }
 
-    /// Dá para regravar o relógio do teclado?
+    /// Can the keyboard clock be rewritten?
     pub fn can_write_clock(&self) -> bool {
         matches!(self.conn, Conn::Project { system: true, .. }) && self.busy.is_none()
     }
 
-    /// Dá para acertar a hora: firmware de fábrica no cabo ou o do projeto v8.
+    /// Can the time be set: factory firmware on the cable, or project firmware v8.
     pub fn can_sync_time(&self) -> bool {
         let v8 = matches!(self.conn, Conn::Project { features2, .. } if features2.time());
         (self.online() || v8) && self.busy.is_none()
@@ -518,7 +519,7 @@ impl GmkApp {
         if !self.recorded || self.edited {
             return;
         }
-        // Abre a lista com o que já está no teclado, para poder acrescentar ou tirar telas.
+        // Opens the list with what is already on the keyboard, so screens can be added or removed.
         if let Some(sent) = Sent::load(&dir) {
             self.drafts = sent
                 .screens
@@ -543,7 +544,7 @@ impl GmkApp {
                         self.keymap = None;
                     }
                     if conn != self.conn {
-                        // Outro firmware pode ter ligado: os bancos são lidos de novo.
+                        // A different firmware may have booted: the banks are read again.
                         self.banks = None;
                     }
                     self.conn = conn;
@@ -652,7 +653,7 @@ impl GmkApp {
         }
         tracing::info!(layout = ?layout_of(&screens), "envio pedido");
         self.message = None;
-        // Daqui em diante a lista é a do teclado.
+        // From here on, the list is the keyboard's.
         self.edited = false;
         self.worker.send(Request::Upload(Box::new(UploadJob {
             screens,
@@ -660,9 +661,9 @@ impl GmkApp {
         })));
     }
 
-    // ---- partes da janela ----
+    // ---- window parts ----
 
-    /// Estado da conexão: cor, texto curto e explicação.
+    /// Connection status: color, short text and explanation.
     pub fn connection(&self) -> (Color32, &'static str, String) {
         match &self.conn {
             Conn::Unknown => (theme::muted(), t("Procurando…"), String::new()),
@@ -710,7 +711,7 @@ impl GmkApp {
         }
     }
 
-    /// Há uma versão de firmware mais nova que a do teclado.
+    /// There is a firmware version newer than the keyboard's.
     fn update_available(&self) -> bool {
         let latest = &crate::firmware_versions::HISTORY[0];
         match self.conn {
@@ -720,7 +721,7 @@ impl GmkApp {
         }
     }
 
-    /// Ao entrar numa página: Atualizações confere as versões; Configurações lê os aparelhos.
+    /// On entering a page: Updates checks the versions; Settings reads the devices.
     fn entered(&mut self) {
         if self.last_page == Some(self.page) {
             return;
@@ -733,14 +734,14 @@ impl GmkApp {
         }
     }
 
-    /// Abre a lista de telas (depois de pôr uma tela nela).
+    /// Opens the screen list (after putting a screen into it).
     pub fn go_screens(&mut self) {
         self.page = Page::Screens;
         self.screen_tab = ScreenTab::List;
     }
 
-    /// Barra lateral: aparelho, páginas do teclado e, no rodapé, problema e configurações.
-    /// Sem teclado reconhecido, só o aparelho e o relato de problema.
+    /// Sidebar: device, keyboard pages and, at the bottom, problem report and settings.
+    /// With no recognized keyboard, only the device and the problem report.
     fn sidebar(&mut self, ui: &mut egui::Ui) {
         ui.add_space(10.0);
         self.device_block(ui);
@@ -782,7 +783,7 @@ impl GmkApp {
         });
     }
 
-    /// Barra da janela, no lugar da do Windows: marca, área de arrastar e os três botões.
+    /// Title bar, in place of Windows': brand, drag area and the three buttons.
     fn title_bar(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         let rect = ui.max_rect();
@@ -864,7 +865,7 @@ impl GmkApp {
         self.title_tools(ui, rect, right - 6.0);
     }
 
-    /// Configurações, idioma e tema, na barra da janela, à esquerda dos botões dela.
+    /// Settings, language and theme, in the title bar, to the left of its buttons.
     fn title_tools(&mut self, ui: &mut egui::Ui, rect: egui::Rect, right: f32) {
         let light = theme::is_light();
         let tools = [
@@ -939,7 +940,7 @@ impl GmkApp {
         }
     }
 
-    /// Borda da janela sob o cursor: sem a moldura do Windows, o app redimensiona sozinho.
+    /// Window edge under the cursor: without the Windows frame, the app handles resizing itself.
     fn find_edge(&mut self, ctx: &egui::Context) {
         use egui::viewport::ResizeDirection as Dir;
         use egui::CursorIcon as Cur;
@@ -975,7 +976,7 @@ impl GmkApp {
         });
     }
 
-    /// Cursor de redimensionar e início do redimensionamento (depois dos outros controles).
+    /// Resize cursor and the start of the resize (after the other controls).
     fn resize_window(&self, ctx: &egui::Context) {
         if let Some((dir, cursor)) = self.edge {
             ctx.set_cursor_icon(cursor);
@@ -985,7 +986,7 @@ impl GmkApp {
         }
     }
 
-    /// Por onde o teclado está ligado, quando está.
+    /// How the keyboard is connected, when it is.
     fn link(&self) -> Option<Icon> {
         match self.conn {
             Conn::Connected
@@ -998,8 +999,8 @@ impl GmkApp {
         }
     }
 
-    /// Cartão do aparelho, no alto da barra lateral: o ícone da conexão (USB, 2.4 GHz ou
-    /// Bluetooth), a bateria e o nome. Abre a escolha de dispositivo.
+    /// Device card, at the top of the sidebar: the connection icon (USB, 2.4 GHz or Bluetooth),
+    /// the battery and the name. Opens the device picker.
     fn device_block(&mut self, ui: &mut egui::Ui) {
         let (color, text, hint) = self.connection();
         let name = match (&self.conn, self.settings.device) {
@@ -1012,7 +1013,7 @@ impl GmkApp {
             _ => t("Nenhum teclado").to_string(),
         };
         let link = self.link();
-        // Com a v9 o teclado diz se está carregando; antes dela, no cabo, supõe que sim.
+        // With v9 the keyboard reports whether it is charging; before that, on the cable, assume it is.
         let charging = match self.battery {
             Some(b) => b.charge == gmk87_proto::project_store::Charge::Charging,
             None => link == Some(Icon::Usb),
@@ -1030,7 +1031,7 @@ impl GmkApp {
         let mut battery_note = String::new();
         match link {
             Some(icon) => {
-                // Ícone da conexão, na cor do estado (laranja: receptor sem resposta).
+                // Connection icon, in the status color (orange: receiver not answering).
                 let mark = egui::Rect::from_center_size(
                     egui::pos2(rect.left() + 19.0, top),
                     Vec2::splat(14.0),
@@ -1097,7 +1098,7 @@ impl GmkApp {
         self.device_picker = false;
     }
 
-    /// Janela com os aparelhos HID ligados, para usar um como teclado.
+    /// Window listing the connected HID devices, to use one as the keyboard.
     fn device_dialog(&mut self, ctx: &egui::Context) {
         if !self.device_picker {
             return;
@@ -1237,8 +1238,8 @@ impl GmkApp {
         }
     }
 
-    /// Sem teclado reconhecido: nenhuma configuração, só o pedido para conectar ou escolher o
-    /// aparelho, no meio da janela.
+    /// No recognized keyboard: no settings, only a prompt to connect or pick the device, in the
+    /// middle of the window.
     fn no_keyboard(&mut self, ui: &mut egui::Ui) {
         let (title, text) = match &self.conn {
             Conn::Unknown => (t("Procurando o teclado…"), String::new()),
@@ -1317,7 +1318,7 @@ impl GmkApp {
         });
     }
 
-    /// Explicação curta da página (e aba) aberta.
+    /// Short explanation of the open page (and tab).
     fn note(&self) -> &'static str {
         match self.page {
             Page::Lights => match self.lights_tab {
@@ -1357,7 +1358,7 @@ impl GmkApp {
         }
     }
 
-    /// Título da página com a explicação ao lado e, embaixo, as abas dela.
+    /// Page title with the explanation beside it and, below, its tabs.
     fn page_header(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             ui.label(RichText::new(self.page.label()).font(theme::legend(22.0)));
@@ -1410,7 +1411,7 @@ impl GmkApp {
         ui.add_space(6.0);
     }
 
-    /// Cartão do teclado: o que aparece nele agora, os comandos da tela e o envio.
+    /// Keyboard card: what it is showing now, the screen commands and the upload.
     fn keyboard_card(&mut self, ui: &mut egui::Ui, total: usize) {
         theme::card().show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -1430,7 +1431,7 @@ impl GmkApp {
         });
     }
 
-    /// O que aparece no teclado agora, e os comandos da tela.
+    /// What the keyboard is showing now, and the screen commands.
     fn show_now(&mut self, ui: &mut egui::Ui) {
         {
             let can_show = self.can_show();
@@ -1467,7 +1468,7 @@ impl GmkApp {
         }
     }
 
-    /// Imagem que está na tela do teclado, se o app a conhece.
+    /// Image currently on the keyboard's screen, if the app knows it.
     fn screen_texture(&self) -> Option<&egui::TextureHandle> {
         let Some(Target::Screen(i)) = self.current else {
             return None;
@@ -1480,10 +1481,10 @@ impl GmkApp {
             .texture(self.clock.elapsed().as_millis() as u64)
     }
 
-    /// O teclado desenhado, nas páginas em que ele é o controle.
+    /// The drawn keyboard, on the pages where it is the control.
     fn keyboard_view(&mut self, ui: &mut egui::Ui) {
-        // Deixa espaço para os controles embaixo.
-        // Menor que a página: o teclado é referência, os ajustes ficam à vista.
+        // Leaves room for the controls below.
+        // Smaller than the page: the keyboard is a reference, the settings stay in view.
         let room = ui.ctx().content_rect().height() * 0.36;
         let width = (ui.available_width() * 0.78)
             .min(860.0)
@@ -1520,13 +1521,13 @@ impl GmkApp {
         }
     }
 
-    /// Manda e salva luzes e teclas, sem uma mensagem por pixel arrastado.
+    /// Sends and saves lights and keys, without a message for every pixel dragged.
     fn drive_keyboard(&mut self, ctx: &egui::Context) {
         if self.keyboard_dirty && self.keyboard_sent.elapsed() >= KEYBOARD_INTERVAL {
             self.keyboard_dirty = false;
             self.keyboard_unsaved = true;
             self.keyboard_sent = Instant::now();
-            // Durante o teste de teclas, as luzes do teste; depois, as do usuário.
+            // During the key test, the test's lights; afterwards, the user's.
             let settings = Box::new(
                 self.keyboard_override
                     .clone()
@@ -1546,7 +1547,7 @@ impl GmkApp {
         }
     }
 
-    /// "Enviar para o teclado": o porquê de não poder fica na dica.
+    /// "Send to keyboard": the reason it may be unavailable goes in the tooltip.
     fn send_button(&mut self, ui: &mut egui::Ui, total: usize) {
         let over = total > MAX_TOTAL_FRAMES;
         let loading = self.drafts.iter().any(|d| d.slot.is_loading());
@@ -1583,7 +1584,7 @@ impl GmkApp {
         }
     }
 
-    /// Andamento do que não pode ser interrompido (envio, relógio, cópia, firmware).
+    /// Progress of what cannot be interrupted (upload, clock, backup, firmware).
     fn progress_bar(&mut self, ui: &mut egui::Ui) {
         let Some(busy) = self.busy.as_ref().filter(|_| self.uploading()) else {
             return;
@@ -1627,7 +1628,7 @@ impl GmkApp {
         ui.add(egui::ProgressBar::new(fraction).text(text).animate(true));
     }
 
-    /// Resultado do último pedido, num aviso no canto: some sozinho se deu certo.
+    /// Result of the last request, as a notice in the corner: disappears on its own if it succeeded.
     fn toast(&mut self, ctx: &egui::Context) {
         let Some(message) = &self.message else {
             self.message_since = None;
@@ -1721,7 +1722,7 @@ impl GmkApp {
         }
     }
 
-    /// Há algo que só funciona com o app aberto? Então fechar a janela só a esconde.
+    /// Is there anything that only works while the app is open? Then closing the window only hides it.
     fn needs_background(&self) -> bool {
         self.settings.claude.enabled
             || !self.settings.shortcuts.is_empty()
@@ -1734,7 +1735,7 @@ impl GmkApp {
 
     fn handle_close(&mut self, ctx: &egui::Context) {
         if self.uploading() {
-            // Fechar no meio do envio deixaria a tela sem imagens.
+            // Closing mid-upload would leave the screen without images.
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.message = Some(Message {
                 ok: false,
@@ -1799,7 +1800,7 @@ impl eframe::App for GmkApp {
             .show_separator_line(false)
             .show(ui, |ui| self.sidebar(ui));
         let bar = egui::Frame::new().fill(theme::sidebar());
-        // Envio de telas: o andamento fica no cartão da página Telas.
+        // Screen upload: the progress is shown in the Screens page card.
         let shown_in_card = list && self.busy.as_ref().is_some_and(|b| b.what == UPLOAD);
         if self.uploading() && !shown_in_card {
             egui::Panel::bottom("andamento")
@@ -1840,7 +1841,7 @@ impl eframe::App for GmkApp {
                 return;
             }
             if self.page.fixed() {
-                // Informação e ajustes: tudo à vista, sem rolar.
+                // Information and settings: everything in view, no scrolling.
                 match self.page {
                     Page::Updates => self.updates_page(ui),
                     Page::Report => self.report_page(ui),
@@ -1885,7 +1886,7 @@ impl eframe::App for GmkApp {
         self.drive_keyboard(&ctx);
         self.resize_window(&ctx);
 
-        // Anima as prévias e atualiza o tempo do envio.
+        // Animates the previews and updates the upload time.
         let next = if board {
             33
         } else if list {
@@ -1907,7 +1908,7 @@ impl eframe::App for GmkApp {
     }
 }
 
-/// Textura com pixels nítidos ao ampliar, como na tela do teclado.
+/// Texture with crisp pixels when scaled up, like the keyboard's screen.
 pub fn texture(ctx: &egui::Context, name: &str, img: &image::RgbImage) -> egui::TextureHandle {
     let size = [img.width() as usize, img.height() as usize];
     let image = egui::ColorImage::from_rgb(size, img.as_raw());
@@ -1929,8 +1930,8 @@ fn format_duration(d: Duration) -> String {
     }
 }
 
-/// Bateria desenhada a partir de `at` (centro à esquerda): o contorno, o nível e a %, ou o raio
-/// de carregando. Devolve a explicação para a dica.
+/// Battery drawn from `at` (left center): the outline, the level and the %, or the charging
+/// bolt. Returns the explanation for the tooltip.
 fn battery(p: &egui::Painter, at: egui::Pos2, percent: Option<u8>, charging: bool) -> String {
     let body = egui::Rect::from_min_size(egui::pos2(at.x, at.y - 5.5), Vec2::new(21.0, 11.0));
     let nub = egui::Rect::from_min_size(
@@ -1956,7 +1957,7 @@ fn battery(p: &egui::Painter, at: egui::Pos2, percent: Option<u8>, charging: boo
         p.rect_filled(level, 1.0, level_color);
     }
     if charging {
-        // Raio no meio da bateria.
+        // Bolt in the middle of the battery.
         let c = body.center();
         let bolt = [
             c + egui::vec2(1.2, -4.2),

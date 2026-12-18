@@ -1,14 +1,14 @@
-//! Atalhos globais (funcionam com o app em segundo plano).
+//! Global hotkeys (they work while the app is in the background).
 //!
-//! Uma thread registra as combinações com `RegisterHotKey` e fica no laço de mensagens dela.
-//! Trocar a lista manda os atalhos novos por um canal e acorda a thread com `WM_APP`.
+//! A thread registers the combinations with `RegisterHotKey` and sits in its own message loop.
+//! Replacing the list sends the new hotkeys over a channel and wakes the thread with `WM_APP`.
 
 use std::sync::mpsc;
 use std::time::Duration;
 
 use crate::shortcuts::{Action, Shortcut};
 
-/// Resultado do registro de cada atalho, na ordem da lista.
+/// Registration result of each hotkey, in list order.
 pub type Registered = Vec<Result<(), String>>;
 
 type Update = (Vec<Shortcut>, mpsc::Sender<Registered>);
@@ -19,7 +19,7 @@ pub struct Hotkeys {
 }
 
 impl Hotkeys {
-    /// Inicia a thread, ainda sem atalhos.
+    /// Starts the thread, with no hotkeys yet.
     #[cfg(windows)]
     pub fn start(on_press: impl Fn(Action) + Send + 'static) -> Result<Self, String> {
         use windows_sys::Win32::System::Threading::GetCurrentThreadId;
@@ -33,7 +33,7 @@ impl Hotkeys {
             .name("gmk87-atalhos".into())
             .spawn(move || {
                 let mut msg: MSG = unsafe { std::mem::zeroed() };
-                // Cria a fila de mensagens antes de contar o id, para nenhum aviso se perder.
+                // Create the message queue before publishing the id, so no wake-up is lost.
                 unsafe { PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_NOREMOVE) };
                 let _ = id_tx.send(unsafe { GetCurrentThreadId() });
 
@@ -61,7 +61,7 @@ impl Hotkeys {
         Err("atalhos globais só no Windows".into())
     }
 
-    /// Troca todos os atalhos.
+    /// Replaces all hotkeys.
     pub fn set(&self, list: &[Shortcut]) -> Registered {
         let (tx, rx) = mpsc::channel();
         let sent = self.tx.send((list.to_vec(), tx)).is_ok() && wake(self.thread_id);
@@ -82,7 +82,7 @@ fn wake(_thread_id: u32) -> bool {
     false
 }
 
-/// Solta os atalhos antigos e registra os novos. Precisa rodar na thread das mensagens.
+/// Releases the old hotkeys and registers the new ones. Must run on the message thread.
 #[cfg(windows)]
 fn replace(old: &[Shortcut], new: &[Shortcut]) -> Registered {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{

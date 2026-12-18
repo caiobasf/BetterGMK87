@@ -1,6 +1,6 @@
-"""Mostra o IL de métodos de um .exe .NET, sem executá-lo.
+"""Shows the IL of methods in a .NET .exe, without running it.
 
-uso: python -I il_metodo.py PASTA_LIBS ARQUIVO.exe TEXTO_DO_NOME
+usage: python -I il_metodo.py PASTA_LIBS ARQUIVO.exe TEXTO_DO_NOME
 """
 import sys
 sys.path.insert(0, sys.argv[1])

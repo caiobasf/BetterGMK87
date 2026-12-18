@@ -1,5 +1,5 @@
-//! Processador RV32IMC + as instruções Andes que o firmware usa, com a RAM, a flash mapeada em
-//! `0x20000000` e os registradores da flash. Instrução ou endereço desconhecido é erro, não palpite.
+//! RV32IMC processor + the Andes instructions the firmware uses, with RAM, flash mapped at
+//! `0x20000000` and the flash registers. An unknown instruction or address is an error, not a guess.
 
 use crate::flash::{Corte, Flash};
 
@@ -27,9 +27,9 @@ pub struct Cpu<'a> {
     dados: Vec<u8>,
     csr: Vec<u32>,
     pub flash: &'a mut Flash,
-    /// Banco de onde o chip ligou.
+    /// Bank the chip booted from.
     banco: u32,
-    /// Aceita registradores que o simulador não modela: guardam o que foi escrito (o relógio anda).
+    /// Accepts registers the simulator doesn't model: they keep whatever was written (the clock advances).
     pub solto: bool,
     regs: std::collections::HashMap<u32, u8>,
     pub relogio: u32,
@@ -48,7 +48,7 @@ impl<'a> Cpu<'a> {
         Cpu {
             x: [0; 32],
             pc: XIP,
-            // Lixo na RAM: nada pode depender de ela começar zerada.
+            // Garbage in RAM: nothing may depend on it starting zeroed.
             codigo: vec![0xA5; RAM_CODIGO as usize],
             dados: vec![0xA5; (FIM_DADOS - RAM_DADOS) as usize],
             csr: vec![0; 4096],
@@ -95,7 +95,7 @@ impl<'a> Cpu<'a> {
             0..RAM_CODIGO => self.codigo[a as usize] = v,
             RAM_DADOS..FIM_DADOS => self.dados[(a - RAM_DADOS) as usize] = v,
             0x8014_0100..=0x8014_0103 => self.flash.grava_reg(a & 3, v)?,
-            // Registradores do início do boot e do controlador de interrupções: sem efeito aqui.
+            // Early-boot and interrupt-controller registers: no effect here.
             0x8010_0C01 | 0xE400_0000..0xE400_0004 | 0xE420_0000..0xE420_0004 => {}
             0x8010_0000..0x8020_0000 if self.solto => {
                 self.regs.insert(a, v);
@@ -120,12 +120,12 @@ impl<'a> Cpu<'a> {
         Ok(())
     }
 
-    /// Executa até `pc` chegar em `fim`. Chamadas a `pular` voltam na hora.
+    /// Runs until `pc` reaches `fim`. Calls to `pular` return immediately.
     pub fn roda(&mut self, fim: u32, pular: &[u32]) -> Result<u32, Parada> {
         self.roda_ate(&[fim], pular)
     }
 
-    /// Como `roda`, com mais de um fim possível; devolve onde parou.
+    /// Like `roda`, with more than one possible end; returns where it stopped.
     pub fn roda_ate(&mut self, fins: &[u32], pular: &[u32]) -> Result<u32, Parada> {
         for _ in 0..60_000_000 {
             if fins.contains(&self.pc) {
@@ -270,8 +270,8 @@ impl<'a> Cpu<'a> {
                     }
                     2 | 3 => {
                         let (msb, lsb) = (b(w, 31, 26), b(w, 25, 20));
-                        // msb < lsb desloca para a esquerda: rs[lsb-msb:0] vai para rd[lsb:msb];
-                        // com msb 0, só o bit 0 vai para rd[lsb].
+                        // msb < lsb shifts left: rs[lsb-msb:0] goes to rd[lsb:msb];
+                        // with msb 0, only bit 0 goes to rd[lsb].
                         let (v, bits, desloca) = match msb {
                             _ if msb >= lsb => (b(v1, msb, lsb), msb - lsb + 1, 0),
                             0 => (v1 & 1, 1, lsb),
@@ -285,8 +285,8 @@ impl<'a> Cpu<'a> {
                     _ => return self.erro("instrução Andes", w),
                 }
             }
-            // Extensão DSP da Andes: rd ± rs1 × rs2. Confere com o uso no código (resto por 20 em
-            // 0x2001c6b8, índice × 20 em 0x2001c6d8).
+            // Andes DSP extension: rd ± rs1 × rs2. Matches how the code uses it (remainder by 20 at
+            // 0x2001c6b8, index × 20 at 0x2001c6d8).
             0x7F if f3 == 1 && f7 == 0x62 => {
                 self.x[rd] = self.x[rd].wrapping_add(v1.wrapping_mul(v2));
             }
@@ -344,7 +344,7 @@ impl<'a> Cpu<'a> {
     }
 }
 
-/// Instrução de 16 bits -> a equivalente de 32.
+/// 16-bit instruction -> its 32-bit equivalent.
 fn expande(h: u32) -> Option<u32> {
     let i_ = |imm: u32, rs1: u32, f3: u32, rd: u32, op: u32| {
         Some((imm & 0xFFF) << 20 | rs1 << 15 | f3 << 12 | rd << 7 | op)

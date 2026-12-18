@@ -1,40 +1,40 @@
-//! Montagem de pacotes de 64 bytes e leitura das respostas de 8 bytes (PROTOCOLO.md §2–§3).
+//! Building 64-byte packets and parsing 8-byte responses (PROTOCOLO.md §2–§3).
 
 use std::fmt;
 
 use crate::error::{Error, Result};
 
-/// Tamanho de um pacote enviado, com o report ID.
+/// Size of a sent packet, including the report ID.
 pub const PACKET_LEN: usize = 64;
-/// Tamanho de uma resposta, com o report ID.
+/// Size of a response, including the report ID.
 pub const RESPONSE_LEN: usize = 8;
-/// Report ID de todos os pacotes de configuração.
+/// Report ID of all config packets.
 pub const REPORT_ID: u8 = 0x04;
-/// Máximo de bytes de dados em um pacote.
+/// Maximum number of data bytes in a packet.
 pub const MAX_PAYLOAD: usize = 56;
-/// Maior posição representável (24 bits).
+/// Largest representable position (24 bits).
 pub const MAX_POSITION: u32 = 0x00FF_FFFF;
 
-/// Um pacote pronto para enviar.
+/// A packet ready to send.
 pub type Packet = [u8; PACKET_LEN];
 
-/// Comandos observados nas capturas do app oficial. Não existe variante para nada além disso.
+/// Commands observed in the official app's captures. There is no variant for anything else.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum Command {
-    /// Abre uma transação.
+    /// Opens a transaction.
     Init = 0x01,
-    /// Fecha a transação e aplica.
+    /// Closes the transaction and applies it.
     Commit = 0x02,
-    /// Lê 4 bytes do bloco de informações do aparelho.
+    /// Reads 4 bytes of the device's info block.
     ReadInfo = 0x03,
-    /// Lê 4 bytes da config.
+    /// Reads 4 bytes of the config.
     ReadConfig = 0x05,
-    /// Grava a config inteira.
+    /// Writes the entire config.
     WriteConfig = 0x06,
-    /// Envia um pedaço da imagem.
+    /// Sends a chunk of the image.
     FrameData = 0x21,
-    /// Inicia a sessão de envio de imagens.
+    /// Starts the image upload session.
     BeginUpload = 0x23,
 }
 
@@ -57,14 +57,14 @@ impl Command {
     }
 }
 
-/// Soma de 16 bits (com estouro) dos bytes 3..63.
+/// 16-bit (wrapping) sum of bytes 3..63.
 pub fn checksum(packet: &Packet) -> u16 {
     packet[3..]
         .iter()
         .fold(0u16, |acc, &b| acc.wrapping_add(u16::from(b)))
 }
 
-/// Monta um pacote: report ID, checksum, comando, tamanho, posição de 24 bits e dados.
+/// Builds a packet: report ID, checksum, command, length, 24-bit position and data.
 pub fn build_packet(command: Command, pos: u32, data: &[u8]) -> Result<Packet> {
     if data.len() > MAX_PAYLOAD {
         return Err(Error::PayloadTooLarge(data.len()));
@@ -76,7 +76,7 @@ pub fn build_packet(command: Command, pos: u32, data: &[u8]) -> Result<Packet> {
     let mut packet = [0u8; PACKET_LEN];
     packet[0] = REPORT_ID;
     packet[3] = command.code();
-    packet[4] = data.len() as u8; // <= 56, cabe em u8
+    packet[4] = data.len() as u8; // <= 56, fits in u8
     packet[5..8].copy_from_slice(&pos.to_le_bytes()[..3]);
     packet[8..8 + data.len()].copy_from_slice(data);
 
@@ -85,14 +85,14 @@ pub fn build_packet(command: Command, pos: u32, data: &[u8]) -> Result<Packet> {
     Ok(packet)
 }
 
-/// Resposta do teclado: eco dos bytes 0–3 enviados + 4 bytes de dados.
+/// Keyboard response: echo of the sent bytes 0–3 + 4 data bytes.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Response {
     raw: [u8; RESPONSE_LEN],
 }
 
 impl Response {
-    /// Interpreta os bytes lidos. Retorna `None` se não for uma resposta do canal de config.
+    /// Parses the bytes read. Returns `None` if it is not a response from the config channel.
     pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
         if bytes.len() < RESPONSE_LEN || bytes[0] != REPORT_ID {
             return None;
@@ -106,13 +106,13 @@ impl Response {
         self.raw[3]
     }
 
-    /// Bytes 4–7: dados de `ReadInfo`/`ReadConfig`; eco nos demais comandos.
+    /// Bytes 4–7: data from `ReadInfo`/`ReadConfig`; an echo for the other commands.
     pub fn data(&self) -> [u8; 4] {
         [self.raw[4], self.raw[5], self.raw[6], self.raw[7]]
     }
 
-    /// É o ACK deste pacote? Report ID, checksum e comando precisam bater. O checksum inclui a
-    /// posição, então isso também distingue leituras seguidas do mesmo comando.
+    /// Is this the ACK for this packet? Report ID, checksum and command must match. The checksum
+    /// includes the position, so this also tells apart consecutive reads of the same command.
     pub fn acknowledges(&self, sent: &Packet) -> bool {
         self.raw[..4] == sent[..4]
     }
@@ -128,7 +128,7 @@ impl fmt::Debug for Response {
     }
 }
 
-/// Bytes em hex separados por espaço, para logs.
+/// Space-separated hex bytes, for logs.
 pub fn hex(bytes: &[u8]) -> String {
     let mut s = String::with_capacity(bytes.len() * 3);
     for (i, b) in bytes.iter().enumerate() {
@@ -181,7 +181,7 @@ mod tests {
         assert_eq!(head(&cfg_2c, 8), from_hex("04 35 00 05 04 2c 00 00"));
     }
 
-    /// Pacotes de imagem do `sniffed-reports.txt` (ikkentim/gmk87-usb-reverse).
+    /// Image packets from `sniffed-reports.txt` (ikkentim/gmk87-usb-reverse).
     #[test]
     fn frame_data_packets_match_captures() {
         let red = [0xf8, 0x00].repeat(28);
@@ -199,7 +199,7 @@ mod tests {
 
     #[test]
     fn last_frame_packet_uses_third_position_byte() {
-        // Último pacote de um envio de 2 quadros (131 072 bytes): 32 bytes na posição 0x01ffe0.
+        // Last packet of a 2-frame upload (131 072 bytes): 32 bytes at position 0x01ffe0.
         let p = build_packet(Command::FrameData, 0x01ffe0, &[0; 32]).unwrap();
         assert_eq!(&p[3..8], &[0x21, 0x20, 0xe0, 0xff, 0x01]);
     }
@@ -230,7 +230,7 @@ mod tests {
         assert!(ok.acknowledges(&sent));
         assert_eq!(ok.data(), [0x00, 0x00, 0xf8, 0xff]);
 
-        // Mesma resposta de comando 0x05, mas de outra posição: não é o ACK.
+        // Same command 0x05 response, but from another position: not the ACK.
         let stale = Response::from_bytes(&from_hex("04 09 00 05 00 00 09 00")).unwrap();
         assert!(!stale.acknowledges(&sent));
     }

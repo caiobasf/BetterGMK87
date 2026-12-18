@@ -1,10 +1,10 @@
-//! Traduções: worker.
+//! Translations: worker.
 
 pub const TABLE: &[(&str, &str, &str)] = &[
-    // Nomes de operações que só aparecem em mensagens (os outros estão em app.rs).
+    // Operation names that only appear in messages (the others are in app.rs).
     ("Leitura", "Reading", "读取"),
     ("Acerto da hora", "Setting the time", "校准时间"),
-    // Mensagens de falha.
+    // Failure messages.
     (
         "{what} falhou: {erro}",
         "{what} failed: {erro}",
@@ -111,7 +111,7 @@ pub const TABLE: &[(&str, &str, &str)] = &[
         "only over the cable, with the project firmware",
         "只能通过数据线，并使用项目固件",
     ),
-    // Status do Claude e troca de telas.
+    // Claude status and screen switching.
     (
         "{estado} ({now}) — integração desligada",
         "{estado} ({now}) — integration off",

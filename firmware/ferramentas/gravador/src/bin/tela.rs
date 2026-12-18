@@ -1,9 +1,9 @@
-//! Fala com o firmware do projeto (VIA `0x04`), pelo cabo ou pelo receptor 2.4G.
+//! Talks to the project firmware (VIA `0x04`), over the cable or the 2.4G receiver.
 //!
-//! tela                                mostra quem responde e a tela atual
-//! tela confirmar                      a imagem passa a ficar ao religar (grava; só pelo cabo)
-//! tela voltar                         o V0105 volta ao religar (grava; só pelo cabo)
-//! tela MODO QUADROS0 QUADROS1 ATRASO  troca a tela até religar (campos em firmware/README.md)
+//! tela                                shows who responds and the current screen
+//! tela confirmar                      the image becomes the one kept after power-up (writes; cable only)
+//! tela voltar                         the V0105 comes back after power-up (writes; cable only)
+//! tela MODO QUADROS0 QUADROS1 ATRASO  switches the screen until power-off (fields in firmware/README.md)
 
 use std::time::{Duration, Instant};
 
@@ -13,7 +13,7 @@ struct Hid(hidapi::HidDevice);
 
 impl PortaVia for Hid {
     fn envia(&mut self, p: &[u8; 32]) -> Result<(), String> {
-        let mut b = [0; 33]; // byte 0 = report ID, que a interface não usa
+        let mut b = [0; 33]; // byte 0 = report ID, which the interface doesn't use
         b[1..].copy_from_slice(p);
         self.0.write(&b).map(|_| ()).map_err(|e| e.to_string())
     }

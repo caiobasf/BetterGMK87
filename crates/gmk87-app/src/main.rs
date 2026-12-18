@@ -1,19 +1,20 @@
-//! GMK87 Screen — controla a tela do teclado Zuoya GMK87.
+//! GMK87 Screen — controls the screen of the Zuoya GMK87 keyboard.
 //!
 //! ```text
-//! gmk87-claude [--sim | --sim-ausente] [--background] [--page NOME] [--slot0 ARQ] [--slot1 ARQ] [-v|-vv]
+//! gmk87-claude [--sim | --sim-ausente] [--background] [--page NAME] [--slot0 FILE] [--slot1 FILE] [-v|-vv]
 //! gmk87-claude event <working|waiting|idle>
 //! gmk87-claude hooks [status|install|remove]
 //! gmk87-claude statusline
 //! ```
 //!
-//! - `--sim`: teclado simulado; `--sim-ausente`, simulado mas desligado até escolher um dispositivo. `--slot0`/`--slot1`: já põe imagens na lista (nada é enviado sem
-//!   confirmação). `--background`: começa só com o ícone na bandeja.
-//! - `event`: usado pelos hooks do Claude Code. Avisa o app que está rodando (e o inicia em
-//!   segundo plano, se preciso). Sempre termina rápido e com código 0, para nunca atrapalhar
-//!   o Claude Code.
+//! - `--sim`: simulated keyboard; `--sim-ausente`: simulated but disconnected until a device is
+//!   chosen. `--slot0`/`--slot1`: put images in the list right away (nothing is sent without
+//!   confirmation). `--background`: starts with only the tray icon.
+//! - `event`: used by the Claude Code hooks. Notifies the running app (and starts it in the
+//!   background if needed). Always finishes quickly and with exit code 0, so it never gets in
+//!   the way of Claude Code.
 
-// Sem janela de console na versão final.
+// No console window in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
@@ -142,8 +143,8 @@ fn main() -> eframe::Result {
     }
     let _guard = logging::init(verbose);
 
-    // O pipe é a trava de instância única. As mensagens vão direto para a thread do teclado
-    // (sem depender da janela, que pode estar escondida).
+    // The pipe is the single-instance lock. Messages go straight to the keyboard thread
+    // (without depending on the window, which may be hidden).
     let ctx_slot: Arc<OnceLock<egui::Context>> = Arc::default();
     let worker_tx: Arc<OnceLock<mpsc::Sender<Request>>> = Arc::default();
     let server = {
@@ -195,8 +196,8 @@ fn main() -> eframe::Result {
     });
     let _ = worker_tx.set(worker.sender());
 
-    // Os atalhos só valem para a instância que recebe os hooks (no simulador, só sem outra
-    // aberta).
+    // Hotkeys only apply to the instance that receives the hooks (in the simulator, only when
+    // no other instance is open).
     let hotkeys = if owns_pipe {
         let tx = worker.sender();
         hotkey::Hotkeys::start(move |action| {
@@ -224,7 +225,7 @@ fn main() -> eframe::Result {
             .with_inner_size([1240.0, 880.0])
             .with_min_inner_size([940.0, 620.0])
             .with_drag_and_drop(true)
-            // A barra da janela é desenhada pelo app (arrastar, minimizar, maximizar e fechar).
+            // The window title bar is drawn by the app (drag, minimize, maximize and close).
             .with_decorations(false)
             .with_visible(!background),
         ..Default::default()
@@ -262,7 +263,7 @@ fn main() -> eframe::Result {
     result
 }
 
-/// `gmk87-claude event <estado>`: chamado pelos hooks. Retorna o código de saída.
+/// `gmk87-claude event <state>`: called by the hooks. Returns the exit code.
 fn run_event(state: Option<String>) -> i32 {
     let state: ClaudeState = match state.as_deref().map(str::parse) {
         Some(Ok(s)) => s,
@@ -282,7 +283,7 @@ fn run_event(state: Option<String>) -> i32 {
     match ipc::send(&message, Duration::from_millis(500)) {
         Ok(true) => 0,
         Ok(false) => {
-            // Nenhum app aberto: inicia em segundo plano e tenta de novo por alguns segundos.
+            // No app open: start it in the background and retry for a few seconds.
             if let Err(e) = spawn_background() {
                 eprintln!("aviso: não deu para iniciar o app: {e}");
                 return 0;
@@ -304,8 +305,8 @@ fn run_event(state: Option<String>) -> i32 {
     }
 }
 
-/// `gmk87-claude hooks [status|install|remove]`: o mesmo que os botões do painel, para
-/// scripts. Os hooks apontam para este executável. Retorna o código de saída.
+/// `gmk87-claude hooks [status|install|remove]`: the same as the panel buttons, for
+/// scripts. The hooks point to this executable. Returns the exit code.
 fn run_hooks(action: Option<&str>) -> i32 {
     let result = (|| -> std::io::Result<String> {
         let exe = std::env::current_exe()?;
@@ -363,8 +364,9 @@ fn run_hooks(action: Option<&str>) -> i32 {
     }
 }
 
-/// `gmk87-claude export-relogio SISTEMA.bin SAIDA.png`: folha com as prévias do relógio do teclado,
-/// uma linha por paleta e uma coluna por estilo de algarismo. Só lê a cópia dos desenhos.
+/// `gmk87-claude export-relogio SYSTEM.bin OUTPUT.png`: sheet with previews of the keyboard
+/// clock, one row per palette and one column per digit style. Only reads the copy of the
+/// drawings.
 fn export_clock_faces(from: &std::path::Path, out: &std::path::Path) -> anyhow::Result<()> {
     use clock_face::{ClockFace, DigitStyle, PALETTES};
     let original = gmk87_proto::system_image::SystemImage::parse(std::fs::read(from)?)?;
@@ -389,8 +391,8 @@ fn export_clock_faces(from: &std::path::Path, out: &std::path::Path) -> anyhow::
     Ok(())
 }
 
-/// `gmk87-claude export-anim PASTA`: grava as cenas do mascote do Claude como GIF (e uma folha com
-/// todos os quadros, `claude-quadros.png`, para revisar a arte).
+/// `gmk87-claude export-anim FOLDER`: writes the Claude mascot scenes as GIFs (and a sheet with
+/// all the frames, `claude-quadros.png`, to review the art).
 fn export_animations(dir: &std::path::Path) -> anyhow::Result<()> {
     use image::RgbImage;
 
@@ -458,7 +460,7 @@ fn run_statusline_admin(action: &str) -> i32 {
     }
 }
 
-/// O Claude Code manda um JSON no stdin; só o nome do evento interessa (para o log).
+/// Claude Code sends a JSON on stdin; only the event name matters (for the log).
 fn hook_event_from_stdin() -> Option<String> {
     use std::io::{IsTerminal, Read};
     let stdin = std::io::stdin();
@@ -486,7 +488,7 @@ fn spawn_background() -> std::io::Result<()> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        // Desligado do terminal do hook, para não morrer junto com ele.
+        // Detached from the hook's terminal, so it does not die along with it.
         const DETACHED_PROCESS: u32 = 0x0000_0008;
         const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
         cmd.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
@@ -494,7 +496,7 @@ fn spawn_background() -> std::io::Result<()> {
     cmd.spawn().map(|_| ())
 }
 
-/// Ícone da janela, da barra de tarefas e da bandeja (o do .exe vem do build.rs).
+/// Icon for the window, taskbar and tray (the .exe's own icon comes from build.rs).
 fn window_icon() -> Option<egui::IconData> {
     const PNG: &[u8] = include_bytes!("../../../assets/icon/gmk87-claude.png");
     match image::load_from_memory_with_format(PNG, image::ImageFormat::Png) {

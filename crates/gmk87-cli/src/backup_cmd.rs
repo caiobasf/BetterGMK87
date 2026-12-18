@@ -1,4 +1,4 @@
-//! `gmk87 backup`: salva o que dá para ler do teclado.
+//! `gmk87 backup`: saves whatever can be read from the keyboard.
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -41,7 +41,7 @@ fn hex(bytes: &[u8]) -> String {
     })
 }
 
-/// Só números e hexadecimal, então não há texto para escapar.
+/// Only numbers and hexadecimal, so there is no text to escape.
 fn to_json(when: &str, revision: u16, state: &DeviceState, via: &ViaBackup) -> String {
     let layers: Vec<_> = via
         .layers

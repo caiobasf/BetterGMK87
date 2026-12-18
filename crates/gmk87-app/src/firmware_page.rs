@@ -1,5 +1,5 @@
-//! Página "Atualizações": a versão no teclado e a mais recente, a atualização (ou o assistente da
-//! primeira instalação) e o histórico de versões.
+//! "Atualizações" (Updates) page: the version on the keyboard and the latest one, the update (or
+//! the first-install wizard) and the version history.
 
 use eframe::egui::{self, RichText};
 
@@ -13,14 +13,14 @@ use crate::theme;
 use crate::tr;
 use crate::worker::{Conn, Request};
 
-/// Marca das imagens com volta para qualquer firmware (v8 em diante).
+/// Marker of images that can switch back to any firmware (v8 onward).
 const AB_MARK: &[u8] = b"GMK87-AB1";
 
 fn has_mark(img: &[u8]) -> bool {
     img.windows(AB_MARK.len()).any(|w| w == AB_MARK)
 }
 
-/// Nome do firmware pelo CRC, no idioma atual.
+/// Firmware name by CRC, in the current language.
 pub fn firmware_name(crc: u32) -> String {
     let (name, _) = identify_firmware(crc);
     match name.strip_prefix("desconhecido ") {
@@ -30,8 +30,8 @@ pub fn firmware_name(crc: u32) -> String {
 }
 
 impl GmkApp {
-    /// Atualização de firmware. Antes da v8, o assistente de instalação; com ela, o estado dos
-    /// bancos, a versão em teste e a gravação de outra versão.
+    /// Firmware update. Before v8, the install wizard; with it, the state of the banks, the
+    /// version on trial and flashing another version.
     fn update_section(&mut self, ui: &mut egui::Ui) {
         let (ab, wireless) = match self.conn {
             Conn::Project {
@@ -158,7 +158,7 @@ impl GmkApp {
         });
     }
 
-    /// Por que não dá para gravar firmware agora (`None` = dá).
+    /// Why firmware can't be flashed right now (`None` = it can).
     fn flash_block(&mut self) -> Option<&'static str> {
         let (ab, wireless) = match self.conn {
             Conn::Project {
@@ -188,7 +188,7 @@ impl GmkApp {
         })
     }
 
-    /// Lê e confere um arquivo de firmware e abre a confirmação da gravação.
+    /// Reads and checks a firmware file and opens the flash confirmation.
     pub fn prepare_flash(&mut self, file: &std::path::Path, expected: Option<u32>) {
         let result = std::fs::read(file)
             .map_err(|e| e.to_string())
@@ -220,13 +220,13 @@ impl GmkApp {
         }
     }
 
-    /// Versão que está rodando: pelo CRC dos bancos (v8) ou pelo número que o firmware responde.
+    /// Version currently running: by the banks' CRC (v8) or by the number the firmware reports.
     pub fn is_running(&self, v: &Version) -> bool {
         if let Some(Ok(banks)) = &self.banks {
             return banks.crc == v.crc;
         }
         match self.conn {
-            // A v1 e a v1b respondem 1: marca só a mais nova das duas.
+            // v1 and v1b both report 1: mark only the newer of the two.
             Conn::Project { version, .. } => {
                 v.number == Some(version)
                     && HISTORY
@@ -239,8 +239,8 @@ impl GmkApp {
         }
     }
 
-    /// Todas as versões numa lista curta: o resumo de cada uma aparece sob o cursor. Com a v8,
-    /// dá para gravar qualquer versão do projeto daqui.
+    /// All versions in a short list: each one's summary appears under the cursor. With v8,
+    /// any project version can be flashed from here.
     fn history_list(&mut self, ui: &mut egui::Ui) {
         theme::eyebrow(ui, t("Histórico de versões"));
         ui.add_space(2.0);
@@ -305,7 +305,7 @@ impl GmkApp {
         }
     }
 
-    /// Confirma a gravação de firmware: o usuário digita GRAVAR.
+    /// Confirms the firmware flash: the user types GRAVAR (the Portuguese word for "flash").
     pub fn flash_confirm_dialog(&mut self, ctx: &egui::Context) {
         let Some((img, label)) = &self.flash_confirm else {
             return;
@@ -382,17 +382,18 @@ impl GmkApp {
         }
     }
 
-    /// Cópias no disco (lidas uma vez e de novo depois de cada cópia nova).
+    /// Backups on disk (read once, and again after each new backup).
     pub fn backups(&mut self) -> &[Backup] {
         self.backups.get_or_insert_with(firmware_backup::list)
     }
 
-    /// Há uma cópia conferida dos desenhos do sistema (para poder regravar o relógio).
+    /// There is a verified backup of the system graphics (so the clock can be rewritten).
     pub fn has_system_backup(&mut self) -> bool {
         self.backups().iter().any(Backup::has_system)
     }
 
-    /// Confere de novo o teclado e as cópias: ao abrir a página e em "Verificar agora".
+    /// Re-checks the keyboard and the backups: on opening the page and on "Verificar agora"
+    /// (check now).
     pub fn check_updates(&mut self) {
         self.banks = None;
         self.backups = None;
@@ -402,7 +403,7 @@ impl GmkApp {
         }
     }
 
-    /// No topo: a versão no teclado, a mais recente e se há atualização.
+    /// At the top: the version on the keyboard, the latest one and whether an update exists.
     fn updates_hero(&mut self, ui: &mut egui::Ui) {
         let ab = matches!(self.conn, Conn::Project { features2, .. } if features2.ab());
         if ab && self.banks.is_none() && self.busy.is_none() {
@@ -411,7 +412,7 @@ impl GmkApp {
         }
         let latest = &HISTORY[0];
         let current = HISTORY.iter().find(|v| self.is_running(v));
-        // "v8": o nome curto; corta o "Projeto " antes de traduzir.
+        // "v8": the short name; strips the "Projeto " prefix before translating.
         let short = |name: &'static str| t(name.trim_start_matches("Projeto ")).to_string();
         let link = match self.conn {
             Conn::Project { wireless: true, .. } => t("pelo 2.4 GHz"),
@@ -525,8 +526,8 @@ impl GmkApp {
         });
     }
 
-    /// Página "Atualizações": o topo com as versões e, embaixo, a atualização (ou o assistente
-    /// da primeira instalação) ao lado do histórico. Cabe na janela, sem rolar.
+    /// "Atualizações" (Updates) page: the top with the versions and, below, the update (or the
+    /// first-install wizard) next to the history. Fits in the window, without scrolling.
     pub fn updates_page(&mut self, ui: &mut egui::Ui) {
         self.updates_hero(ui);
         ui.add_space(16.0);
@@ -569,7 +570,7 @@ impl GmkApp {
         });
     }
 
-    /// Junta uma cópia feita fora do app (por exemplo, pelo `copia.exe`).
+    /// Imports a backup made outside the app (for example, by `copia.exe`).
     fn import_backup(&mut self) {
         let Some(dir) = rfd::FileDialog::new().pick_folder() else {
             return;

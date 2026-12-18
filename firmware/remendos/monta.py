@@ -1,11 +1,13 @@
-"""Monta a imagem V0111 com a volta automática, a troca de tela e o envio de imagens. Não fala com o teclado.
+"""Builds the V0111 image with automatic rollback, screen switching and image upload.
+Does not talk to the keyboard.
 
-uso: python monta.py V0111.bin SAIDA.bin                      a versão atual (v8)
-     python monta.py V0111.bin SAIDA.bin --v7 [--crc-antigo HEX]
-                                                             a v7 exata (CRC32 0x47C153FA), com v7/volta.rs e
-                                                             v7/tela.rs; --crc-antigo só serve ao simulador
+usage: python monta.py V0111.bin OUTPUT.bin                   the current version (v8)
+       python monta.py V0111.bin OUTPUT.bin --v7 [--crc-antigo HEX]
+                                                             the exact v7 (CRC32 0x47C153FA), with
+                                                             v7/volta.rs and v7/tela.rs; --crc-antigo
+                                                             is only meant for the simulator
 
-Na v8 a volta aceita qualquer firmware íntegro no outro banco: não há CRC esperado para trocar.
+In v8 the rollback accepts any intact firmware in the other bank: there is no expected CRC to swap.
 """
 import os
 import pathlib
@@ -22,11 +24,11 @@ CRC_V0105 = 0x7A1BC5FC
 
 
 def crc(b):
-    return zlib.crc32(b) ^ 0xFFFFFFFF  # o firmware não inverte no fim
+    return zlib.crc32(b) ^ 0xFFFFFFFF  # the firmware does not invert at the end
 
 
 def monta_codigo(fonte):
-    """Devolve (.text, símbolos) de um .rs. Falha se sobrar relocação: o código tem de ser fechado em si."""
+    """Returns (.text, symbols) of a .rs file. Fails if any relocation is left: the code must be self-contained."""
     with tempfile.TemporaryDirectory() as t:
         obj = pathlib.Path(t) / "saida.o"
         subprocess.run(
@@ -48,7 +50,7 @@ def monta_codigo(fonte):
         todos.append((txt(sec[sym[6]][4] + nm), val, idx))
         if idx == i_text and nm:
             simbolos[todos[-1][0]] = val
-    # Só aceita jal e os pares auipc + lo12 de referências internas; resolve aqui mesmo.
+    # Only accepts jal and auipc + lo12 pairs for internal references; resolves them right here.
     alvo_hi = {}
     for r in (x for x in sec if x[1] == 4 and x[7] == i_text):
         rel = [struct.unpack_from("<IIi", e, o) for o in range(r[4], r[4] + r[5], 12)]
@@ -127,46 +129,46 @@ def main():
         saltos.append(("vai_ajustes", "ajustes_via"))
     for de, para in saltos:
         alvo, p = BASE + ini + sim[para], sim[de]
-        curto = bytes(codigo[p:p + 2]) == bytes.fromhex("8142")  # c.li t0, 0: montador encurtou
+        curto = bytes(codigo[p:p + 2]) == bytes.fromhex("8142")  # c.li t0, 0: the assembler shortened it
         assert not curto and struct.unpack_from("<I", codigo, p)[0] == 0x2B7, codigo[p:p + 10].hex()
         assert struct.unpack_from("<I", codigo, p + 4)[0] == 0x28293, codigo[p:p + 10].hex()
         hi = (alvo + 0x800) & 0xFFFFF000
         struct.pack_into("<II", codigo, p, hi | 0x2B7, ((alvo - hi) & 0xFFF) << 20 | 0x28293)
     img += codigo
     end = lambda n: BASE + ini + sim[n]
-    # main: "lb s5,1402(gp)" + "jal relogio" -> chamada do gancho (esse trecho é copiado para a RAM)
+    # main: "lb s5,1402(gp)" + "jal relogio" -> hook call (this stretch is copied to RAM)
     troca(img, 0x7E58, bytes.fromhex("8b0aa057efd08fc0"), chama_longe(end("volta_gancho")))
-    # não apagar o outro banco ao ligar (era o preparo do OTA por Bluetooth)
+    # do not erase the other bank at power-on (it was the Bluetooth OTA preparation)
     troca(img, 0x11B5C, bytes.fromhex("ef40807d"), struct.pack("<I", 0x13))
-    # Config, teclas, macros e pareamentos do V0105 ficam como estão (ver as portas em volta.rs), e
-    # esta imagem usa os padrões que já nascem na RAM.
-    troca(img, 0xAD44, bytes.fromhex("411122c4"), pula(BASE + 0xAD44, end("porta_apaga")))  # apagar setor
-    troca(img, 0xACE0, bytes.fromhex("011126ca"), pula(BASE + 0xACE0, end("porta_grava")))  # gravar página
-# a rotina da config apaga tudo se não reconhecer o formato: só a primeira parte roda
+    # The V0105's config, keys, macros and pairings stay as they are (see the gates in volta.rs), and
+    # this image uses the defaults that are already born in RAM.
+    troca(img, 0xAD44, bytes.fromhex("411122c4"), pula(BASE + 0xAD44, end("porta_apaga")))  # erase sector
+    troca(img, 0xACE0, bytes.fromhex("011126ca"), pula(BASE + 0xACE0, end("porta_grava")))  # write page
+# the config routine erases everything if it does not recognize the format: only the first part runs
     troca(img, 0x1011A, bytes.fromhex("70089305"), pula(BASE + 0x1011A, end("padroes")))
-    troca(img, 0x89F0, bytes.fromhex("ef80dffd"), struct.pack("<I", 0x13))  # religar a trava da flash
-    # comando VIA 0x03
+    troca(img, 0x89F0, bytes.fromhex("ef80dffd"), struct.pack("<I", 0x13))  # re-engage the flash lock
+    # VIA command 0x03
     troca(img, 0x20B3C + 4 * 3, struct.pack("<I", 0x2001BDC4), struct.pack("<I", end("le_flash")))
-    # começo da rotina que anima a tela: pausa durante um envio
+    # start of the routine that animates the screen: pauses during an upload
     alvo = end("gancho_anima")
     hi = (alvo + 0x800) & 0xFFFFF000
     troca(img, 0x772C, bytes.fromhex("8b674056a1e70111"),
           struct.pack("<II", hi | 0x2B7, ((alvo - hi) & 0xFFF) << 20 | 5 << 15 | 0x67))  # lui t0; jr t0
-    # comando 0x10 da FF1C (vídeo): era um dos que só respondem erro
+    # FF1C command 0x10 (video): it was one of those that only answer with an error
     troca(img, 0x21110 + 4 * 0x10, struct.pack("<I", 0x8E44), struct.pack("<I", end("video")))
-    # desenho de cada item do relógio (roda em RAM): só se o cabeçalho couber na tela
+    # drawing of each clock item (runs in RAM): only if the header fits on the screen
     troca(img, 0x7670, bytes.fromhex("0b175252eff01fea"), chama_longe(end("guarda_desenho")))
     if not v7:
-        # v8: macros e teclas pela RAM (0x0E, 0x0F, 0x10, 0x12), que é o que se salva
+        # v8: macros and keys through RAM (0x0E, 0x0F, 0x10, 0x12), which is what gets saved
         for n, velho, novo in ((0x0E, 0x2001BA50, "macro_le"), (0x0F, 0x2001BA80, "macro_grava"),
                                (0x10, 0x2001B9F0, "macro_zera"), (0x12, 0x2001BB10, "teclas_le")):
             troca(img, 0x20B3C + 4 * n, struct.pack("<I", velho), struct.pack("<I", end(novo)))
-        # tocar uma macro relia as macros da flash (0x8A000) para a RAM: agora vale a RAM
+        # playing a macro re-read the macros from flash (0x8A000) into RAM: now RAM is authoritative
         troca(img, 0x14170, bytes.fromhex("efb0cff4"), struct.pack("<I", 0x13))
-        # 0x06 da FF1C: a gravação na flash é recusada e o laço principal recarregaria a config de um
-        # registro velho (0x83000 + posição que só anda), estragando a RAM; o app não o usa nestas imagens
+        # FF1C 0x06: the flash write is refused and the main loop would reload the config from a stale
+        # record (0x83000 + a position that only advances), corrupting RAM; the app does not use it on these images
         troca(img, 0x21110 + 4 * 6, struct.pack("<I", 0x8D84), struct.pack("<I", 0x8E44))
-    # comando VIA 0x04
+    # VIA command 0x04
     troca(img, 0x20B3C + 4 * 4, struct.pack("<I", 0x2001BDC4), struct.pack("<I", end("tela_via")))
     while len(img) % 16:
         img.append(0xFF)

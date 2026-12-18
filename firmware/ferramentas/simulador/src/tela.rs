@@ -1,28 +1,28 @@
-//! Comando 0x04: identificação e troca de tela, conferindo até o quadro que o firmware busca.
+//! Command 0x04: identification and screen switching, checking down to the frame the firmware fetches.
 
 use crate::cpu::{Cpu, Parada};
 use crate::via;
 
 const CONFIG: u32 = 0x8_0520;
-/// Rotina que anima a tela, chamada pelo laço principal em todas as conexões (roda em RAM).
+/// Routine that animates the screen, called by the main loop on every connection (runs from RAM).
 const ANIMA: u32 = 0x767C;
-/// Diz se a tela ainda está ocupada com o envio anterior.
+/// Tells whether the screen is still busy with the previous transfer.
 const OCUPADA: u32 = 0x7504;
-/// Busca um quadro na memória de imagens: a0 = endereço.
+/// Fetches a frame from image memory: a0 = address.
 const BUSCA: u32 = 0x2001_60AC;
 const VOLTA: u32 = 0x1_FFF0;
 const PRIMEIRA_PAGINA: u32 = 0x26;
 
-/// Passa o tempo e devolve os próximos `n` quadros buscados (contados a partir do primeiro).
+/// Advances time and returns the next `n` fetched frames (counted from the first).
 fn quadros(cpu: &mut Cpu, n: usize) -> Result<Vec<u32>, Parada> {
     let mut v = Vec::new();
     for _ in 0..200 {
         if v.len() == n {
             return Ok(v);
         }
-        cpu.grava8(0x8_0C29, 0x7F)?; // contador de tempo da animação: já passou o atraso
+        cpu.grava8(0x8_0C29, 0x7F)?; // animation timer: the delay has already elapsed
         let envio = cpu.le8(0x8_0E10)?;
-        cpu.grava8(0x8_0E10, envio & !0x10)?; // o quadro anterior já foi para a tela
+        cpu.grava8(0x8_0E10, envio & !0x10)?; // the previous frame has already gone to the screen
         cpu.pc = ANIMA;
         cpu.x[1] = VOLTA;
         loop {
@@ -53,7 +53,7 @@ pub fn testa(cpu: &mut Cpu) -> Result<(), Parada> {
     assert_eq!(r[12], 0x3F, "recursos 2 (v9)");
     assert_eq!(r[7..12], [c[0x21], c[0x22], c[0x2E], c[0x2B], c[0x2C]]);
 
-    // (modo, q0, q1, atraso) -> quadros que devem aparecer, em ordem
+    // (mode, q0, q1, delay) -> frames that must appear, in order
     for (modo, q0, q1, atraso) in [
         (1u8, 3u8, 2u8, 100u16),
         (2, 3, 2, 60),

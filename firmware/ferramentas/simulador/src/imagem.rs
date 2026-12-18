@@ -1,5 +1,5 @@
-//! Envio e leitura de imagens (`04 10`–`04 1B`): o código de envio do app contra o firmware da imagem, com uma
-//! memória de 8 MB que cobra as regras da de verdade e um rádio que perde pacotes.
+//! Image upload and readback (`04 10`–`04 1B`): the app's upload code against the image firmware,
+//! with an 8 MB memory that enforces the rules of the real one and a radio that drops packets.
 
 use std::time::Duration;
 
@@ -27,7 +27,7 @@ const QUADRO: u32 = 0x8_251C;
 const DMA: u32 = 0x8_0800 + 1452;
 const ANIMA: u32 = 0x767C;
 const USUARIO: std::ops::Range<usize> = 0x26_0000..0x80_0000;
-/// Desenhos do sistema (relógio, ícones): só `04 21`/`04 22` mexem aqui.
+/// System images (clock, icons): only `04 21`/`04 22` touch these.
 const SISTEMA_: std::ops::Range<usize> = 0..0x4_0000;
 
 pub struct Teclado<'a, 'b> {
@@ -36,24 +36,24 @@ pub struct Teclado<'a, 'b> {
     ocupada: u32,
     permitido: bool,
     leitura: Option<usize>,
-    /// Chance em mil de perder o pedido, e a mesma de perder a resposta.
+    /// Chance in a thousand of losing the request, and the same of losing the response.
     perdas: u64,
     semente: u64,
     resposta: Option<Vec<u8>>,
     pedidos: usize,
-    /// O teclado desliga neste pedido.
+    /// The keyboard powers off at this request.
     desliga_em: Option<usize>,
-    /// A tela estraga o quadro na RAM neste pedido.
+    /// The screen corrupts the frame in RAM at this request.
     suja_em: Option<usize>,
     apagados: usize,
-    /// Aceita apagar e gravar nos desenhos do sistema (só no teste deles).
+    /// Allows erasing and writing the system images (only in their own test).
     sistema: bool,
 }
 
 impl<'a, 'b> Teclado<'a, 'b> {
     fn novo(cpu: &'a mut Cpu<'b>) -> Result<Self, Parada> {
         cpu.solto = true;
-        cpu.grava8(0x8_0800 + 1362, 0x5E)?; // modelo da memória de imagens
+        cpu.grava8(0x8_0800 + 1362, 0x5E)?; // image memory model
         cpu.grava8(0x8_0800 + 1363, 0x16)?;
         let mut s = 4242;
         Ok(Teclado {
@@ -78,7 +78,7 @@ impl<'a, 'b> Teclado<'a, 'b> {
         Ok(b(self, 1)? << 16 | b(self, 2)? << 8 | b(self, 3)?)
     }
 
-    /// Executa uma rotina do firmware, fazendo o papel da memória de imagens.
+    /// Runs a firmware routine, standing in for the image memory.
     fn chama(&mut self, pc: u32) -> Result<Option<u32>, Parada> {
         let mut buscou = None;
         self.cpu.pc = pc;
@@ -153,7 +153,7 @@ impl<'a, 'b> Teclado<'a, 'b> {
         }
     }
 
-    /// A leitura por DMA termina entre um pedido e outro.
+    /// The DMA read finishes between one request and the next.
     fn termina_leitura(&mut self) -> Result<(), Parada> {
         if let Some(a) = self.leitura.take() {
             for i in 0..FRAME_BYTES {
@@ -194,7 +194,7 @@ impl<'a, 'b> Teclado<'a, 'b> {
         self.cpu.relogio = self.cpu.relogio.wrapping_add(segundos * 16_000_000);
     }
 
-    /// Um passo da animação; devolve o quadro que ela foi buscar.
+    /// One animation step; returns the frame it went to fetch.
     fn anima(&mut self) -> Result<Option<u32>, Parada> {
         self.cpu.grava8(0x8_0C29, 0x7F)?;
         let envio = self.cpu.le8(0x8_0E10)?;
@@ -227,11 +227,11 @@ impl ViaPort for Teclado<'_, '_> {
     }
 }
 
-/// O programa de cópia dos desenhos fala com este teclado.
+/// The system-image copy program talks to this keyboard.
 impl PortaVia for Teclado<'_, '_> {
     fn envia(&mut self, p: &[u8; 32]) -> Result<(), String> {
         ViaPort::write(self, p).map_err(|e| e.to_string())?;
-        // A tela desenha algo no meio da leitura: muda o quadro na RAM.
+        // The screen draws something in the middle of the read: it changes the frame in RAM.
         if self.suja_em == Some(self.pedidos) {
             let b = self.cpu.le8(QUADRO + 60_000).unwrap();
             self.cpu.grava8(QUADRO + 60_000, b ^ 1).unwrap();
@@ -243,7 +243,7 @@ impl PortaVia for Teclado<'_, '_> {
     }
 }
 
-/// Copia os desenhos do sistema e a abertura, e confere byte a byte sem nada ter mudado.
+/// Copies the system images and the boot animation, and checks byte by byte that nothing changed.
 fn copia_desenhos(t: &mut Teclado) -> Result<(), String> {
     let antes = t.externa.clone();
     (t.perdas, t.pedidos, t.apagados) = (0, 0, 0);
@@ -271,14 +271,14 @@ fn copia_desenhos(t: &mut Teclado) -> Result<(), String> {
         );
     }
     (t.perdas, t.suja_em) = (0, None);
-    // Último trecho aceito: termina dentro dos 8 MB.
+    // Last accepted region: ends within the 8 MB.
     t.pede(&[4, 0x10]).map_err(|e| format!("{e:?}"))?;
     assert_eq!(
         t.pede(&[4, 0x1A, 0xF0, 0x07])
             .map_err(|e| format!("{e:?}"))?[4],
         0
     );
-    // Antes de a leitura terminar, nenhum pedaço é entregue.
+    // Before the read finishes, no chunk is delivered.
     t.cpu.grava8(DMA, 0xFE).map_err(|e| format!("{e:?}"))?;
     assert_eq!(t.pede(&[4, 0x1B]).map_err(|e| format!("{e:?}"))?[4], 2);
     t.cpu.grava8(DMA, 0xFF).map_err(|e| format!("{e:?}"))?;
@@ -290,7 +290,7 @@ fn copia_desenhos(t: &mut Teclado) -> Result<(), String> {
     Ok(())
 }
 
-/// Luzes e teclas pelos módulos do app: o que se grava é o que o firmware passa a usar.
+/// Lights and keys through the app's modules: what gets written is what the firmware starts using.
 fn luzes_e_teclas(t: &mut Teclado) -> Result<(), String> {
     use gmk87_proto::lighting::{self, Lighting, COLORS, LEDS, PER_KEY};
     let erro = |e: gmk87_proto::Error| e.to_string();
@@ -329,7 +329,7 @@ fn luzes_e_teclas(t: &mut Teclado) -> Result<(), String> {
             "{ruim:?}"
         );
     }
-    // O caminho das versões antigas: comandos de luz do V0111.
+    // The path of the old versions: V0111 light commands.
     t.cpu.grava8(0x8_0551, 11).map_err(|e| format!("{e:?}"))?;
     let l = Lighting {
         effect: 6,
@@ -341,7 +341,7 @@ fn luzes_e_teclas(t: &mut Teclado) -> Result<(), String> {
     lighting::apply_via(t, &l).map_err(erro)?;
     assert_eq!([1, 2, 3, 9, 47].map(|i| config(t, i)), [6, 5, 1, 0, 0]);
     assert_eq!([6, 7, 8].map(|i| config(t, i)), [255, 0, 0]);
-    // Teclas das 4 camadas.
+    // Keys of the 4 layers.
     for (camada, base) in [(0u8, -196i32), (1, 44), (2, 284), (3, 524)] {
         lighting::set_key(t, camada, 46, 0x1234).map_err(erro)?;
         let a = (0x8_0800 + base) as u32 + 92;
@@ -355,7 +355,7 @@ fn luzes_e_teclas(t: &mut Teclado) -> Result<(), String> {
     Ok(())
 }
 
-/// Quadros parecidos com os reais: fundo liso, um bloco que anda e, no último, ruído (foto).
+/// Frames resembling real ones: flat background, a moving block and, in the last one, noise (a photo).
 fn quadros() -> Vec<Vec<u8>> {
     let mut v: Vec<Vec<u8>> = (0..3)
         .map(|k| {
@@ -384,7 +384,7 @@ pub fn testa(cpu: &mut Cpu) -> Result<(), String> {
     let mut t = Teclado::novo(cpu).map_err(texto)?;
     let original = t.externa.clone();
 
-    // Fora de um envio, tudo é recusado, menos começar.
+    // Outside an upload, everything is refused except starting one.
     for sub in 0x11..=0x1B {
         assert_eq!(t.pede(&[4, sub, 1, 1]).map_err(texto)?[4], 1);
     }
@@ -426,7 +426,7 @@ pub fn testa(cpu: &mut Cpu) -> Result<(), String> {
     desenhos_do_sistema(&mut t)?;
     luzes_e_teclas(&mut t)?;
 
-    // Posições e pedaços inválidos.
+    // Invalid positions and chunks.
     t.pede(&[4, 0x10]).map_err(texto)?;
     let antes = t.externa.clone();
     let ram = |t: &mut Teclado| {
@@ -442,24 +442,24 @@ pub fn testa(cpu: &mut Cpu) -> Result<(), String> {
         &[4, 0x15, 0, 16],
         &[4, 0x16, 200],
         &[4, 0x11, 0x90, 0x7E, 0x40],       // pixel 32400
-        &[4, 0x11, 0x8F, 0x7E, 0x81, 1, 2], // passa do fim
-        &[4, 0x11, 5, 0, 0xC0, 6, 0],       // copia de antes do começo
+        &[4, 0x11, 0x8F, 0x7E, 0x81, 1, 2], // runs past the end
+        &[4, 0x11, 5, 0, 0xC0, 6, 0],       // copies from before the start
         &[4, 0x11, 5, 0, 0xC0, 0, 0],
-        &[4, 0x11, 0, 0, 0x3F, 0xFF, 0x7E], // literais maiores que o pacote
+        &[4, 0x11, 0, 0, 0x3F, 0xFF, 0x7E], // literals larger than the packet
         &[4, 0x11, 0, 0, 0xBF, 0xFF, 0xFF],
         &[4, 0x19, 0, 15],
         &[4, 0x19, 250, 7],
         &[4, 0x19, 0, 0],
-        &[4, 0x1A, 0xF1, 0x07], // passa do fim dos 8 MB
+        &[4, 0x1A, 0xF1, 0x07], // runs past the end of the 8 MB
         &[4, 0x1A, 0xFF, 0xFF],
-        &[4, 0x1B, 0x60, 0x09], // pedaço 2400
+        &[4, 0x1B, 0x60, 0x09], // chunk 2400
         &[4, 0x1B, 0xFF, 0xFF],
     ] {
         assert_eq!(t.pede(ruim).map_err(texto)?[4], 1, "aceitou {ruim:02x?}");
     }
     assert!(t.externa == antes && ram(&mut t).map_err(texto)? == quadro);
 
-    // Pacotes de puro lixo: podem ser aceitos ou não, mas nunca escrevem fora do quadro e da paleta.
+    // Pure garbage packets: they may or may not be accepted, but never write outside the frame and palette.
     let mut s = 31337;
     let fora = |t: &mut Teclado| {
         [
@@ -488,7 +488,7 @@ pub fn testa(cpu: &mut Cpu) -> Result<(), String> {
         "lixo escreveu fora do lugar"
     );
 
-    // O computador some no meio: a tela fica parada, e volta depois de 10 s.
+    // The computer vanishes midway: the screen freezes, and resumes after 10 s.
     t.passa_tempo(9);
     assert_eq!(t.anima().map_err(texto)?, None);
     t.passa_tempo(2);
@@ -499,7 +499,7 @@ pub fn testa(cpu: &mut Cpu) -> Result<(), String> {
     );
     assert_eq!(t.pede(&[4, 0x13, 0]).map_err(texto)?[4], 1);
 
-    // O teclado desliga em pontos diferentes: só o quadro em andamento pode sair estragado.
+    // The keyboard powers off at different points: only the frame in progress may come out corrupted.
     for corte in [3, 8, 30, 45, 60, 90] {
         t.externa.copy_from_slice(&original);
         (t.pedidos, t.desliga_em) = (0, Some(corte));
@@ -527,9 +527,9 @@ pub fn testa(cpu: &mut Cpu) -> Result<(), String> {
     Ok(())
 }
 
-// ---- Desenhos do sistema (v7): o procedimento que o app deve seguir, como referência ----
+// ---- System images (v7): the procedure the app should follow, as a reference ----
 
-/// Pede e espera a resposta do mesmo pedido (bytes 0-3), repetindo se ela não vier.
+/// Sends a request and waits for the response to that same request (bytes 0-3), retrying if it doesn't come.
 fn pedido(t: &mut Teclado, p: &[u8]) -> Result<[u8; 32], String> {
     let mut q = [0u8; 32];
     q[..p.len()].copy_from_slice(p);
@@ -544,7 +544,7 @@ fn pedido(t: &mut Teclado, p: &[u8]) -> Result<[u8; 32], String> {
     Err(format!("sem resposta a {:02x?}", &q[..4]))
 }
 
-/// Espera a memória ficar livre (`04 14`) e faz o pedido; `2` (ocupada) faz esperar de novo.
+/// Waits for the memory to become free (`04 14`) and makes the request; `2` (busy) makes it wait again.
 fn quando_livre(t: &mut Teclado, p: &[u8]) -> Result<u8, String> {
     for _ in 0..1000 {
         if pedido(t, &[4, 0x14])?[4] == 0 {
@@ -561,7 +561,7 @@ fn aceito(r: u8, o_que: &str) -> Result<(), String> {
     (r == 0).then_some(()).ok_or(format!("{o_que}: recusado ({r})"))
 }
 
-/// Põe 64 800 bytes na RAM do teclado (o mesmo codificador dos quadros).
+/// Puts 64,800 bytes into the keyboard's RAM (the same encoder used for frames).
 fn carrega(t: &mut Teclado, dados: &[u8]) -> Result<(), String> {
     let e = gmk87_proto::frame_codec::encode(dados, None);
     if let Some(p) = &e.palette {
@@ -581,7 +581,7 @@ fn carrega(t: &mut Teclado, dados: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-/// CRC32 (sem inversão no fim) dos `n` primeiros bytes da RAM, pelo `04 12` com tamanho.
+/// CRC32 (without final inversion) of the first `n` bytes of RAM, via `04 12` with a size.
 fn soma_ram(t: &mut Teclado, n: u16) -> Result<u32, String> {
     let [a, b] = n.to_le_bytes();
     quando_livre(t, &[4, 0x12, a, b])?;
@@ -590,7 +590,7 @@ fn soma_ram(t: &mut Teclado, n: u16) -> Result<u32, String> {
     Ok(u32::from_le_bytes([r[5], r[6], r[7], r[8]]))
 }
 
-/// Grava as 4 páginas (256 KB) dos desenhos do sistema e confere cada uma relendo da memória.
+/// Writes the 4 pages (256 KB) of system images and checks each one by re-reading it from memory.
 fn grava_sistema(t: &mut Teclado, novo: &[u8]) -> Result<(), String> {
     use gmk87_proto::project_upload::checksum;
     const A: usize = 15 * 4096;
@@ -598,7 +598,7 @@ fn grava_sistema(t: &mut Teclado, novo: &[u8]) -> Result<(), String> {
     aceito(pedido(t, &[4, 0x10])?[4], "começar")?;
     for p in 0..4u8 {
         let pag = &novo[usize::from(p) * 0x1_0000..][..0x1_0000];
-        // Pedaços 0-14 cabem juntos na RAM.
+        // Chunks 0-14 fit together in RAM.
         carrega(t, &pag[..FRAME_BYTES])?;
         if soma_ram(t, A as u16)? != checksum(&pag[..A]) {
             return Err("RAM diferente".into());
@@ -607,7 +607,7 @@ fn grava_sistema(t: &mut Teclado, novo: &[u8]) -> Result<(), String> {
         for k in 0..15u8 {
             aceito(quando_livre(t, &[4, 0x22, p, k, k, b'S', b'Y', b'S'])?, "gravar")?;
         }
-        // Pedaço 15, do começo da RAM.
+        // Chunk 15, from the start of RAM.
         let mut resto = pag[A..].to_vec();
         resto.resize(FRAME_BYTES, 0);
         carrega(t, &resto)?;
@@ -615,7 +615,7 @@ fn grava_sistema(t: &mut Teclado, novo: &[u8]) -> Result<(), String> {
             return Err("RAM diferente (pedaço 15)".into());
         }
         aceito(quando_livre(t, &[4, 0x22, p, 15, 0, b'S', b'Y', b'S'])?, "gravar 15")?;
-        // Confere relendo da memória: pedaços 0-14 e depois o 15.
+        // Verify by re-reading from memory: chunks 0-14 and then 15.
         for (pos, n, parte) in [(u16::from(p) * 16, A, &pag[..A]), (u16::from(p) * 16 + 15, 4096, &pag[A..])] {
             let [a, b] = pos.to_le_bytes();
             aceito(quando_livre(t, &[4, 0x1A, a, b])?, "reler")?;
@@ -632,9 +632,9 @@ fn desenhos_do_sistema(t: &mut Teclado) -> Result<(), String> {
     let original = t.externa.clone();
     let mut s = 777;
     let novo: Vec<u8> = (0..0x4_0000).map(|_| sorteia(&mut s) as u8).collect();
-    // Sem a permissão do teste, a memória simulada recusaria (pânico) qualquer escrita no sistema.
+    // Without the test's permission, the simulated memory would refuse (panic on) any write to the system area.
     t.sistema = true;
-    // Fora de um envio, e com pedidos errados, nada acontece.
+    // Outside an upload, and with wrong requests, nothing happens.
     for ruim in [
         &[4, 0x21, 0, 0, 0, b'S', b'Y', b'S'][..],
         &[4, 0x22, 0, 0, 0, b'S', b'Y', b'S'],
@@ -643,14 +643,14 @@ fn desenhos_do_sistema(t: &mut Teclado) -> Result<(), String> {
     }
     t.pede(&[4, 0x10]).map_err(texto)?;
     for ruim in [
-        &[4, 0x21, 4, 0, 0, b'S', b'Y', b'S'][..], // página 4 é a abertura
+        &[4, 0x21, 4, 0, 0, b'S', b'Y', b'S'][..], // page 4 is the boot animation
         &[4, 0x21, 0, 0, 0, b'S', b'Y', b'X'],
         &[4, 0x21, 0],
         &[4, 0x22, 4, 0, 0, b'S', b'Y', b'S'],
         &[4, 0x22, 0, 16, 0, b'S', b'Y', b'S'],
-        &[4, 0x22, 0, 0, 15, b'S', b'Y', b'S'], // 15 x 4 KB passa dos 64 800 bytes
+        &[4, 0x22, 0, 0, 15, b'S', b'Y', b'S'], // 15 x 4 KB exceeds 64,800 bytes
         &[4, 0x22, 0, 0, 0, b'S', 0, b'S'],
-        &[4, 0x12, 0x21, 0xFD], // soma de 64 801 bytes
+        &[4, 0x12, 0x21, 0xFD], // sum of 64,801 bytes
     ] {
         assert_eq!(t.pede(ruim).map_err(texto)?[4], 1, "aceitou {ruim:02x?}");
     }
@@ -667,13 +667,13 @@ fn desenhos_do_sistema(t: &mut Teclado) -> Result<(), String> {
         }
         assert!(t.externa[..0x4_0000] == novo[..], "{nome}: desenhos diferentes");
         assert!(t.externa[0x4_0000..] == original[0x4_0000..], "{nome}: mexeu na abertura ou nos quadros");
-        assert!(t.apagados >= 4); // com perda, um apagar pode ser repetido (sem dano: nada gravado ainda)
+        assert!(t.apagados >= 4); // with packet loss, an erase may be repeated (harmless: nothing written yet)
         println!("desenhos do sistema, {nome}: 256 KB gravados e conferidos, abertura e quadros intactos, {} pacotes", t.pedidos);
     }
     t.perdas = 0;
 
-    // Cortes de energia em pontos diferentes: só a página em andamento pode estragar, e repetir
-    // o procedimento inteiro conserta.
+    // Power cuts at different points: only the page in progress may get corrupted, and repeating
+    // the whole procedure fixes it.
     let mut cortes = 0;
     for corte in (5..total).step_by(total / 40) {
         t.externa.copy_from_slice(&original);
@@ -687,7 +687,7 @@ fn desenhos_do_sistema(t: &mut Teclado) -> Result<(), String> {
             })
             .count();
         assert!(estragadas <= 1, "corte {corte}: {estragadas} páginas pela metade");
-        // Religar: a RAM se perde (sem envio, sem leitura, memória livre).
+        // Power back on: RAM is lost (no upload, no read, memory free).
         (t.desliga_em, t.ocupada, t.permitido, t.leitura) = (None, 0, false, None);
         t.cpu.grava8(DMA, 0).map_err(texto)?;
         for i in 0..8 {

@@ -1,5 +1,5 @@
-//! Quantos pacotes cada quadro de uma pasta de PNGs custaria pelo 2.4G (6 ms por pacote).
-//! uso: cargo run --release -p gmk87-proto --example mede_compressao PASTA
+//! How many packets each frame from a folder of PNGs would cost over 2.4G (6 ms per packet).
+//! usage: cargo run --release -p gmk87-proto --example mede_compressao PASTA
 use gmk87_proto::{frame_codec, image::encode_frame, Animation, LoadOptions};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

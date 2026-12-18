@@ -1,4 +1,4 @@
-//! Páginas "Relógios" e "Atalhos".
+//! "Clocks" and "Shortcuts" pages.
 
 use chrono::{Local, Timelike};
 use eframe::egui::{self, Vec2};
@@ -13,7 +13,7 @@ use crate::tr;
 use crate::worker::Request;
 
 impl GmkApp {
-    /// Só o relógio do próprio teclado: fica nos desenhos do sistema, sem gastar quadros das telas.
+    /// Keyboard clock only: it lives in the system drawings, using no screen frames.
     pub fn clocks_page(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         ui.horizontal_wrapped(|ui| {
             let showing = self.current_target() == Some(Target::Clock);
@@ -40,7 +40,7 @@ impl GmkApp {
         self.keyboard_clock(ui, ctx);
     }
 
-    /// O relógio do próprio teclado: paleta e algarismos novos sobre os desenhos originais.
+    /// The keyboard's own clock: new palette and digits over the original drawings.
     fn keyboard_clock(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         theme::section(
             ui,
@@ -48,7 +48,7 @@ impl GmkApp {
             t("o relógio que marca os minutos, com outra paleta e outros algarismos"),
         );
         if self.face_original.is_none() {
-            // A cópia importada aqui ou, sem ela, a de uma cópia de segurança.
+            // The copy imported here or, failing that, the one from a backup.
             let from_backup = || {
                 self.backups()
                     .iter()
@@ -277,7 +277,7 @@ impl GmkApp {
         }
     }
 
-    /// Confirma antes de regravar os desenhos do sistema.
+    /// Asks for confirmation before rewriting the system drawings.
     pub fn clock_confirm_dialog(&mut self, ctx: &egui::Context) {
         let Some((_, original)) = &self.face_confirm else {
             return;
@@ -404,7 +404,7 @@ impl GmkApp {
     }
 }
 
-/// Sugere Ctrl+Alt+número para a tela de mesmo número, pulando o que já estiver em uso.
+/// Suggests Ctrl+Alt+number for the screen with the same number, skipping what is already in use.
 fn new_shortcut(list: &[Shortcut]) -> Shortcut {
     (1..=9u8)
         .map(|n| Shortcut {

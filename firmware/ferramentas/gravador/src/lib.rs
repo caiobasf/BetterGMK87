@@ -1,5 +1,6 @@
-//! Envio de firmware pela interface `FFEF`, no formato e no ritmo do atualizador oficial: um pacote
-//! por vez, o próximo só depois do eco, nenhuma repetição. O simulador usa este mesmo código.
+//! Firmware upload over the `FFEF` interface, in the format and at the pace of the official
+//! updater: one packet at a time, the next only after the echo, no retries. The simulator uses
+//! this same code.
 
 pub mod copia;
 pub mod desenhos;
@@ -7,15 +8,15 @@ pub mod desenhos;
 use std::time::Duration;
 
 pub const RELATORIO: u8 = 0x05;
-/// Firmware do teclado do projeto.
+/// The project's keyboard firmware.
 pub const CRC_V0105: u32 = 0x7A1B_C5FC;
-/// V0111 original: apaga o V0105 ao ligar.
+/// Stock V0111: erases the V0105 at power-up.
 pub const CRC_V0111: u32 = 0xB890_4DD7;
 
-/// Canal com o teclado: pacotes de 64 bytes, com o report ID.
+/// Channel to the keyboard: 64-byte packets, with the report ID.
 pub trait Porta {
     fn envia(&mut self, p: &[u8; 64]) -> Result<(), String>;
-    /// `None` = nada chegou a tempo.
+    /// `None` = nothing arrived in time.
     fn recebe(&mut self, espera: Duration) -> Result<Option<Vec<u8>>, String>;
 }
 
@@ -35,7 +36,7 @@ fn crc16(d: &[u8]) -> u16 {
     })
 }
 
-/// Confere a imagem por dentro e devolve o CRC32 dela.
+/// Validates the image's internal structure and returns its CRC32.
 pub fn confere_imagem(img: &[u8]) -> Result<u32, String> {
     if !(0x1_0000..=0x3_0000).contains(&img.len()) || img.len() % 16 != 4 {
         return Err(format!("tamanho inesperado: {:#x}", img.len()));
@@ -51,7 +52,7 @@ pub fn confere_imagem(img: &[u8]) -> Result<u32, String> {
     Ok(crc)
 }
 
-/// Pacotes que o atualizador oficial manda para esta imagem.
+/// Packets the official updater sends for this image.
 pub fn pacotes(img: &[u8]) -> Vec<[u8; 64]> {
     let monta = |dados: &[u8]| {
         let mut p = [0xFF; 64];
@@ -79,7 +80,7 @@ pub fn pacotes(img: &[u8]) -> Vec<[u8; 64]> {
     v
 }
 
-/// Pergunta o CRC32 do firmware em uso (só leitura).
+/// Asks for the CRC32 of the firmware in use (read-only).
 pub fn crc_do_teclado(porta: &mut impl Porta) -> Result<u32, String> {
     let mut p = [0xFF; 64];
     p[..4].copy_from_slice(&[RELATORIO, 1, 0, 0]);
@@ -107,7 +108,7 @@ fn motivo(codigo: u8) -> &'static str {
     }
 }
 
-/// Envia a imagem. `Ok` só se o teclado disser que deu certo; em qualquer falha, para na hora.
+/// Sends the image. `Ok` only if the keyboard reports success; on any failure, stops immediately.
 pub fn envia_imagem(
     porta: &mut impl Porta,
     img: &[u8],
@@ -118,7 +119,7 @@ pub fn envia_imagem(
     let fim = todos.len() - 1;
     for (i, p) in todos.iter().enumerate() {
         porta.envia(p).map_err(|e| format!("pacote {i}: {e}"))?;
-        // O primeiro prepara a gravação e o último confere tudo.
+        // The first prepares the write and the last verifies everything.
         let espera = Duration::from_secs(if i == 0 || i == fim { 15 } else { 3 });
         let r = porta
             .recebe(espera)
@@ -133,7 +134,7 @@ pub fn envia_imagem(
                 )),
             };
         }
-        // Só o começo: o firmware troca um byte (a marca) no eco de um dos pacotes.
+        // Only the start: the firmware changes one byte (the marker) in the echo of one of the packets.
         if r.len() < 6 || r[..6] != p[..6] || i == fim {
             return Err(format!("pacote {i}: resposta inesperada {r:02x?}"));
         }

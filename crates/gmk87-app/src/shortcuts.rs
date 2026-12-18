@@ -1,4 +1,4 @@
-//! Atalhos configuráveis: qual combinação de teclas faz o quê com a tela.
+//! Configurable shortcuts: which key combination does what to the screen.
 
 use serde::{Deserialize, Serialize};
 
@@ -10,7 +10,7 @@ pub enum Action {
     Next,
     Previous,
     Clock,
-    /// Tela gravada, a partir de 0.
+    /// Stored screen, starting at 0.
     Screen(u8),
 }
 
@@ -19,7 +19,7 @@ pub struct Shortcut {
     pub ctrl: bool,
     pub alt: bool,
     pub shift: bool,
-    /// `A`–`Z`, `0`–`9` ou `F1`–`F24`.
+    /// `A`–`Z`, `0`–`9` or `F1`–`F24`.
     pub key: String,
     pub action: Action,
 }
@@ -36,7 +36,7 @@ impl Default for Shortcut {
     }
 }
 
-/// Teclas oferecidas na interface.
+/// Keys offered in the interface.
 pub fn keys() -> Vec<String> {
     ('A'..='Z')
         .chain('0'..='9')
@@ -46,7 +46,7 @@ pub fn keys() -> Vec<String> {
 }
 
 impl Shortcut {
-    /// Código virtual do Windows da tecla.
+    /// Windows virtual-key code for the key.
     pub fn virtual_key(&self) -> Option<u32> {
         let mut chars = self.key.chars();
         match (chars.next()?, chars.as_str()) {
@@ -60,8 +60,8 @@ impl Shortcut {
         }
     }
 
-    /// Por que este atalho não pode ser usado, se for o caso. O Windows entrega a combinação
-    /// só para este app, então uma letra sozinha deixaria de funcionar ao digitar.
+    /// Why this shortcut cannot be used, if that is the case. Windows delivers the combination
+    /// only to this app, so a bare letter would stop working when typing.
     pub fn problem(&self) -> Option<&'static str> {
         if self.virtual_key().is_none() {
             return Some(t("tecla desconhecida"));

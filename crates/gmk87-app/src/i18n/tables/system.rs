@@ -1,4 +1,4 @@
-//! Traduções: system.
+//! Translations: system.
 
 pub const TABLE: &[(&str, &str, &str)] = &[
     ("Atualizar o firmware", "Update the firmware", "更新固件"),
@@ -8,7 +8,7 @@ pub const TABLE: &[(&str, &str, &str)] = &[
     ("Nenhum teclado", "No keyboard", "没有键盘"),
     ("Em dia", "Up to date", "已是最新"),
     ("Importar…", "Import…", "导入…"),
-    // --- Página Atualizações: topo ---
+    // --- Updates page: top ---
     ("No teclado", "On the keyboard", "键盘上"),
     ("Mais recente", "Latest", "最新"),
     ("pelo 2.4 GHz", "over 2.4 GHz", "通过 2.4 GHz"),
@@ -52,7 +52,7 @@ pub const TABLE: &[(&str, &str, &str)] = &[
     ),
     ("Verificado às {time}", "Checked at {time}", "检查于 {time}"),
     ("Verificar agora", "Check now", "立即检查"),
-    // --- Atualizar ---
+    // --- Update ---
     ("lendo…", "reading…", "读取中…"),
     ("Bancos: {error}", "Banks: {error}", "存储区：{error}"),
     (
@@ -133,7 +133,7 @@ pub const TABLE: &[(&str, &str, &str)] = &[
         "GMK87 firmware",
         "GMK87 固件",
     ),
-    // --- Motivos para não gravar ---
+    // --- Reasons not to flash ---
     (
         "Precisa da v8 do projeto no teclado (veja o assistente ao lado)",
         "Needs project v8 on the keyboard (see the wizard next to this)",
@@ -150,7 +150,7 @@ pub const TABLE: &[(&str, &str, &str)] = &[
         "Confirm or undo the version on trial first",
         "请先确认或撤销测试中的版本",
     ),
-    // --- Arquivo recusado ---
+    // --- Rejected file ---
     (
         "o CRC32 do arquivo é {file}, e o desta versão é {want}",
         "the file's CRC32 is {file}, and this version's is {want}",
@@ -162,7 +162,7 @@ pub const TABLE: &[(&str, &str, &str)] = &[
         "文件被拒绝：{error}",
     ),
     ("desconhecido {crc}", "unknown {crc}", "未知 {crc}"),
-    // --- Histórico ---
+    // --- History ---
     (
         "Histórico de versões",
         "Version history",
@@ -177,7 +177,7 @@ pub const TABLE: &[(&str, &str, &str)] = &[
     ),
     ("Gravar", "Flash", "刷写"),
     ("não testada", "not tested", "未测试"),
-    // --- Confirmação da gravação ---
+    // --- Flash confirmation ---
     ("GRAVAR", "FLASH", "刷写"),
     ("Gravar firmware?", "Flash firmware?", "刷写固件？"),
     (
@@ -210,7 +210,7 @@ pub const TABLE: &[(&str, &str, &str)] = &[
         "To flash, type {word}:",
         "要刷写，请输入 {word}：",
     ),
-    // --- Cópias de segurança ---
+    // --- Backups ---
     (
         "Cópias de segurança:",
         "Backups:",
@@ -231,7 +231,7 @@ pub const TABLE: &[(&str, &str, &str)] = &[
         "Could not import: {error}",
         "无法导入：{error}",
     ),
-    // --- Nomes das versões (HISTORY e identify_firmware) ---
+    // --- Version names (HISTORY and identify_firmware) ---
     ("Projeto v8", "Project v8", "项目 v8"),
     ("Projeto v7", "Project v7", "项目 v7"),
     ("Projeto v6", "Project v6", "项目 v6"),
@@ -253,7 +253,7 @@ pub const TABLE: &[(&str, &str, &str)] = &[
     ("projeto v1", "project v1", "项目 v1"),
     ("V0111 (fábrica)", "V0111 (factory)", "V0111（出厂）"),
     ("V0105 (fábrica)", "V0105 (factory)", "V0105（出厂）"),
-    // --- Resumos das versões ---
+    // --- Version summaries ---
     (
         "Atualização pelo app (A/B): grava no banco livre e volta para qualquer versão íntegra. Ajustes salvos no teclado, hora também pelo 2.4 GHz, estado dos bancos e macros editáveis.",
         "Update from the app (A/B): flashes to the free bank and can go back to any intact version. Settings saved on the keyboard, time also over 2.4 GHz, bank status and editable macros.",
@@ -309,7 +309,7 @@ pub const TABLE: &[(&str, &str, &str)] = &[
         "What came on the keyboard. It is kept on the chip by the project versions up to v7 and in the backups.",
         "键盘出厂自带的版本。v7 及之前的项目版本会将它保留在芯片中，备份里也有一份。",
     ),
-    // --- Assistente de instalação ---
+    // --- Setup wizard ---
     (
         "Instalar a {short} · uma vez só",
         "Install {short} · one time only",
@@ -415,7 +415,7 @@ pub const TABLE: &[(&str, &str, &str)] = &[
         "Test and confirm",
         "测试并确认",
     ),
-    // --- Erros que chegam à tela (cópias, hooks, status line) ---
+    // --- Errors that reach the screen (backups, hooks, status line) ---
     ("nada para guardar", "nothing to save", "没有可保存的内容"),
     (
         "{name} mudou depois da cópia",

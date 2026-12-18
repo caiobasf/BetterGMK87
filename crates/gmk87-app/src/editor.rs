@@ -1,4 +1,5 @@
-//! Editor de uma tela: zoom, posição, giro e espelho (arrastando na prévia) e o trecho do GIF.
+//! Single-screen editor: zoom, position, rotation and mirroring (dragging in the preview) and
+//! the GIF range.
 
 use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
@@ -14,24 +15,24 @@ use crate::screens_page::fit_label;
 use crate::slot::Origin;
 use crate::{theme, tr};
 
-/// A prévia do editor é a tela do teclado ampliada 2×.
+/// The editor preview is the keyboard screen magnified 2×.
 const SCALE: f32 = 2.0;
 
 pub struct Editor {
-    /// Tela que está sendo editada (`Draft::id`).
+    /// Screen being edited (`Draft::id`).
     draft: u64,
     name: String,
     loading: Option<Receiver<Result<Source, String>>>,
     source: Option<Arc<Source>>,
     error: Option<String>,
     framing: Framing,
-    /// Trecho escolhido: do quadro `start` até antes de `end`.
+    /// Chosen range: from frame `start` up to, but not including, `end`.
     start: usize,
     end: usize,
-    /// Quadro mostrado na prévia.
+    /// Frame shown in the preview.
     at: usize,
     playing: bool,
-    /// Quando o quadro `at` começou a aparecer (para tocar no ritmo do GIF).
+    /// When frame `at` started being shown (to play at the GIF's pace).
     shown_since: Instant,
     preview: Option<((usize, Framing), egui::TextureHandle)>,
 }
@@ -95,7 +96,7 @@ impl Editor {
         }
     }
 
-    /// Avança o quadro da prévia no ritmo do GIF, dentro do trecho.
+    /// Advances the preview frame at the GIF's pace, within the range.
     fn play(&mut self, source: &Source, ctx: &egui::Context) {
         if !self.playing || self.end - self.start < 2 {
             return;
@@ -115,14 +116,14 @@ impl Editor {
     }
 }
 
-/// O que o usuário decidiu no editor.
+/// What the user decided in the editor.
 enum Choice {
     Apply,
     Cancel,
 }
 
 impl GmkApp {
-    /// Abre o editor da tela `index` da lista.
+    /// Opens the editor for screen `index` in the list.
     pub fn open_editor(&mut self, index: usize) {
         let Some(d) = self.drafts.get(index) else {
             return;
@@ -199,11 +200,11 @@ impl GmkApp {
     }
 }
 
-/// Prévia, enquadramento e trecho.
+/// Preview, framing and range.
 fn body(ui: &mut egui::Ui, ctx: &egui::Context, e: &mut Editor, source: &Source) {
     e.play(source, ctx);
 
-    // Prévia: arrastar move, a roda do mouse aproxima, dois cliques centralizam.
+    // Preview: dragging moves, the mouse wheel zooms, double-click centers.
     let size = Vec2::new(240.0, 135.0) * SCALE;
     let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
     let key = (e.at, e.framing);
@@ -332,7 +333,7 @@ fn body(ui: &mut egui::Ui, ctx: &egui::Context, e: &mut Editor, source: &Source)
                 first = 1;
                 last = total;
             }
-            // O começo nunca passa do fim.
+            // The start never goes past the end.
             let (first, last) = (first.min(last), last.max(first));
             e.start = first - 1;
             e.end = last;

@@ -1,4 +1,4 @@
-//! Sequências de comandos e tratamento de ACK, com transportes falsos.
+//! Command sequences and ACK handling, with fake transports.
 
 use std::cell::RefCell;
 use std::time::Duration;
@@ -71,7 +71,7 @@ fn never_sends_forbidden_commands() {
     );
 }
 
-/// Transporte que registra escritas e devolve respostas pré-definidas.
+/// Transport that records writes and returns predefined responses.
 struct Fake {
     writes: RefCell<Vec<Packet>>,
     replies: Vec<Option<Vec<u8>>>,
@@ -110,11 +110,11 @@ fn stale_responses_are_skipped() {
     let mut kb = Keyboard::new(Fake {
         writes: RefCell::new(Vec::new()),
         replies: vec![
-            // resposta atrasada de uma leitura anterior (pos 0x00)
+            // late response from an earlier read (pos 0x00)
             Some(vec![0x04, 0x09, 0x00, 0x05, 0x00, 0x00, 0x09, 0x00]),
-            // relatório de outra coisa
+            // report for something else
             Some(vec![0x01, 0x00, 0x00]),
-            // ACK certo para pos 0x04
+            // correct ACK for pos 0x04
             Some(vec![0x04, 0x0d, 0x00, 0x05, 0x00, 0x00, 0xf8, 0xff]),
         ],
     });
@@ -124,7 +124,7 @@ fn stale_responses_are_skipped() {
     assert_eq!(data, [0x00, 0x00, 0xf8, 0xff]);
 }
 
-/// Simulador que diz ter outra revisão de firmware.
+/// Simulator that claims to have another firmware revision.
 struct Revision(SimulatedKeyboard, u16);
 
 impl gmk87_proto::Transport for Revision {

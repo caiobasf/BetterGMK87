@@ -1,8 +1,8 @@
-//! Canal local entre os hooks (`gmk87-claude.exe event ...`) e o app que está rodando.
+//! Local channel between the hooks (`gmk87-claude.exe event ...`) and the running app.
 //!
-//! Um named pipe por usuário (`\\.\pipe\gmk87-claude-<usuário>`). Cada conexão manda uma
-//! mensagem JSON e fecha. O pipe também garante uma instância só: o primeiro app que o cria
-//! fica com ele.
+//! One named pipe per user (`\\.\pipe\gmk87-claude-<user>`). Each connection sends one
+//! JSON message and closes. The pipe also guarantees a single instance: the first app that
+//! creates it keeps it.
 
 use std::io::{self, Write};
 use std::time::{Duration, Instant};
@@ -11,26 +11,26 @@ use serde::{Deserialize, Serialize};
 
 use crate::claude::ClaudeState;
 
-/// Maior mensagem aceita (o JSON é pequeno; isto só evita abuso).
+/// Largest accepted message (the JSON is small; this only prevents abuse).
 const MAX_MESSAGE: usize = 64 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "cmd", rename_all = "lowercase")]
 pub enum Message {
-    /// Mudança de estado do Claude Code. `hook` é o evento que a gerou, só para o log.
+    /// Claude Code state change. `hook` is the event that produced it, for the log only.
     Event {
         state: ClaudeState,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         hook: Option<String>,
     },
-    /// Outra instância pediu para mostrar a janela.
+    /// Another instance asked to show the window.
     Show,
-    /// Números de uso vindos da status line do Claude Code.
+    /// Usage numbers coming from the Claude Code status line.
     Usage { usage: crate::status::Usage },
 }
 
-/// Nome do pipe. `GMK87_PIPE` troca o nome (para testar um app simulado sem disputar o pipe
-/// com o app de verdade que os hooks abrem).
+/// Pipe name. `GMK87_PIPE` overrides the name (to test a simulated app without contending for
+/// the pipe with the real app that the hooks launch).
 pub fn pipe_name() -> String {
     if let Ok(name) = std::env::var("GMK87_PIPE") {
         let name: String = name
@@ -53,7 +53,7 @@ pub fn parse(bytes: &[u8]) -> Result<Message, String> {
     serde_json::from_slice(bytes).map_err(|e| e.to_string())
 }
 
-/// Manda uma mensagem. `Ok(false)` se nenhum app estiver ouvindo.
+/// Sends a message. `Ok(false)` if no app is listening.
 pub fn send(message: &Message, wait: Duration) -> io::Result<bool> {
     let body = serde_json::to_vec(message).map_err(io::Error::other)?;
     let deadline = Instant::now() + wait;
@@ -63,7 +63,7 @@ pub fn send(message: &Message, wait: Duration) -> io::Result<bool> {
                 pipe.write_all(&body)?;
                 return Ok(true);
             }
-            // 2 = não existe; 231 = ocupado (outro hook está escrevendo agora).
+            // 2 = does not exist; 231 = busy (another hook is writing right now).
             Err(e) if e.raw_os_error() == Some(231) && Instant::now() < deadline => {
                 std::thread::sleep(Duration::from_millis(15));
             }
@@ -75,11 +75,11 @@ pub fn send(message: &Message, wait: Duration) -> io::Result<bool> {
     }
 }
 
-/// Resultado de tentar ser o servidor.
+/// Result of trying to become the server.
 pub enum Server {
-    /// Este processo é o dono do pipe; as mensagens chegam pelo callback (em outra thread).
+    /// This process owns the pipe; messages arrive through the callback (on another thread).
     Started,
-    /// Já existe outra instância do app.
+    /// Another instance of the app already exists.
     AlreadyRunning,
 }
 
@@ -98,12 +98,12 @@ pub fn start_server(on_message: impl Fn(Message) + Send + 'static) -> io::Result
     };
 
     struct Handle(windows_sys::Win32::Foundation::HANDLE);
-    // O handle só é usado pela thread do servidor depois de criado.
+    // The handle is only used by the server thread once created.
     unsafe impl Send for Handle {}
 
     let name: Vec<u16> = pipe_name().encode_utf16().chain(Some(0)).collect();
-    // SAFETY: nome terminado em zero; atributos de segurança nulos = DACL padrão (só o
-    // próprio usuário e administradores escrevem).
+    // SAFETY: name is zero-terminated; null security attributes = default DACL (only the
+    // user themselves and administrators can write).
     let handle = unsafe {
         CreateNamedPipeW(
             name.as_ptr(),
@@ -117,10 +117,10 @@ pub fn start_server(on_message: impl Fn(Message) + Send + 'static) -> io::Result
         )
     };
     if handle == INVALID_HANDLE_VALUE {
-        // SAFETY: lê o erro da chamada acima, na mesma thread.
+        // SAFETY: reads the error from the call above, on the same thread.
         let err = unsafe { GetLastError() };
-        // Com a instância única já criada por outro processo, o Windows responde "acesso
-        // negado" (FIRST_PIPE_INSTANCE) ou "ocupado" (limite de 1 instância).
+        // With the single instance already created by another process, Windows answers "access
+        // denied" (FIRST_PIPE_INSTANCE) or "busy" (1-instance limit).
         if err == ERROR_ACCESS_DENIED || err == ERROR_PIPE_BUSY {
             return Ok(Server::AlreadyRunning);
         }
@@ -135,19 +135,19 @@ pub fn start_server(on_message: impl Fn(Message) + Send + 'static) -> io::Result
             let h = handle.0;
             let mut buf = vec![0u8; 4096];
             loop {
-                // SAFETY: `h` é um pipe válido criado acima, usado só por esta thread.
+                // SAFETY: `h` is a valid pipe created above, used only by this thread.
                 let connected = unsafe { ConnectNamedPipe(h, std::ptr::null_mut()) } != 0 || {
-                    // SAFETY: erro da chamada acima.
+                    // SAFETY: error from the call above.
                     let err = unsafe { GetLastError() };
-                    // CONNECTED: o cliente chegou antes. NO_DATA: chegou, escreveu e já
-                    // fechou; o que ele escreveu continua no buffer para ler.
+                    // CONNECTED: the client arrived first. NO_DATA: it arrived, wrote and
+                    // already closed; what it wrote is still in the buffer to be read.
                     err == ERROR_PIPE_CONNECTED || err == ERROR_NO_DATA || {
                         tracing::warn!(err, "falha ao aceitar conexão no pipe");
                         false
                     }
                 };
                 if !connected {
-                    // SAFETY: libera a instância para a próxima tentativa.
+                    // SAFETY: releases the instance for the next attempt.
                     unsafe { DisconnectNamedPipe(h) };
                     std::thread::sleep(Duration::from_millis(50));
                     continue;
@@ -155,7 +155,7 @@ pub fn start_server(on_message: impl Fn(Message) + Send + 'static) -> io::Result
                 let mut message = Vec::new();
                 loop {
                     let mut read = 0u32;
-                    // SAFETY: buffer válido com o tamanho informado.
+                    // SAFETY: valid buffer of the stated size.
                     let ok = unsafe {
                         ReadFile(
                             h,
@@ -174,7 +174,7 @@ pub fn start_server(on_message: impl Fn(Message) + Send + 'static) -> io::Result
                     if ok {
                         continue;
                     }
-                    // SAFETY: erro da chamada acima.
+                    // SAFETY: error from the call above.
                     let err = unsafe { GetLastError() };
                     if err != ERROR_MORE_DATA {
                         if err != ERROR_BROKEN_PIPE {
@@ -183,7 +183,7 @@ pub fn start_server(on_message: impl Fn(Message) + Send + 'static) -> io::Result
                         break;
                     }
                 }
-                // SAFETY: desconecta o cliente atual para aceitar o próximo.
+                // SAFETY: disconnects the current client to accept the next one.
                 unsafe { DisconnectNamedPipe(h) };
                 if message.is_empty() {
                     continue;
@@ -225,7 +225,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn pipe_delivers_messages_and_blocks_second_server() {
-        // Nome próprio para não colidir com um app rodando.
+        // Dedicated name so it does not collide with a running app.
         std::env::set_var("USERNAME", format!("teste{}", std::process::id()));
         let (tx, rx) = std::sync::mpsc::channel();
         assert!(matches!(
@@ -242,7 +242,7 @@ mod tests {
             assert_eq!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), m);
         }
 
-        // Vários hooks ao mesmo tempo: nenhuma mensagem se perde.
+        // Several hooks at the same time: no message is lost.
         let senders: Vec<_> = (0..4)
             .map(|_| {
                 std::thread::spawn(|| {

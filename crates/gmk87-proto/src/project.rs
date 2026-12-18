@@ -1,8 +1,8 @@
-//! Firmware do projeto (V0111 com os nossos remendos): comando VIA `0x04`, que responde pelo cabo e
-//! pelo receptor 2.4G. Formato em `firmware/README.md`.
+//! Project firmware (V0111 with our patches): VIA command `0x04`, which answers over the cable
+//! and the 2.4G receiver. Format in `firmware/README.md`.
 //!
-//! Trocar a tela por aqui só muda a RAM do teclado: nada é gravado, e ao religar ele volta à
-//! configuração inicial.
+//! Switching the screen this way only changes the keyboard's RAM: nothing is written, and on
+//! power-cycle it returns to its initial configuration.
 
 use std::time::{Duration, Instant};
 
@@ -18,55 +18,56 @@ const IDENTIFY: u8 = 0x00;
 const SHOW: u8 = 0x01;
 const SIGNATURE: &[u8] = b"KS";
 const FEATURE_SHOW: u8 = 1;
-/// Leitura da flash do chip (VIA `0x03`).
+/// Reading the chip's flash (VIA `0x03`).
 const FEATURE_READ_FLASH: u8 = 2;
-/// Leitura da memória de imagens (`04 1A`/`04 1B`, v5).
+/// Reading the image memory (`04 1A`/`04 1B`, v5).
 const FEATURE_READ_IMAGES: u8 = 16;
 const FEATURE_UPLOAD: u8 = 8;
 const FEATURE_LIGHTS: u8 = 32;
 const FEATURE_VIDEO: u8 = 64;
-/// LED lateral e regravação dos desenhos do sistema (v7).
+/// Side LED and rewriting of the system graphics (v7).
 const FEATURE_SIDE: u8 = 128;
-/// Ida e volta medida no 2.4G: 5–19 ms. Sem resposta, o teclado costuma estar dormindo.
+/// Round trip measured over 2.4G: 5–19 ms. With no response, the keyboard is usually asleep.
 const TIMEOUT: Duration = Duration::from_millis(400);
 
-/// O que o firmware conta sobre si.
+/// What the firmware reports about itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectInfo {
     pub version: u8,
-    /// Respondeu pelo 2.4G (senão, pelo cabo).
+    /// Answered over 2.4G (otherwise, over the cable).
     pub wireless: bool,
-    /// Aceita envio de imagens ([`crate::project_upload`]).
+    /// Accepts image uploads ([`crate::project_upload`]).
     pub can_upload: bool,
-    /// Aceita cor por tecla e ajuste completo das luzes ([`crate::lighting`]).
+    /// Accepts per-key color and full lighting adjustment ([`crate::lighting`]).
     pub can_light: bool,
-    /// Aceita vídeo pelo cabo ([`crate::video`]).
+    /// Accepts video over the cable ([`crate::video`]).
     pub can_play: bool,
-    /// Config da tela em uso: só modo, contagens e atraso; o resto é zero.
+    /// Screen config in use: only mode, counts and delay; the rest is zero.
     pub config: Config,
-    /// Muda o LED lateral na hora.
+    /// Changes the side LED right away.
     pub can_side: bool,
-    /// Regrava os desenhos do sistema (fundo e relógio).
+    /// Rewrites the system graphics (background and clock).
     pub can_system: bool,
-    /// Lê a flash do chip, para a cópia de segurança.
+    /// Reads the chip's flash, for the backup.
     pub can_read_flash: bool,
-    /// Lê a memória de imagens.
+    /// Reads the image memory.
     pub can_read_images: bool,
-    /// Recursos da v8 em diante (byte 12); zero nas anteriores.
+    /// Features from v8 onward (byte 12); zero in earlier versions.
     pub features2: crate::project_store::Features2,
 }
 
-/// Pergunta quem é. [`Error::NotProjectFirmware`] se o teclado respondeu, mas é outro firmware.
+/// Asks who it is. [`Error::NotProjectFirmware`] if the keyboard answered but runs another
+/// firmware.
 pub fn identify(port: &mut impl ViaPort) -> Result<ProjectInfo> {
     let r = request(port, &[COMMAND, IDENTIFY])?;
     if &r[2..4] != SIGNATURE || r[5] & FEATURE_SHOW == 0 {
         return Err(Error::NotProjectFirmware);
     }
     let mut config = Config::from_bytes([0; CONFIG_LEN]);
-    // Um modo desconhecido vira relógio: na próxima troca a config é mandada inteira.
+    // An unknown mode becomes clock: on the next switch the whole config is sent.
     config.set_display_mode(DisplayMode::from_byte(r[7]).unwrap_or(DisplayMode::Clock));
     config.set_frame_counts(r[8], r[9]);
-    // Um atraso fora do limite fica em zero e também é corrigido na próxima troca.
+    // A delay outside the limit is left at zero and is also corrected on the next switch.
     let _ = config.set_frame_delay_ms(u16::from_le_bytes([r[10], r[11]]));
     Ok(ProjectInfo {
         version: r[4],
@@ -83,7 +84,7 @@ pub fn identify(port: &mut impl ViaPort) -> Result<ProjectInfo> {
     })
 }
 
-/// Mostra o que `config` descreve (modo, contagens e atraso).
+/// Shows what `config` describes (mode, counts and delay).
 pub fn show(port: &mut impl ViaPort, config: &Config) -> Result<()> {
     let mode = config
         .display_mode()
@@ -100,14 +101,14 @@ pub fn show(port: &mut impl ViaPort, config: &Config) -> Result<()> {
     Ok(())
 }
 
-/// Manda um pedido e espera a resposta dele, sem repetir.
+/// Sends a request and waits for its response, without retrying.
 fn request(port: &mut impl ViaPort, args: &[u8]) -> Result<[u8; VIA_PACKET]> {
     let mut packet = [0u8; VIA_PACKET];
     packet[..args.len()].copy_from_slice(args);
     exchange(port, &packet, 2)
 }
 
-/// Manda um pacote e espera a resposta com os mesmos `key` primeiros bytes.
+/// Sends a packet and waits for the response with the same first `key` bytes.
 pub(crate) fn exchange(
     port: &mut impl ViaPort,
     packet: &[u8; VIA_PACKET],
@@ -138,10 +139,10 @@ pub(crate) fn exchange(
         trace!(target: "gmk87::usb", "VIA IN  {}", hex(&reply));
         match <[u8; VIA_PACKET]>::try_from(reply.as_slice()) {
             Ok(r) if r[..key] == packet[..key] => return Ok(r),
-            // "Comando não tratado" do firmware original, ou resposta a outro programa.
+            // "Unhandled command" from the stock firmware, or a response to another program.
             _ => {
                 warn!("resposta VIA de outro pedido: {}", hex(&reply));
-                // Atrasada, mas deste firmware: continua esperando a certa.
+                // Late, but from this firmware: keep waiting for the right one.
                 other |= reply.first() != Some(&COMMAND);
             }
         }
@@ -182,7 +183,7 @@ mod tests {
         }
     }
 
-    /// Resposta real do teclado pelo receptor 2.4G (2026-12-16).
+    /// Real keyboard response over the 2.4G receiver (2026-12-16).
     const REAL: [u8; 12] = [4, 0, 0x4B, 0x53, 2, 7, 1, 2, 8, 9, 0x64, 0];
 
     #[test]
@@ -204,7 +205,7 @@ mod tests {
             identify(&mut Fake::new(&[unhandled])),
             Err(Error::NotProjectFirmware)
         ));
-        // Um firmware que só devolve o pacote também não é o nosso.
+        // A firmware that merely echoes the packet back is not ours either.
         assert!(matches!(
             identify(&mut Fake::new(&[&[4, 0]])),
             Err(Error::NotProjectFirmware)
@@ -213,7 +214,7 @@ mod tests {
             identify(&mut Fake::new(&[])),
             Err(Error::Timeout { .. })
         ));
-        // Uma resposta atrasada de outro programa não atrapalha.
+        // A late response from another program does no harm.
         assert!(identify(&mut Fake::new(&[unhandled, &REAL])).is_ok());
     }
 

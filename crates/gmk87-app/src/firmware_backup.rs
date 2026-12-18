@@ -1,12 +1,12 @@
-//! Cópias de segurança do teclado, guardadas no computador antes de qualquer gravação arriscada:
-//! a flash inteira (os dois bancos de firmware, a config, as teclas e os pareamentos), cada
-//! firmware achado nos bancos e os desenhos do sistema (fundo e relógio).
+//! Keyboard backups, stored on the computer before any risky write: the whole flash (both
+//! firmware banks, the config, the key mappings and the pairings), each firmware found in the
+//! banks and the system graphics (background and clock).
 //!
-//! Cada cópia fica numa pasta com um `manifesto.json` com o CRC32 de cada arquivo; uma cópia só
-//! vale ("conferida") se os arquivos ainda batem com ele. O firmware de fábrica é identificado pelo
-//! CRC, não por nome: cada teclado pode ter vindo com uma versão diferente.
+//! Each backup lives in a folder with a `manifesto.json` holding the CRC32 of each file; a
+//! backup only counts as valid ("verified") if its files still match it. The factory firmware is
+//! identified by CRC, not by name: each keyboard may have shipped with a different version.
 //!
-//! A flash tem as chaves de pareamento do teclado: a cópia é só para este computador.
+//! The flash holds the keyboard's pairing keys: the backup is for this computer only.
 
 use std::path::{Path, PathBuf};
 
@@ -19,7 +19,7 @@ pub const MANIFEST: &str = "manifesto.json";
 const FLASH_FILE: &str = "flash_1mb.bin";
 const SYSTEM_FILE: &str = "sistema_000000.bin";
 
-/// Pasta das cópias.
+/// Backups folder.
 pub fn root() -> PathBuf {
     crate::claude::app_dir().join("firmware").join("copias")
 }
@@ -41,11 +41,11 @@ pub struct FileEntry {
     pub crc32: String,
 }
 
-/// O `manifesto.json` de uma cópia.
+/// The `manifesto.json` of a backup.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Manifest {
     pub feita_em: String,
-    /// "lida do teclado" ou "importada de PASTA".
+    /// "lida do teclado" (read from the keyboard) or "importada de PASTA" (imported from FOLDER).
     pub origem: String,
     pub revisao_usb: Option<String>,
     pub bancos: Vec<BankEntry>,
@@ -53,12 +53,12 @@ pub struct Manifest {
     pub sistema: Option<FileEntry>,
 }
 
-/// Uma cópia achada no disco, já conferida.
+/// A backup found on disk, already verified.
 #[derive(Debug, Clone)]
 pub struct Backup {
     pub dir: PathBuf,
     pub manifest: Manifest,
-    /// `Ok` se todos os arquivos batem com o manifesto.
+    /// `Ok` if all files match the manifest.
     pub verified: Result<(), String>,
 }
 
@@ -84,17 +84,17 @@ fn crc_text(data: &[u8]) -> String {
     format!("{:08X}", checksum(data))
 }
 
-/// O que foi lido do teclado (ou achado numa pasta), antes de virar uma cópia.
+/// What was read from the keyboard (or found in a folder), before becoming a backup.
 #[derive(Default)]
 pub struct Contents {
     pub flash: Option<Vec<u8>>,
-    /// Firmwares soltos (além dos achados na flash).
+    /// Standalone firmware images (besides those found in the flash).
     pub images: Vec<Vec<u8>>,
     pub system: Option<Vec<u8>>,
     pub revision: Option<u16>,
 }
 
-/// Grava uma cópia nova e confere lendo de volta. Devolve a pasta.
+/// Saves a new backup and verifies it by reading it back. Returns the folder.
 pub fn save(contents: &Contents, origin: &str) -> Result<PathBuf, String> {
     save_in(&root(), contents, origin)
 }
@@ -134,7 +134,7 @@ fn save_in(root: &Path, contents: &Contents, origin: &str) -> Result<PathBuf, St
             arquivo,
             crc32: format!("{crc:08X}"),
             nome,
-            // Desconhecido conta como de fábrica: é o que não pode ser perdido.
+            // Unknown counts as factory: it is what must not be lost.
             fabrica: origin != Origin::Project,
             ativo,
         });
@@ -178,7 +178,7 @@ fn save_in(root: &Path, contents: &Contents, origin: &str) -> Result<PathBuf, St
     Ok(dir)
 }
 
-/// Confere os arquivos de uma cópia contra o manifesto.
+/// Checks a backup's files against the manifest.
 pub fn verify(dir: &Path, m: &Manifest) -> Result<(), String> {
     let check = |name: &str, crc: &str, len: Option<usize>| -> Result<(), String> {
         let data = std::fs::read(dir.join(name)).map_err(|e| format!("{name}: {e}"))?;
@@ -188,7 +188,7 @@ pub fn verify(dir: &Path, m: &Manifest) -> Result<(), String> {
         Ok(())
     };
     for b in &m.bancos {
-        // O CRC de um firmware é o de dentro da imagem, conferido por ela mesma.
+        // A firmware's CRC is the one inside the image, checked by the image itself.
         let img = std::fs::read(dir.join(&b.arquivo)).map_err(|e| format!("{}: {e}", b.arquivo))?;
         let crc = check_image(&img).map_err(|e| format!("{}: {e}", b.arquivo))?;
         if format!("{crc:08X}") != b.crc32 {
@@ -204,7 +204,7 @@ pub fn verify(dir: &Path, m: &Manifest) -> Result<(), String> {
     Ok(())
 }
 
-/// Todas as cópias, mais nova primeiro.
+/// All backups, newest first.
 pub fn list() -> Vec<Backup> {
     list_in(&root())
 }
@@ -231,8 +231,8 @@ fn list_in(root: &Path) -> Vec<Backup> {
     out
 }
 
-/// Junta o que houver de útil numa pasta (por exemplo `backup\v0105` e
-/// `backup\desenhos-originais` do projeto): a flash, firmwares inteiros e os desenhos do sistema.
+/// Gathers whatever is useful in a folder (for example the project's `backup\v0105` and
+/// `backup\desenhos-originais`): the flash, whole firmware images and the system graphics.
 pub fn scan_folder(dir: &Path) -> Result<Contents, String> {
     let mut c = Contents::default();
     let list = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -284,10 +284,10 @@ mod tests {
         let mut flash = vec![0xFF; FLASH_LEN];
         let factory = image(0x1_0004, 0x33);
         flash[..factory.len()].copy_from_slice(&factory);
-        flash[0x20] = 0; // banco de fábrica guardado, desativado
+        flash[0x20] = 0; // stored factory bank, deactivated
         let contents = Contents {
             flash: Some(flash),
-            images: vec![factory.clone()], // repetido: não duplica
+            images: vec![factory.clone()], // repeated: not duplicated
             system: None,
             revision: Some(0x0111),
         };
@@ -300,7 +300,7 @@ mod tests {
         assert!(!b.manifest.bancos[0].ativo);
         let bank = &b.manifest.bancos[0];
         assert_eq!(std::fs::read(b.dir.join(&bank.arquivo)).unwrap(), factory);
-        // Um byte trocado na flash invalida a cópia.
+        // A single flipped byte in the flash invalidates the backup.
         let path = dir.join(FLASH_FILE);
         let mut data = std::fs::read(&path).unwrap();
         data[0x9_0000] ^= 1;
@@ -309,7 +309,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// Com as cópias reais do projeto (fora do git), a importação acha o que importa.
+    /// With the project's real backups (kept out of git), the import finds what matters.
     #[test]
     fn real_backup_folders_are_recognized() {
         let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../backup");
@@ -329,7 +329,7 @@ mod tests {
 
     #[test]
     fn factory_flag_follows_the_crc_not_the_name() {
-        // V0105 é de fábrica; um CRC desconhecido também é tratado como tal.
+        // V0105 is factory; an unknown CRC is treated as such too.
         assert_eq!(identify_firmware(0x7A1B_C5FC).1, Origin::Factory);
         assert_eq!(identify_firmware(0x1234_5678).1, Origin::Unknown);
         assert_eq!(identify_firmware(0x47C1_53FA).1, Origin::Project);

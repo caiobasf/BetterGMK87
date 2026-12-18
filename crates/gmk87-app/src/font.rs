@@ -1,5 +1,5 @@
-//! Fonte pixelada 5×7 (só maiúsculas, dígitos e alguns sinais), desenhada à mão para a
-//! tela de status. Cada linha do glifo usa os 5 bits baixos; o bit 4 é a coluna da esquerda.
+//! Pixel font 5×7 (uppercase only, digits and a few symbols), hand-drawn for the status
+//! screen. Each glyph row uses the low 5 bits; bit 4 is the leftmost column.
 
 use image::{Rgb, RgbImage};
 
@@ -54,12 +54,12 @@ fn glyph(c: char) -> [u8; 7] {
         '-' => [0x00, 0x00, 0x00, 0x1F, 0x00, 0x00, 0x00],
         '/' => [0x00, 0x01, 0x02, 0x04, 0x08, 0x10, 0x00],
         ' ' => [0; 7],
-        // Qualquer outro caractere vira "?".
+        // Any other character becomes "?".
         _ => [0x0E, 0x11, 0x01, 0x02, 0x04, 0x00, 0x04],
     }
 }
 
-/// Tira acentos e passa para maiúsculas (a fonte só tem A–Z).
+/// Strips accents and uppercases (the font only has A–Z).
 fn normalize(c: char) -> char {
     match c.to_ascii_uppercase() {
         'Á' | 'À' | 'Â' | 'Ã' | 'á' | 'à' | 'â' | 'ã' => 'A',
@@ -72,8 +72,8 @@ fn normalize(c: char) -> char {
     }
 }
 
-/// Largura em pixels de `text` na escala `scale` (1 pixel de espaço entre letras, também
-/// escalado).
+/// Width in pixels of `text` at scale `scale` (1 pixel of spacing between letters, also
+/// scaled).
 pub fn text_width(text: &str, scale: u32) -> u32 {
     let n = text.chars().count() as u32;
     if n == 0 {
@@ -83,8 +83,8 @@ pub fn text_width(text: &str, scale: u32) -> u32 {
     }
 }
 
-/// Desenha `text` com o canto superior esquerdo em (`x`, `y`). O que passar da imagem é
-/// cortado.
+/// Draws `text` with its top-left corner at (`x`, `y`). Anything past the image is
+/// clipped.
 pub fn draw_text(img: &mut RgbImage, x: i32, y: i32, text: &str, scale: u32, color: Rgb<u8>) {
     let mut cx = x;
     for c in text.chars() {
@@ -126,12 +126,12 @@ mod tests {
         let mut img = RgbImage::new(20, 10);
         let white = Rgb([255, 255, 255]);
         draw_text(&mut img, 0, 0, "-", 1, white);
-        // O traço é a linha 3 inteira do glifo.
+        // The dash is the whole of glyph row 3.
         for x in 0..5 {
             assert_eq!(*img.get_pixel(x, 3), white);
         }
         assert_eq!(*img.get_pixel(0, 2), Rgb([0, 0, 0]));
-        // Fora da imagem não entra em pânico.
+        // Drawing outside the image must not panic.
         draw_text(&mut img, 18, 8, "WW", 2, white);
         draw_text(&mut img, -30, -30, "ação", 1, white);
     }

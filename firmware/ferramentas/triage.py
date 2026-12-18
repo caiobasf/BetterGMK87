@@ -1,4 +1,4 @@
-"""Triagem estática de um PE: seções, entropia, .NET, overlay, KNLT e textos."""
+"""Static triage of a PE file: sections, entropy, .NET, overlay, KNLT and strings."""
 import math
 import re
 import struct

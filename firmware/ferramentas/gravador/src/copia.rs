@@ -1,8 +1,8 @@
-//! Leitura da flash do chip pelo comando VIA `0x03` da imagem de teste. Só leitura.
+//! Reads the chip's flash through the VIA `0x03` command of the test image. Read-only.
 
 use std::time::Duration;
 
-/// Canal VIA: pacotes de 32 bytes, sem report ID.
+/// VIA channel: 32-byte packets, no report ID.
 pub trait PortaVia {
     fn envia(&mut self, p: &[u8; 32]) -> Result<(), String>;
     fn recebe(&mut self, espera: Duration) -> Result<Option<Vec<u8>>, String>;
@@ -21,7 +21,7 @@ fn pede(porta: &mut impl PortaVia, pedido: &[u8], confere: usize) -> Result<Vec<
     Ok(r)
 }
 
-/// Pergunta se é o firmware do projeto (VIA `04 00`) e devolve a versão dele.
+/// Asks whether this is the project firmware (VIA `04 00`) and returns its version.
 pub fn identifica(porta: &mut impl PortaVia) -> Result<u8, String> {
     let r = pede(porta, &[4, 0], 2)?;
     if &r[2..4] != b"KS" || r[5] & 2 == 0 {
@@ -47,7 +47,7 @@ pub fn le_flash(
     Ok(v)
 }
 
-/// Lê o firmware que está em `banco`, com a marca de ativo, e confere tamanho e CRC32.
+/// Reads the firmware stored in `banco`, including the active marker, and checks size and CRC32.
 pub fn le_firmware(
     porta: &mut impl PortaVia,
     banco: usize,

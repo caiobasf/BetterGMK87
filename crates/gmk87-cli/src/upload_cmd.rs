@@ -1,4 +1,4 @@
-//! `gmk87 upload`: prepara as imagens antes de abrir o teclado e envia com barra de progresso.
+//! `gmk87 upload`: prepares the images before opening the keyboard and uploads with a progress bar.
 
 use std::io::{BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
@@ -53,7 +53,7 @@ fn parse_fit(s: &str) -> std::result::Result<Fit, String> {
     s.parse().map_err(|e: gmk87_proto::Error| e.to_string())
 }
 
-/// Imagens prontas para enviar.
+/// Images ready to upload.
 pub struct Prepared {
     slot0: Animation,
     slot1: Animation,
@@ -66,7 +66,7 @@ fn load(path: &Path, fit: Fit, max_frames: Option<usize>) -> Result<Animation> {
         .with_context(|| format!("falha ao carregar {}", path.display()))
 }
 
-/// Carrega e valida tudo. Retorna `None` se for só prévia.
+/// Loads and validates everything. Returns `None` if it is preview-only.
 pub fn prepare(args: &UploadArgs) -> Result<Option<Prepared>> {
     if args.slot0.is_none() && args.slot1.is_none() {
         bail!("informe --slot0 e/ou --slot1");
@@ -105,7 +105,7 @@ pub fn prepare(args: &UploadArgs) -> Result<Option<Prepared>> {
         Some(p) => load(p, args.fit, Some(b1))?,
         None => empty(),
     };
-    // Confere o limite antes de abrir o teclado.
+    // Check the limit before opening the keyboard.
     build_upload_buffer(&slot0, &slot1)?;
 
     let delay_ms = match args.delay {
@@ -166,7 +166,7 @@ fn save_preview(dir: &Path, slot0: &Animation, slot1: &Animation) -> Result<()> 
     Ok(())
 }
 
-/// Pede confirmação, porque o envio apaga o que está nos dois slots.
+/// Asks for confirmation, because the upload erases what is in both slots.
 pub fn confirm(args: &UploadArgs) -> Result<()> {
     if args.yes {
         return Ok(());

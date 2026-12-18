@@ -1,4 +1,4 @@
-//! Ícone e metadados do .exe (Windows).
+//! Icon and metadata for the .exe (Windows).
 
 fn main() {
     let icon = "../../assets/icon/gmk87-claude.ico";

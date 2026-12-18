@@ -1,17 +1,17 @@
-//! Vídeo pelo cabo: comando `0x10` da interface `FF1C`, livre no V0111. O computador manda blocos de
-//! 4×4 pixels para o quadro na RAM e pede para mostrá-lo no LCD. Nada é gravado: nem na memória de
-//! imagens, nem na flash. Só existe no cabo (o laço do 2.4G não lê a `FF1C`).
+//! Video over cable: command `0x10` of the `FF1C` interface, free in the V0111. The computer sends
+//! 4×4-pixel blocks into the frame in RAM and asks to show it on the LCD. Nothing is written: neither
+//! to the image memory nor to flash. It only exists over cable (the 2.4G loop does not read `FF1C`).
 //!
-//! Pacote de 64 bytes: 04, soma(2), 10, tamanho, operação, x, y, 56 bytes de dados.
-//!   0 começa: pausa a animação e limpa o quadro (com resposta)
-//!   1 paleta: x = primeira cor, tamanho = 2 bytes por cor, alto primeiro (sem resposta)
-//!   2 blocos: x | y << 8 = primeiro bloco; dados = até 11 de [pular, cor0, cor1, máscara(2)];
-//!     bit n da máscara = pixel n usa cor1 (sem resposta)
-//!   3 mostra (com resposta)
-//!   4 termina: a animação volta (com resposta)
-//! Resposta: 8 bytes, o último = 0 feito, 1 recusado, 2 tela ocupada (pedir de novo).
+//! 64-byte packet: 04, checksum(2), 10, size, operation, x, y, 56 bytes of data.
+//!   0 begin: pauses the animation and clears the frame (with response)
+//!   1 palette: x = first color, size = 2 bytes per color, high byte first (no response)
+//!   2 blocks: x | y << 8 = first block; data = up to 11 of [skip, color0, color1, mask(2)];
+//!     bit n of the mask = pixel n uses color1 (no response)
+//!   3 show (with response)
+//!   4 end: the animation resumes (with response)
+//! Response: 8 bytes, the last = 0 done, 1 refused, 2 screen busy (ask again).
 //!
-//! São 60 × 33 blocos, a partir da linha 1. Sem pacotes por 10 s, a animação volta sozinha.
+//! It is 60 × 33 blocks, starting at row 1. With no packets for 10 s, the animation resumes on its own.
 #![feature(no_core, lang_items, rustc_attrs)]
 #![allow(internal_features)]
 #![no_core]
@@ -32,17 +32,17 @@ global_asm!(
     r#"
 .option norelax
 .text
-.equ ESTADO, 0x93000        # o mesmo de imagem.rs
+.equ ESTADO, 0x93000        # same as in imagem.rs
 .equ PALETA, 0x93100
 .equ QUADRO_RAM, 0x8251c
 .equ BYTES, 64800
 .equ RELOGIO, 0x80140200
 .equ DMA, 1452              # gp
-.equ PACOTE, 0x81b94       # 64 bytes recebidos
+.equ PACOTE, 0x81b94       # 64 bytes received
 .equ BLOCOS, 60 * 33
 .equ LINHA, 480             # bytes
 
-# Entra pelo desvio do laço principal (0x20008c6c), que roda em RAM, 0xb0 abaixo. Só usa a*, t* e ra.
+# Entered through the main loop's branch (0x20008c6c), which runs in RAM, 0xb0 below. Only uses a*, t* and ra.
 video:
     li   a6, PACOTE
     li   t0, ESTADO
@@ -52,7 +52,7 @@ video:
     lbu  t1, 5(a6)
     beqz t1, v_comeca
     lw   t2, 0(t0)
-    beqz t2, v_fora         # só depois de começar
+    beqz t2, v_fora         # only after beginning
     li   t2, 1
     beq  t1, t2, v_paleta
     li   t2, 2
@@ -62,23 +62,23 @@ video:
     li   t2, 4
     beq  t1, t2, v_termina
 v_fora:
-    li   t2, 1              # paleta e blocos nunca respondem
+    li   t2, 1              # palette and blocks never respond
     beq  t1, t2, v_fim
     li   t2, 2
     beq  t1, t2, v_fim
     li   a0, 1
 v_responde:
     sb   a0, 7(a6)
-    li   t0, 0x8bcc         # 0x20008c7c: manda os 8 primeiros bytes
+    li   t0, 0x8bcc         # 0x20008c7c: sends the first 8 bytes
     jr   t0
 v_fim:
-    li   t0, 0x8bf4         # 0x20008ca4: segue o laço sem responder
+    li   t0, 0x8bf4         # 0x20008ca4: continues the loop without responding
     jr   t0
 
 v_comeca:
     li   t1, 1
     sw   t1, 0(t0)
-    lbu  t1, DMA(gp)        # não limpa com uma transferência em andamento
+    lbu  t1, DMA(gp)        # does not clear while a transfer is in progress
     beqz t1, 1f
     li   t2, 0xFF
     bne  t1, t2, v_ocupada
@@ -118,7 +118,7 @@ v_paleta:
     bnez t1, 1b
     j    v_fim
 
-# a0 = bloco, a1 = leitura, a2 = quantos faltam, a3/a4 = cores, a5 = máscara, a7 = destino
+# a0 = block, a1 = read pointer, a2 = how many remain, a3/a4 = colors, a5 = mask, a7 = destination
 v_blocos:
     lbu  a0, 6(a6)
     lbu  t0, 7(a6)
@@ -149,9 +149,9 @@ v_blocos:
     slli t0, t0, 8
     or   a5, a5, t0
     li   t0, 60
-    divu t1, a0, t0         # linha de blocos
+    divu t1, a0, t0         # block row
     mul  t2, t1, t0
-    sub  t2, a0, t2         # coluna
+    sub  t2, a0, t2         # column
     li   t0, LINHA * 4
     mul  t1, t1, t0
     slli t2, t2, 3
@@ -182,7 +182,7 @@ v_mostra:
     beqz t0, 1f
     li   t1, 0xFF
     bne  t0, t1, v_ocupada
-    addi a0, gp, 836        # fim de leitura, como em imagem.rs
+    addi a0, gp, 836        # read finished, as in imagem.rs
     li   t0, 0x2000fd5c
     jalr ra, 0(t0)
     sb   zero, DMA(gp)
@@ -191,7 +191,7 @@ v_mostra:
     li   a2, 240
     li   a3, 135
     li   a4, QUADRO_RAM
-    li   t0, 0x7464         # 0x20007514: retângulo da RAM para o LCD
+    li   t0, 0x7464         # 0x20007514: rectangle from RAM to the LCD
     jalr ra, 0(t0)
     li   a6, PACOTE
     li   a0, 0

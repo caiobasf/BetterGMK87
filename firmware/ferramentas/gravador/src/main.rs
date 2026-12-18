@@ -1,9 +1,9 @@
-//! Grava um firmware no teclado pelo cabo. **Pode inutilizar o teclado** (firmware/README.md).
+//! Flashes a firmware onto the keyboard over the cable. **Can brick the keyboard** (firmware/README.md).
 //!
-//! gravador IMAGEM.bin                 confere a imagem e o teclado; não envia nada
-//! gravador IMAGEM.bin --gravar CRC32  grava, depois de conferir tudo e pedir confirmação
+//! gravador IMAGEM.bin                 checks the image and the keyboard; sends nothing
+//! gravador IMAGEM.bin --gravar CRC32  flashes, after checking everything and asking for confirmation
 //!
-//! Não rode com `--gravar` sem o OK explícito do dono do teclado para aquela gravação.
+//! Do not run with `--gravar` without the keyboard owner's explicit OK for that specific flash.
 
 use std::io::Write;
 use std::time::Duration;
@@ -36,7 +36,7 @@ impl Porta for Cabo {
     }
 }
 
-/// O app conversa com o teclado por outra interface e pode atrapalhar.
+/// The app talks to the keyboard over another interface and could interfere.
 fn app_aberto() -> Result<bool, String> {
     let s = std::process::Command::new("tasklist")
         .args(["/fi", "imagename eq gmk87-claude.exe", "/fo", "csv", "/nh"])

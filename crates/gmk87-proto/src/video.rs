@@ -1,8 +1,8 @@
-//! Vídeo na tela pelo cabo, com o firmware do projeto v6 (`firmware/remendos/video`). Nada é gravado: os
-//! quadros só passam pela RAM do teclado.
+//! Video on the screen over the cable, with project firmware v6 (`firmware/remendos/video`).
+//! Nothing is written: the frames only pass through the keyboard's RAM.
 //!
-//! Cada bloco de 4×4 pixels vira duas cores da paleta e uma máscara (5 bytes). A cada quadro vão os
-//! blocos que mais mudaram, até o limite de pacotes; o resto fica para os próximos.
+//! Each 4×4-pixel block becomes two palette colors and a mask (5 bytes). Each frame sends the
+//! blocks that changed the most, up to the packet limit; the rest is left for the next ones.
 
 use std::time::{Duration, Instant};
 
@@ -10,12 +10,12 @@ use crate::error::{Error, Result};
 use crate::packet::{checksum, Packet, MAX_PAYLOAD, REPORT_ID};
 use crate::transport::Transport;
 
-/// Área usada da tela: 60 × 33 blocos. Sobram 1 linha em cima e 2 embaixo, pretas.
+/// Used area of the screen: 60 × 33 blocks. 1 row at the top and 2 at the bottom are left, black.
 pub const WIDTH: usize = 240;
 pub const HEIGHT: usize = 132;
 const COLS: usize = WIDTH / 4;
 pub const BLOCKS: usize = COLS * (HEIGHT / 4);
-/// Blocos por pacote.
+/// Blocks per packet.
 pub const PER_PACKET: usize = MAX_PAYLOAD / 5;
 
 const VIDEO: u8 = 0x10;
@@ -49,10 +49,10 @@ struct Block {
     mask: u16,
 }
 
-/// Escolhe os blocos de cada quadro. Não fala com o teclado.
+/// Chooses the blocks of each frame. Does not talk to the keyboard.
 pub struct Encoder {
     palette: [[i32; 3]; 256],
-    /// O que a tela tem agora, em índices da paleta.
+    /// What the screen has now, as palette indices.
     shown: Vec<u8>,
 }
 
@@ -82,7 +82,7 @@ impl Encoder {
             2 * r + 4 * g + b
         };
         let mean = px.iter().map(|&c| luma(c)).sum::<i32>() / 16;
-        // Uma cor para os pixels escuros e outra para os claros: a que erra menos no grupo.
+        // One color for the dark pixels and another for the light ones: whichever errs least in the group.
         let best = |bright: bool| {
             let group = || {
                 px.iter()
@@ -108,8 +108,8 @@ impl Encoder {
         (block, error)
     }
 
-    /// Pacotes de blocos que mais aproximam a tela de `frame` (índices da paleta), no máximo
-    /// `budget`. Vazio se já está igual.
+    /// Packets of blocks that bring the screen closest to `frame` (palette indices), at most
+    /// `budget`. Empty if it is already identical.
     pub fn encode(&mut self, frame: &[u8], budget: usize) -> Vec<Packet> {
         assert_eq!(frame.len(), WIDTH * HEIGHT);
         let mut changes: Vec<(i32, usize, Block)> = (0..BLOCKS)
@@ -136,7 +136,7 @@ impl Encoder {
         let mut data = Vec::with_capacity(MAX_PAYLOAD);
         for (_, b, block) in changes {
             if !data.is_empty() && (data.len() == PER_PACKET * 5 || b - next > 255) {
-                // Blocos muito espalhados abrem pacotes a mais: param no limite.
+                // Widely scattered blocks open extra packets: stop at the limit.
                 out.push(packet(Op::Blocks, start as u16, &data));
                 data.clear();
                 if out.len() == budget {
@@ -160,7 +160,8 @@ impl Encoder {
     }
 }
 
-/// Sessão de vídeo. [`Video::end`] devolve a tela; se o programa morrer, ela volta sozinha em 10 s.
+/// Video session. [`Video::end`] gives the screen back; if the program dies, it returns on its
+/// own after 10 s.
 pub struct Video<T: Transport> {
     transport: T,
     encoder: Encoder,
@@ -191,7 +192,7 @@ impl<T: Transport> Video<T> {
         Ok(())
     }
 
-    /// Manda o que mudou e mostra. Devolve quantos pacotes de blocos foram.
+    /// Sends what changed and shows it. Returns how many block packets were sent.
     pub fn frame(&mut self, frame: &[u8], budget: usize) -> Result<usize> {
         let packets = self.encoder.encode(frame, budget);
         for p in &packets {
@@ -205,7 +206,7 @@ impl<T: Transport> Video<T> {
         self.ask(Op::End)
     }
 
-    /// Manda um pedido com resposta; repete só se o teclado disser que a tela está ocupada.
+    /// Sends a request with a response; retries only if the keyboard says the screen is busy.
     fn ask(&mut self, op: Op) -> Result<()> {
         let p = packet(op, 0, &[]);
         let timeout = Error::Timeout {

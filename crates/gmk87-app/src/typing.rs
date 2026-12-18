@@ -1,6 +1,6 @@
-//! Typing test no estilo do Monkeytype: palavras comuns em português ou inglês, por tempo ou por
-//! número de palavras, com WPM, precisão e um gráfico no fim. Os textos digitados vêm dos eventos
-//! de texto da janela, então acentos com tecla morta (ABNT2, US-Internacional) funcionam.
+//! Monkeytype-style typing test: common words in Portuguese or English, by time or by word
+//! count, with WPM, accuracy and a chart at the end. Typed text comes from the window's text
+//! events, so accents typed with dead keys (ABNT2, US-International) work.
 
 use std::collections::BTreeMap;
 use std::time::Instant;
@@ -30,9 +30,9 @@ impl WordList {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Mode {
-    /// Segundos.
+    /// Seconds.
     Time(u16),
-    /// Palavras.
+    /// Words.
     Words(u16),
 }
 
@@ -42,7 +42,7 @@ impl Default for Mode {
     }
 }
 
-/// O que fica guardado: a última escolha e o melhor WPM (×10) de cada idioma e modo.
+/// What gets saved: the last choice and the best WPM (x10) for each language and mode.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TypingSettings {
@@ -55,7 +55,7 @@ fn best_key(list: WordList, mode: Mode) -> String {
     format!("{list:?} {mode:?}")
 }
 
-/// WPM e erros em cada segundo, para o gráfico.
+/// WPM and errors for each second, for the chart.
 #[derive(Debug, Clone, Copy)]
 struct Sample {
     wpm: f32,
@@ -74,7 +74,7 @@ pub struct Results {
     pub missed: u32,
     pub seconds: f32,
     samples: Vec<Sample>,
-    /// Recorde anterior (WPM), se havia.
+    /// Previous best (WPM), if there was one.
     pub previous_best: Option<f32>,
 }
 
@@ -84,12 +84,12 @@ impl Results {
     }
 }
 
-/// Contagem de caracteres, como o Monkeytype faz.
+/// Character counts, the way Monkeytype does it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct Counts {
-    /// Caracteres das palavras certas, com o espaço depois de cada uma (o que vale para o WPM).
+    /// Characters of the correct words, with the space after each one (what counts for WPM).
     word_chars: u32,
-    /// Tudo o que foi digitado, com os espaços (o "raw").
+    /// Everything that was typed, including spaces (the "raw" value).
     typed: u32,
     correct: u32,
     incorrect: u32,
@@ -101,7 +101,7 @@ pub struct Test {
     list: WordList,
     mode: Mode,
     words: Vec<&'static str>,
-    /// O que foi digitado em cada palavra; a última é a atual.
+    /// What was typed for each word; the last one is the current word.
     typed: Vec<String>,
     started: Option<Instant>,
     ended: Option<Results>,
@@ -110,7 +110,7 @@ pub struct Test {
     samples: Vec<Sample>,
     errors_at_last_sample: u32,
     rng: u64,
-    /// Última vez que o cursor andou (ele só pisca parado).
+    /// Last time the cursor moved (it only blinks while idle).
     moved: Instant,
 }
 
@@ -172,14 +172,14 @@ impl Test {
             .map_or(0.0, |s| now.duration_since(s).as_secs_f32())
     }
 
-    /// Uma letra digitada (o espaço passa para a próxima palavra).
+    /// One typed character (a space moves on to the next word).
     fn type_char(&mut self, c: char, now: Instant) {
         if self.ended.is_some() || c.is_control() {
             return;
         }
         let i = self.current();
         if c == ' ' {
-            // Espaço numa palavra vazia não faz nada, como no Monkeytype.
+            // A space on an empty word does nothing, as in Monkeytype.
             if self.typed[i].is_empty() {
                 return;
             }
@@ -210,7 +210,7 @@ impl Test {
         }
         self.typed[i].push(c);
         self.moved = now;
-        // A última palavra certa termina o teste sem precisar do espaço.
+        // The last word, once correct, ends the test without needing the space.
         if let Mode::Words(n) = self.mode {
             if i + 1 == usize::from(n) && self.typed[i] == self.words[i] {
                 self.finish(now);
@@ -218,7 +218,8 @@ impl Test {
         }
     }
 
-    /// Apaga uma letra (ou a palavra, com Ctrl). Só volta para a palavra anterior se ela estiver errada.
+    /// Deletes one character (or the whole word, with Ctrl). Only goes back to the previous word
+    /// if it was wrong.
     fn backspace(&mut self, whole: bool, now: Instant) {
         if self.ended.is_some() {
             return;
@@ -258,13 +259,13 @@ impl Test {
                     (Some(a), Some(b)) if a == b => c.correct += 1,
                     (Some(_), Some(_)) => c.incorrect += 1,
                     (Some(_), None) => c.extra += 1,
-                    // Letras que faltaram só contam nas palavras já deixadas para trás.
+                    // Missing letters only count in words already left behind.
                     (None, Some(_)) if done && i < last => c.missed += 1,
                     _ => {}
                 }
             }
             if i < last {
-                // O espaço depois da palavra.
+                // The space after the word.
                 c.correct += 1;
             }
         }
@@ -278,7 +279,7 @@ impl Test {
         chars as f32 / 5.0 / (seconds / 60.0)
     }
 
-    /// Avança o relógio: guarda um ponto por segundo e termina o teste por tempo.
+    /// Advances the clock: stores one sample per second and ends a timed test.
     fn tick(&mut self, now: Instant) {
         if !self.is_running() {
             return;
@@ -310,7 +311,7 @@ impl Test {
             Mode::Words(_) => self.elapsed(now),
         }
         .max(0.001);
-        // Na parada, a palavra atual conta como se o espaço tivesse sido dado.
+        // When stopping, the current word counts as if the space had been pressed.
         let mut c = self.counts();
         let i = self.current();
         if self.typed[i] == self.words[i] {
@@ -335,13 +336,13 @@ impl Test {
         });
     }
 
-    /// WPM agora, com as palavras já fechadas.
+    /// WPM right now, counting only the words already completed.
     fn live_wpm(&self, now: Instant) -> f32 {
         Self::wpm(self.counts().word_chars, self.elapsed(now))
     }
 }
 
-/// Cores de cada letra das palavras.
+/// Color of each letter of the words.
 fn char_color(input: Option<char>, target: Option<char>) -> Color32 {
     match (input, target) {
         (None, _) => theme::muted().gamma_multiply(0.75),
@@ -360,7 +361,7 @@ impl GmkApp {
         let now = Instant::now();
         test.tick(now);
 
-        // Escolhas: idioma e modo (somem enquanto o teste corre).
+        // Choices: language and mode (disabled while the test is running).
         let mut chosen = None;
         let running = test.is_running();
         ui.add_enabled_ui(!running, |ui| {
@@ -412,7 +413,7 @@ impl GmkApp {
         } else {
             let restart = words_area(ui, ctx, test, now);
             if test.ended.is_some() {
-                // Acabou neste quadro: guarda o recorde.
+                // It ended this frame: save the record.
                 record(test, &mut self.settings.typing);
                 self.save_settings();
             }
@@ -430,20 +431,21 @@ impl GmkApp {
     }
 }
 
-/// Guarda o recorde e anota no resultado o recorde anterior.
+/// Saves the best score and records the previous best in the result.
 fn record(test: &mut Test, prefs: &mut TypingSettings) {
     let key = best_key(test.list, test.mode);
     let Some(r) = test.ended.as_mut() else {
         return;
     };
     r.previous_best = prefs.best.get(&key).map(|b| *b as f32 / 10.0);
-    // Teste sem nada certo não vira recorde.
+    // A test with nothing correct never becomes a record.
     if r.wpm > 0.0 && r.is_best() {
         prefs.best.insert(key, (r.wpm * 10.0).round() as u32);
     }
 }
 
-/// As palavras, o cursor e a digitação. Devolve se o usuário pediu outro teste (Tab ou Esc).
+/// The words, the cursor and the typing. Returns whether the user asked for another test (Tab or
+/// Esc).
 fn words_area(ui: &mut egui::Ui, ctx: &egui::Context, test: &mut Test, now: Instant) -> bool {
     let font = FontId::monospace(26.0);
     let width = ui.available_width().min(980.0);
@@ -455,7 +457,7 @@ fn words_area(ui: &mut egui::Ui, ctx: &egui::Context, test: &mut Test, now: Inst
         / 10.0;
     let line_h = 42.0;
 
-    // Linha de cima: contagem e WPM.
+    // Top line: countdown and WPM.
     ui.horizontal(|ui| {
         let accent = egui::RichText::new(match test.mode {
             Mode::Time(secs) => {
@@ -478,7 +480,7 @@ fn words_area(ui: &mut egui::Ui, ctx: &egui::Context, test: &mut Test, now: Inst
     });
     ui.add_space(6.0);
 
-    // Quebra as palavras em linhas e mostra três: a de antes, a atual e a próxima.
+    // Wraps the words into lines and shows three: the previous, the current and the next.
     let current = test.current();
     let mut lines: Vec<Vec<(usize, f32)>> = vec![Vec::new()];
     let mut x = 0.0;
@@ -540,7 +542,7 @@ fn words_area(ui: &mut egui::Ui, ctx: &egui::Context, test: &mut Test, now: Inst
                     color.gamma_multiply(dim),
                 );
             }
-            // Palavra deixada para trás com erro: sublinhada.
+            // A word left behind with an error: underlined.
             if i < current && input != target {
                 let base = y + line_h * 0.32;
                 painter.line_segment(
@@ -552,7 +554,7 @@ fn words_area(ui: &mut egui::Ui, ctx: &egui::Context, test: &mut Test, now: Inst
                 );
             }
             if i == current && focused {
-                // Cursor: pisca só quando parado.
+                // Cursor: blinks only while idle.
                 let still = now.duration_since(test.moved).as_secs_f32();
                 let on = still < 0.5 || ((still * 2.0) as u32).is_multiple_of(2);
                 if on {
@@ -611,7 +613,7 @@ fn words_area(ui: &mut egui::Ui, ctx: &egui::Context, test: &mut Test, now: Inst
     restart
 }
 
-/// Resultado do teste. Devolve se o usuário pediu o próximo.
+/// Test result. Returns whether the user asked for the next test.
 fn results(ui: &mut egui::Ui, test: &Test) -> bool {
     let Some(r) = test.ended.clone() else {
         return false;
@@ -679,7 +681,7 @@ fn results(ui: &mut egui::Ui, test: &Test) -> bool {
     next || keys
 }
 
-/// WPM (linha cheia), raw (linha fraca) e erros (pontos vermelhos) a cada segundo.
+/// WPM (solid line), raw (faint line) and errors (red dots) for each second.
 fn chart(ui: &mut egui::Ui, samples: &[Sample]) {
     let width = ui.available_width().min(980.0);
     let (rect, _) = ui.allocate_exact_size(vec2(width, 150.0), Sense::hover());
@@ -728,7 +730,7 @@ fn chart(ui: &mut egui::Ui, samples: &[Sample]) {
     }
 }
 
-/// Palavras comuns em português.
+/// Common Portuguese words.
 const PORTUGUESE: &[&str] = &[
     "de", "a", "o", "que", "e", "do", "da", "em", "um", "para", "é", "com", "não", "uma", "os",
     "no", "se", "na", "por", "mais", "as", "dos", "como", "mas", "foi", "ao", "ele", "das", "tem",
@@ -752,7 +754,7 @@ const PORTUGUESE: &[&str] = &[
     "caminho", "mesa", "papel", "verde", "azul", "rápido", "devagar", "feliz", "fácil", "difícil",
 ];
 
-/// Palavras comuns em inglês.
+/// Common English words.
 const ENGLISH: &[&str] = &[
     "the", "be", "of", "and", "a", "to", "in", "he", "have", "it", "that", "for", "they", "with",
     "as", "not", "on", "she", "at", "by", "this", "we", "you", "do", "but", "from", "or", "which",
@@ -798,7 +800,7 @@ mod tests {
         let r = t.ended.clone().expect("terminou");
         assert_eq!(r.accuracy, 100.0);
         assert_eq!((r.incorrect, r.extra, r.missed), (0, 0, 0));
-        // 3 + 1 + 2 + 1 + 2 = 9 caracteres certos com os espaços.
+        // 3 + 1 + 2 + 1 + 2 = 9 correct characters, spaces included.
         assert_eq!(r.correct, 9);
     }
 
@@ -807,9 +809,9 @@ mod tests {
         let mut t = test_with(&["the", "be", "of", "and"], Mode::Words(4));
         type_str(&mut t, "tha bee o ");
         let c = t.counts();
-        assert_eq!(c.incorrect, 1); // a no lugar de e
-        assert_eq!(c.extra, 1); // o segundo e de "bee"
-        assert_eq!(c.missed, 1); // o f de "of"
+        assert_eq!(c.incorrect, 1); // "a" in place of "e"
+        assert_eq!(c.extra, 1); // the second "e" of "bee"
+        assert_eq!(c.missed, 1); // the "f" of "of"
         assert_eq!(c.word_chars, 0);
         assert!(t.errors >= 3);
     }

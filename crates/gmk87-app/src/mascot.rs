@@ -1,19 +1,20 @@
-//! Animações com o mascote de pixel do Claude Code (M7), desenhadas em código.
+//! Animations with the Claude Code pixel mascot (M7), drawn in code.
 //!
-//! O mascote segue o desenho do Claude Code: corpo laranja retangular, dois olhos altos
-//! recortados no corpo, um bracinho de cada lado e quatro perninhas. Cada "pixel" do desenho
-//! original tem a proporção de meio caractere do terminal: 1 de largura por 2 de altura.
+//! The mascot follows the Claude Code design: a rectangular orange body, two tall eyes
+//! cut out of the body, a small arm on each side and four little legs. Each "pixel" of the
+//! original drawing has the proportions of half a terminal character: 1 wide by 2 tall.
 //!
-//! - martelando (16 quadros, slot 0): duas marteladas numa bigorna, com faíscas;
-//! - parado (16 quadros, slot 1): respira, pisca e mexe os braços, com brilhos em volta.
+//! - hammering (16 frames, slot 0): two hammer strikes on an anvil, with sparks;
+//! - idle (16 frames, slot 1): breathes, blinks and moves its arms, with sparkles around.
 //!
-//! O mascote é da Anthropic: aqui é para uso pessoal no teclado do usuário (decisão dele).
+//! The mascot belongs to Anthropic: here it is for personal use on the user's own keyboard
+//! (their decision).
 
 use std::f32::consts::TAU;
 
 use image::{Rgb, RgbImage};
 
-/// Delay pensado para as cenas (o teclado usa um só para os dois slots).
+/// Delay chosen for the scenes (the keyboard uses a single one for both slots).
 pub const DELAY_MS: u16 = 100;
 
 const W: u32 = 240;
@@ -36,9 +37,9 @@ const CREAM: Rgb<u8> = Rgb([0xf0, 0xee, 0xe6]);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scene {
-    /// Trabalhando: martela a bigorna.
+    /// Working: hammers the anvil.
     Hammering,
-    /// Terminou ou esperando você: parado, mas vivo.
+    /// Finished or waiting for you: still, but alive.
     Idle,
 }
 
@@ -49,7 +50,7 @@ impl Scene {
         16
     }
 
-    /// Nome do arquivo ao exportar.
+    /// File name when exporting.
     pub fn file_name(self) -> &'static str {
         match self {
             Scene::Hammering => "claude-martelando.gif",
@@ -71,7 +72,7 @@ impl Scene {
         img
     }
 
-    /// Grava a cena como GIF animado (em loop), com o delay de [`DELAY_MS`].
+    /// Writes the scene as an animated GIF (looping), with the [`DELAY_MS`] delay.
     pub fn write_gif(self, path: &std::path::Path) -> image::ImageResult<()> {
         use image::codecs::gif::{GifEncoder, Repeat};
         use image::{Delay, DynamicImage, Frame};
@@ -90,13 +91,13 @@ impl Scene {
     }
 }
 
-// As duas cenas cabem nos quadros do teclado.
+// Both scenes fit in the keyboard's frames.
 const _: () = assert!(16 + 16 <= gmk87_proto::MAX_TOTAL_FRAMES);
 
 // ---------------------------------------------------------------------------------------------
-// Desenho básico
+// Basic drawing
 
-/// Retângulo cheio, meio-aberto: `[x, x+w) × [y, y+h)`, cortado nas bordas da tela.
+/// Filled, half-open rectangle: `[x, x+w) × [y, y+h)`, clipped at the screen edges.
 fn rect(img: &mut RgbImage, x: i32, y: i32, w: i32, h: i32, color: Rgb<u8>) {
     for py in y.max(0)..(y + h).min(H as i32) {
         for px in x.max(0)..(x + w).min(W as i32) {
@@ -105,7 +106,7 @@ fn rect(img: &mut RgbImage, x: i32, y: i32, w: i32, h: i32, color: Rgb<u8>) {
     }
 }
 
-/// Mistura `color` sobre o pixel com cobertura `alpha` (0..1).
+/// Blends `color` over the pixel with coverage `alpha` (0..1).
 fn blend(img: &mut RgbImage, x: u32, y: u32, color: [f32; 3], alpha: f32) {
     let p = img.get_pixel_mut(x, y);
     for k in 0..3 {
@@ -113,7 +114,7 @@ fn blend(img: &mut RgbImage, x: u32, y: u32, color: [f32; 3], alpha: f32) {
     }
 }
 
-/// Polígono convexo com bordas suaves (4×4 amostras por pixel).
+/// Convex polygon with soft edges (4×4 samples per pixel).
 fn polygon(img: &mut RgbImage, pts: &[(f32, f32)], color: [f32; 3]) {
     let inside = |x: f32, y: f32| {
         let mut sign = 0.0f32;
@@ -175,7 +176,7 @@ fn polygon(img: &mut RgbImage, pts: &[(f32, f32)], color: [f32; 3]) {
     }
 }
 
-/// Retângulo girado: centro, eixo (unitário), meia-largura ao longo do eixo e meia-altura.
+/// Rotated rectangle: center, axis (unit vector), half-width along the axis and half-height.
 fn oriented_rect(
     img: &mut RgbImage,
     center: (f32, f32),
@@ -199,7 +200,7 @@ fn oriented_rect(
     );
 }
 
-/// Elipse achatada (sombra no chão).
+/// Flattened ellipse (shadow on the ground).
 fn ellipse(img: &mut RgbImage, cx: f32, cy: f32, rx: f32, ry: f32, color: [f32; 3]) {
     for y in (cy - ry).floor().max(0.0) as u32..(cy + ry).ceil().min(H as f32) as u32 {
         for x in (cx - rx).floor().max(0.0) as u32..(cx + rx).ceil().min(W as f32) as u32 {
@@ -213,7 +214,7 @@ fn ellipse(img: &mut RgbImage, cx: f32, cy: f32, rx: f32, ry: f32, color: [f32; 
     }
 }
 
-/// Linha grossa de pixels (faíscas).
+/// Thick pixel line (sparks).
 fn line(img: &mut RgbImage, from: (f32, f32), to: (f32, f32), color: Rgb<u8>) {
     let steps = ((to.0 - from.0).abs().max((to.1 - from.1).abs()).ceil() as i32).max(1);
     for s in 0..=steps {
@@ -224,7 +225,7 @@ fn line(img: &mut RgbImage, from: (f32, f32), to: (f32, f32), color: Rgb<u8>) {
     }
 }
 
-/// Brilho de 4 pontas (`size` 0 = apagado).
+/// 4-point sparkle (`size` 0 = off).
 fn twinkle(img: &mut RgbImage, x: i32, y: i32, size: i32) {
     if size == 0 {
         return;
@@ -235,7 +236,7 @@ fn twinkle(img: &mut RgbImage, x: i32, y: i32, size: i32) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// O mascote
+// The mascot
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Eyes {
@@ -244,16 +245,16 @@ enum Eyes {
     Closed,
 }
 
-/// Posição e pose. A grade do desenho tem colunas de `u` px e linhas de `2u` px: corpo nas
-/// colunas 3..=14 e linhas 0..=3, olhos em (5, 1) e (12, 1), braços na linha 2 (colunas 1–2 e
-/// 15–16), pernas na linha 4 (colunas 4, 6, 11 e 13).
+/// Position and pose. The drawing grid has columns of `u` px and rows of `2u` px: body in
+/// columns 3..=14 and rows 0..=3, eyes at (5, 1) and (12, 1), arms on row 2 (columns 1–2 and
+/// 15–16), legs on row 4 (columns 4, 6, 11 and 13).
 #[derive(Debug, Clone, Copy)]
 struct Pose {
-    /// Canto de cima à esquerda da grade (coluna 0, linha 0).
+    /// Top-left corner of the grid (column 0, row 0).
     ox: i32,
     oy: i32,
     u: i32,
-    /// Desloca corpo, olhos e braços (negativo = sobe; as pernas esticam até o chão).
+    /// Shifts body, eyes and arms (negative = up; the legs stretch down to the ground).
     lift: i32,
     eyes: Eyes,
     left_arm: i32,
@@ -269,7 +270,7 @@ impl Pose {
         self.oy + self.lift
     }
 
-    /// Ponta do braço direito, onde fica a mão que segura o martelo.
+    /// Tip of the right arm, where the hand holding the hammer sits.
     fn right_hand(&self) -> (f32, f32) {
         let u = self.u as f32;
         (
@@ -286,17 +287,17 @@ impl Pose {
 fn mascot(img: &mut RgbImage, p: &Pose) {
     let u = p.u;
     let top = p.body_top();
-    // Pernas: do fim do corpo até o chão.
+    // Legs: from the bottom of the body to the ground.
     for col in [4, 6, 11, 13] {
         let y = top + 8 * u;
         rect(img, p.ox + col * u, y, u, p.ground() - y, ORANGE);
     }
-    // Corpo.
+    // Body.
     rect(img, p.ox + 3 * u, top, 12 * u, 8 * u, ORANGE);
-    // Braços.
+    // Arms.
     arm(img, p, false);
     arm(img, p, true);
-    // Olhos: recortes altos no corpo.
+    // Eyes: tall cutouts in the body.
     for col in [5, 12] {
         let x = p.ox + col * u;
         let (y, h) = match p.eyes {
@@ -326,10 +327,10 @@ fn arm(img: &mut RgbImage, p: &Pose, right: bool) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Martelando
+// Hammering
 
-/// Uma martelada em 8 quadros: ângulo do cabo (graus; 0 = para a direita, negativo = para
-/// cima), quanto o corpo sobe e se é o quadro da batida.
+/// One hammer strike in 8 frames: handle angle (degrees; 0 = pointing right, negative =
+/// up), how much the body rises and whether it is the impact frame.
 const SWING: [(f32, i32, bool); 8] = [
     (-45.0, 0, false),
     (-95.0, -1, false),
@@ -360,8 +361,8 @@ fn hammering(img: &mut RgbImage, i: usize) {
     let ground = base.ground();
     rect(img, 12, ground, 216, 1, GROUND);
 
-    // Bigorna, com a peça em brasa em cima. A batida acontece com o cabo na horizontal: a
-    // face de baixo da cabeça encosta na peça.
+    // Anvil, with the glowing workpiece on top. The strike happens with the handle horizontal:
+    // the underside of the head touches the workpiece.
     let hand = base.right_hand();
     let strike_x = hand.0 + HANDLE_LEN;
     let piece_top = hand.1 as i32 + 12;
@@ -377,7 +378,7 @@ fn hammering(img: &mut RgbImage, i: usize) {
     let plate = piece_top + 3;
     rect(img, ax - 22, plate, 44, 5, ANVIL);
     rect(img, ax - 22, plate, 44, 1, ANVIL_TOP);
-    // Bico da bigorna (afina para a direita).
+    // Anvil horn (tapers to the right).
     for k in 0..12 {
         let h = 5 - k * 5 / 12;
         rect(img, ax + 22 + k, plate, 1, h.max(1), ANVIL);
@@ -394,7 +395,7 @@ fn hammering(img: &mut RgbImage, i: usize) {
     };
     mascot(img, &pose);
 
-    // Martelo: cabo saindo da mão e a cabeça atravessada na ponta.
+    // Hammer: handle coming out of the hand and the head set crosswise at the tip.
     let hand = pose.right_hand();
     let (s, c) = angle.to_radians().sin_cos();
     let mid = (
@@ -404,10 +405,10 @@ fn hammering(img: &mut RgbImage, i: usize) {
     oriented_rect(img, mid, (c, s), (HANDLE_LEN + 4.0) / 2.0, 2.5, HANDLE);
     let head = (hand.0 + c * HANDLE_LEN, hand.1 + s * HANDLE_LEN);
     oriented_rect(img, head, (c, s), 7.0, 10.0, HEAD);
-    // A mão por cima do cabo.
+    // The hand over the handle.
     arm(img, &pose, true);
 
-    // Faíscas na batida e, no quadro seguinte, as que voaram mais longe.
+    // Sparks on impact and, in the next frame, the ones that flew farther.
     let spark_at = (strike_x, piece_top as f32);
     let turn = if hit == 0 { 0.0 } else { 14.0 };
     if impact {
@@ -439,11 +440,11 @@ fn hammering(img: &mut RgbImage, i: usize) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Parado
+// Idle
 
 fn idle(img: &mut RgbImage, i: usize, n: usize) {
     let phase = i as f32 / n as f32;
-    // Respira: sobe até 3 px e volta.
+    // Breathes: rises up to 3 px and comes back.
     let breath = 0.5 - 0.5 * (TAU * phase).cos();
     let lift = -(breath * 3.0).round() as i32;
     let eyes = match i {
@@ -452,7 +453,7 @@ fn idle(img: &mut RgbImage, i: usize, n: usize) {
         14 => Eyes::Half,
         _ => Eyes::Open,
     };
-    // Os braços balançam um pouco, um de cada vez.
+    // The arms sway a little, one at a time.
     let swing = |offset: f32| -((TAU * (phase + offset)).sin() * 2.0).round() as i32;
 
     let pose = Pose {
@@ -464,7 +465,7 @@ fn idle(img: &mut RgbImage, i: usize, n: usize) {
         left_arm: swing(0.0),
         right_arm: swing(0.5),
     };
-    // Sombra no chão: encolhe quando o corpo sobe.
+    // Shadow on the ground: shrinks when the body rises.
     let ground = pose.ground() as f32;
     ellipse(
         img,
@@ -476,7 +477,7 @@ fn idle(img: &mut RgbImage, i: usize, n: usize) {
     );
     mascot(img, &pose);
 
-    // Brilhos em volta, em rodízio.
+    // Sparkles around, taking turns.
     const SPOTS: [(i32, i32); 4] = [(28, 34), (206, 26), (218, 84), (22, 92)];
     for (k, &(x, y)) in SPOTS.iter().enumerate() {
         let size = match (i + k * 4) % n {
@@ -506,7 +507,7 @@ mod tests {
 
     #[test]
     fn scenes_loop_without_a_jump() {
-        // O quadro "depois do último" é igual ao primeiro.
+        // The "after the last" frame is identical to the first.
         for scene in Scene::ALL {
             let n = scene.frame_count();
             assert_eq!(scene.frame(n, n), scene.frame(0, n), "{scene:?}");
@@ -532,13 +533,13 @@ mod tests {
                 (p.oy as f32 + row * 2.0 * p.u as f32 + p.u as f32) as u32,
             )
         };
-        assert_eq!(at(9, 0.0), ORANGE); // corpo
-        assert_eq!(at(5, 1.0), EYE); // olho esquerdo
-        assert_eq!(at(12, 1.0), EYE); // olho direito
-        assert_eq!(at(1, 2.0), ORANGE); // braço
-        assert_eq!(at(4, 4.0), ORANGE); // perna
-        assert_eq!(at(5, 4.0), BG); // entre as pernas
-        assert_eq!(at(1, 1.0), BG); // acima do braço
+        assert_eq!(at(9, 0.0), ORANGE); // body
+        assert_eq!(at(5, 1.0), EYE); // left eye
+        assert_eq!(at(12, 1.0), EYE); // right eye
+        assert_eq!(at(1, 2.0), ORANGE); // arm
+        assert_eq!(at(4, 4.0), ORANGE); // leg
+        assert_eq!(at(5, 4.0), BG); // between the legs
+        assert_eq!(at(1, 1.0), BG); // above the arm
     }
 
     #[test]

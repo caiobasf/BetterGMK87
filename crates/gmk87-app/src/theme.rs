@@ -1,5 +1,6 @@
-//! Cores, letras e controles próprios. Dois temas (escuro, grafite; claro, papel quente) e a cor
-//! de destaque escolhida; as cores são lidas na hora, por funções, para o tema trocar sem reabrir.
+//! Colors, fonts and custom controls. Two themes (dark, graphite; light, warm paper) and the
+//! chosen accent color; colors are read on the fly through functions so the theme can change
+//! without reopening the app.
 
 use std::ops::RangeInclusive;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -12,7 +13,7 @@ use eframe::egui::{
     Pos2, Rect, Sense, Stroke, StrokeKind, TextStyle, Vec2,
 };
 
-/// Claro, escuro ou o que o Windows usa.
+/// Light, dark, or whatever Windows uses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum ThemeMode {
     #[default]
@@ -33,7 +34,7 @@ impl ThemeMode {
     }
 }
 
-/// Cor de destaque (seleção, escalas, etapa atual).
+/// Accent color (selection, scales, current step).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum Accent {
     #[default]
@@ -74,7 +75,7 @@ impl Accent {
     }
 }
 
-/// Aparência guardada nas configurações.
+/// Appearance stored in the settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Appearance {
@@ -82,30 +83,30 @@ pub struct Appearance {
     pub accent: Accent,
 }
 
-/// As cores de um tema.
+/// The colors of a theme.
 struct Palette {
-    /// Fundo do conteúdo.
+    /// Content background.
     bg: Color32,
-    /// Barra lateral e barra da janela.
+    /// Sidebar and window title bar.
     sidebar: Color32,
-    /// Cartões e linhas de lista.
+    /// Cards and list rows.
     panel: Color32,
-    /// Botões, item escolhido, cartão sob o cursor.
+    /// Buttons, selected item, card under the cursor.
     raised: Color32,
     line: Color32,
     text: Color32,
     muted: Color32,
-    /// Item da barra lateral sob o cursor.
+    /// Sidebar item under the cursor.
     hover: Color32,
-    /// Texto da barra lateral e item desligado.
+    /// Sidebar text and disabled item.
     nav_text: Color32,
     disabled: Color32,
-    /// Controle sob o cursor e apertado.
+    /// Control under the cursor and pressed.
     widget_hover: Color32,
     widget_active: Color32,
-    /// Fundo de campos de texto.
+    /// Text field background.
     field: Color32,
-    /// Botão principal e a letra nele.
+    /// Primary button and its text.
     primary: Color32,
     on_primary: Color32,
     green: Color32,
@@ -136,7 +137,7 @@ const DARK: Palette = Palette {
     blue: Color32::from_rgb(120, 172, 236),
 };
 
-/// Claro, num papel levemente quente, para não cansar como o branco puro.
+/// Light, on slightly warm paper, so it is less tiring than pure white.
 const LIGHT: Palette = Palette {
     bg: Color32::from_rgb(246, 244, 240),
     sidebar: Color32::from_rgb(236, 233, 227),
@@ -161,7 +162,7 @@ const LIGHT: Palette = Palette {
 
 static IS_LIGHT: AtomicBool = AtomicBool::new(false);
 static ACCENT_INDEX: AtomicU8 = AtomicU8::new(0);
-/// Tema já aplicado ao egui: (claro, destaque); 255 = ainda nenhum.
+/// Theme already applied to egui: (light, accent); 255 = none yet.
 static APPLIED: AtomicU8 = AtomicU8::new(u8::MAX);
 
 fn palette() -> &'static Palette {
@@ -172,7 +173,7 @@ fn palette() -> &'static Palette {
     }
 }
 
-/// Cores de amostra de um tema, para os cartões de escolha: fundo, barra, cartão e um ponto.
+/// Sample colors of a theme, for the picker cards: background, bar, card and a dot.
 pub fn sample(light: bool) -> [Color32; 4] {
     let p = if light { &LIGHT } else { &DARK };
     [p.bg, p.sidebar, p.panel, p.muted]
@@ -243,13 +244,13 @@ pub fn accent() -> Color32 {
     let i = usize::from(ACCENT_INDEX.load(Ordering::Relaxed));
     Accent::ALL[i.min(Accent::ALL.len() - 1)].color()
 }
-/// Letra sobre o destaque.
+/// Text color on top of the accent.
 pub fn on_accent() -> Color32 {
     Color32::from_rgb(255, 255, 255)
 }
 
-/// Aplica a aparência escolhida (e, em "Do Windows", acompanha o sistema). Barato: só refaz o
-/// estilo quando algo muda. Chamar a cada quadro.
+/// Applies the chosen appearance (and, in "Do Windows" mode, follows the system). Cheap: only
+/// rebuilds the style when something changes. Call it every frame.
 pub fn sync(ctx: &egui::Context, look: Appearance) {
     let light = match look.mode {
         ThemeMode::Dark => false,
@@ -269,12 +270,12 @@ pub fn sync(ctx: &egui::Context, look: Appearance) {
     style(ctx);
 }
 
-/// Letra das legendas e títulos (Bahnschrift, parecida com a gravação das teclas).
+/// Font for captions and titles (Bahnschrift, similar to the key legends).
 pub fn legend(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("legenda".into()))
 }
 
-/// Usa as letras do Windows se existirem; sem elas, fica a padrão do egui.
+/// Uses the Windows fonts if they exist; without them, egui's default stays.
 fn fonts(cjk: bool) -> FontDefinitions {
     let mut fonts = FontDefinitions::default();
     let dir = std::env::var_os("WINDIR")
@@ -292,7 +293,7 @@ fn fonts(cjk: bool) -> FontDefinitions {
     };
     let mut text = family("texto", "segoeui.ttf");
     let mut legend = family("bahn", "bahnschrift.ttf");
-    // Chinês: a Microsoft YaHei, de reserva atrás das outras (só carregada se o idioma pedir).
+    // Chinese: Microsoft YaHei, as a fallback behind the others (only loaded if the language needs it).
     if cjk {
         if let Ok(bytes) = std::fs::read(dir.join("msyh.ttc")) {
             fonts
@@ -309,14 +310,14 @@ fn fonts(cjk: bool) -> FontDefinitions {
     fonts
 }
 
-/// Letras (uma vez, ao abrir) e o tema escolhido.
+/// Fonts (once, on startup) and the chosen theme.
 pub fn apply(ctx: &egui::Context, look: Appearance) {
     ctx.set_fonts(fonts(false));
     ctx.set_theme(egui::Theme::Dark);
     sync(ctx, look);
 }
 
-/// Liga as letras chinesas (uma vez; depois ficam carregadas).
+/// Enables the Chinese fonts (once; they stay loaded afterwards).
 pub fn load_cjk(ctx: &egui::Context) {
     static LOADED: AtomicBool = AtomicBool::new(false);
     if !LOADED.swap(true, Ordering::Relaxed) {
@@ -324,7 +325,7 @@ pub fn load_cjk(ctx: &egui::Context) {
     }
 }
 
-/// Estilo do egui com as cores do tema atual.
+/// egui style built from the current theme's colors.
 fn style(ctx: &egui::Context) {
     let light = is_light();
     ctx.all_styles_mut(|s| {
@@ -380,7 +381,7 @@ pub fn card() -> egui::Frame {
         .inner_margin(16.0)
 }
 
-/// Linha de lista, como as do cartão de configurações: fundo um pouco mais claro, cantos redondos.
+/// List row, like those in the settings card: slightly lighter background, rounded corners.
 pub fn row() -> egui::Frame {
     egui::Frame::new()
         .fill(panel())
@@ -388,12 +389,12 @@ pub fn row() -> egui::Frame {
         .inner_margin(egui::Margin::symmetric(14, 10))
 }
 
-/// Botão principal: branco, letra escura.
+/// Primary button: white, dark text.
 pub fn primary(text: &str) -> egui::Button<'static> {
     egui::Button::new(egui::RichText::new(text).color(on_primary()).strong()).fill(primary_fill())
 }
 
-/// Título de seção com a explicação curta ao lado, em cinza.
+/// Section title with a short gray explanation next to it.
 pub fn section(ui: &mut egui::Ui, title: &str, note: &str) {
     ui.horizontal_wrapped(|ui| {
         ui.label(egui::RichText::new(title).font(legend(15.5)).color(text()));
@@ -403,7 +404,7 @@ pub fn section(ui: &mut egui::Ui, title: &str, note: &str) {
     });
 }
 
-/// Ícones da interface, desenhados (a letra não tem esses sinais).
+/// UI icons, drawn by hand (the font has no such symbols).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Icon {
     Light,
@@ -422,9 +423,9 @@ pub enum Icon {
     Usb,
     Radio,
     Bluetooth,
-    /// Extras: um controle de videogame.
+    /// Extras: a game controller.
     Extras,
-    /// Botões da barra da janela.
+    /// Window title bar buttons.
     Minimize,
     Maximize,
     Restore,
@@ -500,7 +501,7 @@ pub fn icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             painter.circle_stroke(c, r * 0.2, s);
         }
         Icon::Update => {
-            // Duas setas girando: um arco com a ponta e o outro, oposto.
+            // Two rotating arrows: one arc with its tip and the other, opposite.
             for half in [0.0, std::f32::consts::PI] {
                 let pts: Vec<Pos2> = (0..=10)
                     .map(|k| {
@@ -518,7 +519,7 @@ pub fn icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             }
         }
         Icon::Macro => {
-            // Linhas de texto e o "tocar": uma sequência que a tecla digita.
+            // Lines of text and a "play" symbol: a sequence that the key types.
             for (y, w) in [(-0.6, 1.5), (-0.15, 1.1), (0.3, 0.7)] {
                 painter.line_segment([p(-0.85, y), p(-0.85 + w, y)], s);
             }
@@ -526,7 +527,7 @@ pub fn icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             painter.add(egui::Shape::convex_polygon(tri, color, Stroke::NONE));
         }
         Icon::Profiles => {
-            // Três cartões empilhados: conjuntos de ajustes guardados.
+            // Three stacked cards: saved sets of settings.
             for k in 0..3 {
                 let d = k as f32 * 0.28;
                 let card = Rect::from_min_max(p(-0.85 + d, -0.75 + d), p(0.3 + d, 0.2 + d));
@@ -550,7 +551,7 @@ pub fn icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             painter.add(egui::Shape::line(mirror, s));
         }
         Icon::Moon => {
-            // Lua crescente, em contorno: arco de fora e arco de dentro, deslocado.
+            // Crescent moon, outlined: an outer arc and an inner, offset arc.
             let outer = r * 0.82;
             let inner_c = c + vec2(0.42, -0.3) * r;
             let mut pts: Vec<Pos2> = (0..=24)
@@ -573,7 +574,7 @@ pub fn icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             painter.add(egui::Shape::closed_line(pts, s));
         }
         Icon::Usb => {
-            // Tridente do USB: haste com seta, um ramo com bolinha e outro com quadradinho.
+            // USB trident: a stem with an arrowhead, one branch with a circle and one with a square.
             painter.line_segment([p(0.0, 0.85), p(0.0, -0.6)], s);
             let tip = vec![p(0.0, -0.95), p(-0.24, -0.58), p(0.24, -0.58)];
             painter.add(egui::Shape::convex_polygon(tip, color, Stroke::NONE));
@@ -591,7 +592,7 @@ pub fn icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             painter.circle_filled(p(0.0, 0.85), r * 0.17, color);
         }
         Icon::Radio => {
-            // Ondas de rádio saindo de um ponto: o receptor 2.4 GHz.
+            // Radio waves coming out of a point: the 2.4 GHz receiver.
             let base = p(0.0, 0.55);
             painter.circle_filled(base, r * 0.15, color);
             for k in 1..=3 {
@@ -648,7 +649,7 @@ pub fn icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
     }
 }
 
-/// Item da barra lateral: ícone e nome; o escolhido ganha fundo.
+/// Sidebar item: icon and name; the selected one gets a background.
 pub fn nav_item(
     ui: &mut egui::Ui,
     selected: bool,
@@ -694,7 +695,7 @@ pub fn nav_item(
     }
 }
 
-/// Abas de uma página: botões lado a lado numa faixa, o escolhido em destaque.
+/// Page tabs: buttons side by side in a strip, the selected one highlighted.
 pub fn tabs<T: PartialEq + Copy>(ui: &mut egui::Ui, current: &mut T, items: &[(T, &str)]) {
     egui::Frame::new()
         .fill(sidebar())
@@ -738,12 +739,12 @@ pub fn tabs<T: PartialEq + Copy>(ui: &mut egui::Ui, current: &mut T, items: &[(T
         });
 }
 
-/// Ponto de estado (conexão).
+/// Status dot (connection).
 pub fn dot(painter: &egui::Painter, at: Pos2, color: Color32) {
     painter.circle_filled(at, 4.0, color);
 }
 
-/// Escala de degraus (brilho, velocidade): clique, arraste ou use as setas.
+/// Stepped scale (brightness, speed): click, drag or use the arrow keys.
 pub fn steps(ui: &mut egui::Ui, label: &str, value: &mut u8, range: RangeInclusive<u8>) {
     let (first, last) = (*range.start(), *range.end());
     let n = f32::from(last - first + 1);
@@ -803,7 +804,7 @@ pub fn steps(ui: &mut egui::Ui, label: &str, value: &mut u8, range: RangeInclusi
     });
 }
 
-/// Rótulo pequeno em maiúsculas, espaçado, acima de um valor ou de um bloco.
+/// Small uppercase, letter-spaced label above a value or a block.
 pub fn eyebrow(ui: &mut egui::Ui, text: &str) {
     ui.label(
         egui::RichText::new(text.to_uppercase())
@@ -813,7 +814,7 @@ pub fn eyebrow(ui: &mut egui::Ui, text: &str) {
     );
 }
 
-/// Etiqueta arredondada com um ponto da cor, para estados ("em dia", "em teste").
+/// Rounded tag with a colored dot, for states ("up to date", "in testing").
 pub fn chip(ui: &mut egui::Ui, text: &str, color: Color32) -> egui::Response {
     let font = FontId::proportional(12.0);
     let galley = ui.painter().layout_no_wrap(text.to_string(), font, color);
@@ -830,7 +831,7 @@ pub fn chip(ui: &mut egui::Ui, text: &str, color: Color32) -> egui::Response {
     response
 }
 
-/// Par rótulo e valor, como numa ficha técnica.
+/// Label and value pair, like on a spec sheet.
 pub fn spec(ui: &mut egui::Ui, label: &str, value: &str) {
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 1.0;

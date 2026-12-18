@@ -1,5 +1,5 @@
-//! Prévia dos efeitos de luz. As cores foram tiradas do próprio firmware, rodando no simulador
-//! (`simulador --luzes` e `firmware/ferramentas/luzes_png.py`).
+//! Preview of the lighting effects. The colors were taken from the firmware itself, running in
+//! the simulator (`simulador --luzes` and `firmware/ferramentas/luzes_png.py`).
 
 use std::sync::OnceLock;
 
@@ -8,7 +8,7 @@ use gmk87_proto::lighting::{Lighting, Rgb, EFFECTS, LEDS, MAX_BRIGHTNESS, MAX_SP
 
 const ROWS: usize = 200;
 
-/// Nome descritivo e se o efeito reage às teclas.
+/// Descriptive name and whether the effect reacts to keypresses.
 pub const NAMES: [(&str, bool); EFFECTS as usize] = [
     ("Apagado", false),
     ("Onda", false),
@@ -31,7 +31,7 @@ pub const NAMES: [(&str, bool); EFFECTS as usize] = [
     ("Anéis", false),
 ];
 
-/// Estes ignoram a cor escolhida.
+/// These ignore the chosen color.
 pub fn own_colors(effect: u8) -> bool {
     matches!(effect, 4 | 11 | 12 | 17 | 18)
 }
@@ -51,10 +51,10 @@ fn atlas() -> &'static [u8] {
     })
 }
 
-/// Cores dos LEDs no instante `t` (segundos). O ritmo é aproximado.
+/// LED colors at time `t` (seconds). The timing is approximate.
 pub fn colors(l: &Lighting, keys: &[Rgb; LEDS], t: f64) -> [Color32; LEDS] {
     let level = f32::from(l.brightness) / f32::from(MAX_BRIGHTNESS);
-    // O olho vê a luz fraca mais clara do que o número diz.
+    // The eye sees dim light as brighter than the number says.
     let level = level.powf(0.6);
     let scale = |c: Rgb| {
         let [r, g, b] = c.map(|v| (f32::from(v) * level) as u8);

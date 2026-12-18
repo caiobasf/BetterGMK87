@@ -1,4 +1,4 @@
-//! Roda os efeitos de luz do firmware e guarda as cores dos 85 LEDs a cada passo, para a prévia do app.
+//! Runs the firmware's lighting effects and records the colors of the 85 LEDs at each step, for the app's preview.
 
 use crate::cpu::{Cpu, Parada};
 use crate::ESPERA;
@@ -9,11 +9,11 @@ const LEDS: u32 = GP + 5076;
 const TROCA: u32 = 0x2000_CF70;
 const TECLAS: u32 = 0x2000_B9EC;
 const PASSO: u32 = 0x2000_D25C;
-/// Contagem de tempo que o efeito espera passar do limite da velocidade.
+/// Time count the effect waits to exceed the speed threshold.
 const TEMPO: u32 = GP + 1621;
 const N: u32 = 85;
 const CADA_TECLA: usize = 260;
-/// Unidades de tempo por efeito, e de quantas em quantas guardar um quadro.
+/// Time units per effect, and how many units apart to record a frame.
 const DURACAO: usize = 4800;
 const AMOSTRA: usize = 24;
 const VOLTA: u32 = 0x1_FFF0;
@@ -24,7 +24,7 @@ fn chama(cpu: &mut Cpu, pc: u32) -> Result<(), Parada> {
     cpu.roda(VOLTA, &[ESPERA]).map(|_| ())
 }
 
-/// Ajusta as luzes e devolve `quadros` leituras, uma a cada unidade de tempo.
+/// Configures the lights and returns `quadros` readings, one per time unit.
 pub fn efeito(cpu: &mut Cpu, ajuste: &[(u32, u8)], quadros: usize) -> Result<Vec<Vec<u8>>, Parada> {
     cpu.solto = true;
     for &(i, v) in ajuste {
@@ -48,7 +48,7 @@ pub fn efeito(cpu: &mut Cpu, ajuste: &[(u32, u8)], quadros: usize) -> Result<Vec
             cpu.grava8(GP + base + c, 0)?;
         }
     }
-    // Cor por tecla (modo 0x55): um degradê para conferir a ordem.
+    // Per-key color (mode 0x55): a gradient to check the ordering.
     for i in 0..N {
         for (k, v) in [(i * 3) as u8, 0, 255 - (i * 3) as u8]
             .into_iter()
@@ -63,7 +63,7 @@ pub fn efeito(cpu: &mut Cpu, ajuste: &[(u32, u8)], quadros: usize) -> Result<Vec
     chama(cpu, TROCA)?;
     let mut v = Vec::new();
     for _ in 0..quadros {
-        // Contadores que a interrupção de tempo do firmware incrementa.
+        // Counters that the firmware's timer interrupt increments.
         for o in [1621, 1642, 1620, 1585] {
             let t = cpu.le8(GP + o)?;
             cpu.grava8(GP + o, t.saturating_add(1))?;
@@ -72,7 +72,7 @@ pub fn efeito(cpu: &mut Cpu, ajuste: &[(u32, u8)], quadros: usize) -> Result<Vec
             let t = cpu.le8(GP + o)?;
             cpu.grava8(GP + o, t.wrapping_add(1))?;
         }
-        // Teclas simuladas: uma a cada `CADA_TECLA` passos.
+        // Simulated key presses: one every `CADA_TECLA` steps.
         let (n, linha) = (v.len() % CADA_TECLA, (v.len() / CADA_TECLA) as u32);
         let (col, bit) = (linha * 7 % 14, 1u8 << (linha * 3 % 5));
         if n == 5 || n == 45 {
@@ -92,7 +92,7 @@ pub fn efeito(cpu: &mut Cpu, ajuste: &[(u32, u8)], quadros: usize) -> Result<Vec
     Ok(v)
 }
 
-/// Grava um quadro a cada `AMOSTRA` num arquivo: 19 efeitos e o de cor por tecla × quadros × 85 LEDs × RGB.
+/// Writes one frame every `AMOSTRA` steps to a file: 19 effects plus the per-key color one × frames × 85 LEDs × RGB.
 pub fn explora(
     cpu: &mut Cpu,
     saida: &str,

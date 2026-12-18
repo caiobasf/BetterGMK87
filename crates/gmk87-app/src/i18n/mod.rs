@@ -1,10 +1,11 @@
-//! Idiomas do app: português (o texto escrito no código), inglês e chinês simplificado.
+//! App languages: Portuguese (the text written in the code), English and Simplified Chinese.
 //!
-//! Cada texto da interface passa por [`t`] (texto fixo) ou por [`tr!`](crate::tr) (com valores no
-//! meio, como `"{n} teclas trocadas"`). A chave é o próprio texto em português; as traduções
-//! ficam nas tabelas deste diretório, uma por grupo de páginas. Sem tradução, aparece o
-//! português (nunca um texto vazio). O teste `every_marked_text_is_translated` confere que todo
-//! texto marcado no código está nas tabelas.
+//! Every interface text goes through [`t`] (fixed text) or [`tr!`](crate::tr) (with values
+//! in the middle, like `"{n} teclas trocadas"`). The key is the Portuguese text itself; the
+//! translations live in the tables of this directory, one per group of pages. Without a
+//! translation, the Portuguese shows (never an empty text). The test
+//! `every_marked_text_is_translated` checks that every text marked in the code is in the
+//! tables.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -14,7 +15,7 @@ use serde::{Deserialize, Serialize};
 
 mod tables;
 
-/// Idioma da interface.
+/// Interface language.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum Language {
     #[default]
@@ -26,7 +27,7 @@ pub enum Language {
 impl Language {
     pub const ALL: [Self; 3] = [Self::Pt, Self::En, Self::Zh];
 
-    /// Nome do idioma nele mesmo (como aparece no menu).
+    /// Name of the language in itself (as shown in the menu).
     pub const fn native(self) -> &'static str {
         match self {
             Self::Pt => "Português",
@@ -35,7 +36,7 @@ impl Language {
         }
     }
 
-    /// Sigla curta.
+    /// Short code.
     pub const fn code(self) -> &'static str {
         match self {
             Self::Pt => "PT",
@@ -55,7 +56,7 @@ pub fn current() -> Language {
     }
 }
 
-/// Aplica o idioma escolhido (chamar a cada quadro; barato). Em chinês, liga as letras chinesas.
+/// Applies the chosen language (call every frame; cheap). In Chinese, enables the Chinese fonts.
 pub fn sync(ctx: &eframe::egui::Context, language: Language) {
     let code = match language {
         Language::Pt => 0,
@@ -68,7 +69,7 @@ pub fn sync(ctx: &eframe::egui::Context, language: Language) {
     }
 }
 
-/// Português → (inglês, chinês).
+/// Portuguese → (English, Chinese).
 fn map() -> &'static HashMap<&'static str, (&'static str, &'static str)> {
     static MAP: OnceLock<HashMap<&'static str, (&'static str, &'static str)>> = OnceLock::new();
     MAP.get_or_init(|| {
@@ -80,7 +81,7 @@ fn map() -> &'static HashMap<&'static str, (&'static str, &'static str)> {
     })
 }
 
-/// O texto no idioma atual.
+/// The text in the current language.
 pub fn t(pt: &'static str) -> &'static str {
     match current() {
         Language::Pt => pt,
@@ -89,8 +90,8 @@ pub fn t(pt: &'static str) -> &'static str {
     }
 }
 
-/// Um texto que só existe em tempo de execução (o nome de uma operação, um texto guardado). Não
-/// é visto pelo teste das tabelas: quem usa precisa pôr a tradução à mão.
+/// A text that only exists at run time (an operation name, a stored text). It is not seen by
+/// the tables test: whoever uses it must add the translation by hand.
 pub fn t_dyn(pt: &str) -> String {
     let found = map().get(pt);
     match (current(), found) {
@@ -100,7 +101,8 @@ pub fn t_dyn(pt: &str) -> String {
     }
 }
 
-/// Texto com valores no meio: `tr!("{n} teclas", n = 3)`. A tradução mantém os mesmos `{nome}`.
+/// Text with values in the middle: `tr!("{n} teclas", n = 3)`. The translation keeps the same
+/// `{name}` placeholders.
 #[macro_export]
 macro_rules! tr {
     ($text:literal) => {
@@ -119,7 +121,7 @@ macro_rules! tr {
 mod tests {
     use super::*;
 
-    /// Textos marcados com `t("…")` ou `tr!("…"` nos arquivos do app.
+    /// Texts marked with `t("…")` or `tr!("…"` in the app's files.
     fn marked() -> Vec<(String, String)> {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut out = Vec::new();
@@ -136,13 +138,13 @@ mod tests {
             for start in ["t(", "tr!("] {
                 let mut rest = src.as_str();
                 while let Some(i) = rest.find(start) {
-                    // Só a função `t`, não algo que termina em t (`set(`, `print(`).
+                    // Only the `t` function, not something that ends in t (`set(`, `print(`).
                     let before = rest[..i].chars().last();
                     rest = &rest[i + start.len()..];
                     if start == "t(" && before.is_some_and(|c| c.is_alphanumeric() || c == '_') {
                         continue;
                     }
-                    // O texto pode vir na linha de baixo (o rustfmt quebra chamadas longas).
+                    // The text may be on the next line (rustfmt wraps long calls).
                     let trimmed = rest.trim_start();
                     let Some(literal) = trimmed.strip_prefix('"') else {
                         continue;
@@ -157,7 +159,7 @@ mod tests {
         out
     }
 
-    /// Fim do literal (as aspas sem barra antes).
+    /// End of the literal (the quote not preceded by a backslash).
     fn find_end(s: &str) -> Option<usize> {
         let bytes = s.as_bytes();
         let mut i = 0;
@@ -171,7 +173,7 @@ mod tests {
         None
     }
 
-    /// O mesmo texto que o compilador vê: junta as quebras com `\` e desfaz os escapes.
+    /// The same text the compiler sees: joins `\` line breaks and undoes the escapes.
     fn unescape(s: &str) -> String {
         let mut out = String::new();
         let mut chars = s.chars().peekable();

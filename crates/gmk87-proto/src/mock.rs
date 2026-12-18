@@ -1,9 +1,9 @@
-//! Transportes falsos para testar sem o teclado.
+//! Fake transports for testing without the keyboard.
 //!
-//! - [`SimulatedKeyboard`]: responde como o teclado, guardando a config em memória. Serve para
-//!   a CLI (`--sim`) e para desenvolver a GUI.
-//! - [`ScriptedTransport`]: reproduz uma captura real e falha se um pacote enviado diferir do
-//!   capturado, byte a byte.
+//! - [`SimulatedKeyboard`]: responds like the keyboard, keeping the config in memory. Used by
+//!   the CLI (`--sim`) and for developing the GUI.
+//! - [`ScriptedTransport`]: replays a real capture and fails if a sent packet differs from the
+//!   captured one, byte for byte.
 
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -13,26 +13,26 @@ use crate::error::{Error, Result};
 use crate::packet::{hex, Command, Packet, PACKET_LEN, RESPONSE_LEN};
 use crate::transport::Transport;
 
-/// Bloco de informações igual ao das capturas.
+/// Info block identical to the one in the captures.
 pub const CAPTURED_INFO: [u8; INFO_LEN] = [
     0xaa, 0x55, 0x00, 0x00, 0x03, 0x00, 0x18, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x0f, 0x32, 0x55, 0x50, 0x00, 0x01, 0x00, 0x10, 0x01, 0x00, 0xf0,
     0x87, 0x02, 0x22, 0x5a, 0x00,
 ];
 
-/// Config do envio capturado do app oficial (`gmk87sniffed.pcapng`).
+/// Config from the upload captured from the official app (`gmk87sniffed.pcapng`).
 pub const CAPTURED_CONFIG: [u8; CONFIG_LEN] = [
     0x00, 0x08, 0x08, 0x01, 0x00, 0x00, 0x18, 0xff, 0x00, 0x0d, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0xff, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x09, 0x02, 0x00,
     0x01, 0x02, 0x01, 0x56, 0x12, 0x13, 0x03, 0x22, 0x10, 0x25, 0x00, 0xe8, 0x03, 0x00, 0x01, 0x00,
 ];
 
-/// Teclado simulado: ecoa cada pacote, responde leituras e guarda gravações de config.
+/// Simulated keyboard: echoes each packet, answers reads and stores config writes.
 #[derive(Debug, Clone)]
 pub struct SimulatedKeyboard {
     pub info: [u8; INFO_LEN],
     pub config: [u8; CONFIG_LEN],
-    /// Comandos recebidos, na ordem: (comando, posição, tamanho dos dados).
+    /// Commands received, in order: (command, position, data length).
     pub history: Vec<(u8, u32, usize)>,
     pending: VecDeque<Vec<u8>>,
 }
@@ -53,7 +53,7 @@ impl SimulatedKeyboard {
         }
     }
 
-    /// Códigos dos comandos recebidos, na ordem.
+    /// Codes of the commands received, in order.
     pub fn commands(&self) -> Vec<u8> {
         self.history.iter().map(|&(c, _, _)| c).collect()
     }
@@ -103,14 +103,14 @@ impl Transport for SimulatedKeyboard {
     }
 }
 
-/// Um par pacote enviado → resposta, como numa captura.
+/// A sent packet → response pair, as in a capture.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Exchange {
     pub out: Packet,
     pub response: Option<Vec<u8>>,
 }
 
-/// Lê uma fixture de texto: linhas `OUT <hex de 64 bytes>` e `IN <hex>`; `#` é comentário.
+/// Reads a text fixture: lines `OUT <64-byte hex>` and `IN <hex>`; `#` starts a comment.
 pub fn parse_fixture(text: &str) -> Result<Vec<Exchange>> {
     let bad = |line: &str| Error::InvalidValue(format!("linha de fixture inválida: {line}"));
     let decode = |s: &str, line: &str| -> Result<Vec<u8>> {
@@ -150,7 +150,7 @@ pub fn parse_fixture(text: &str) -> Result<Vec<Exchange>> {
     Ok(out)
 }
 
-/// Reproduz uma captura. Cada `write` precisa ser idêntico ao próximo `OUT` da captura.
+/// Replays a capture. Each `write` must be identical to the capture's next `OUT`.
 #[derive(Debug, Clone)]
 pub struct ScriptedTransport {
     script: VecDeque<Exchange>,
@@ -171,7 +171,7 @@ impl ScriptedTransport {
         Ok(Self::new(parse_fixture(text)?))
     }
 
-    /// Pacotes da captura que ainda não foram enviados.
+    /// Capture packets that have not been sent yet.
     pub fn remaining(&self) -> usize {
         self.script.len()
     }

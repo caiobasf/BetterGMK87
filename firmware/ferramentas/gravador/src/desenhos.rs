@@ -1,23 +1,23 @@
-//! Leitura da memória de imagens (8 MB) pelos comandos `04 1A`/`04 1B` do firmware do projeto v5.
-//! Só leitura: nenhum pedido daqui apaga ou grava.
+//! Reads the image memory (8 MB) through the `04 1A`/`04 1B` commands of project firmware v5.
+//! Read-only: no request made here erases or writes.
 
 use std::time::{Duration, Instant};
 
 use crate::copia::PortaVia;
 
-/// Desenhos do sistema: fundo, relógio, bateria, conexão e travas.
+/// System images: background, clock, battery, connection and lock icons.
 pub const SISTEMA: std::ops::Range<usize> = 0..0x4_0000;
-/// Animação de abertura.
+/// Boot animation.
 pub const ABERTURA: std::ops::Range<usize> = 0x4_0000..0x26_0000;
 
 const TRECHO: usize = 64_800;
 const PEDACO: usize = 27;
 const UNIDADE: usize = 0x1000;
-/// Quanto de cada trecho é aproveitado: múltiplo de 4 KB.
+/// How much of each region is actually used: a multiple of 4 KB.
 const PASSO: usize = 15 * UNIDADE;
 const TENTATIVAS: usize = 5;
 
-/// Manda um pedido até vir a resposta dele. Todos os pedidos usados aqui podem ser repetidos.
+/// Sends a request until its response arrives. Every request used here is safe to repeat.
 fn pede(porta: &mut impl PortaVia, pedido: [u8; 4]) -> Result<Vec<u8>, String> {
     let mut p = [0; 32];
     p[..4].copy_from_slice(&pedido);
@@ -29,13 +29,13 @@ fn pede(porta: &mut impl PortaVia, pedido: [u8; 4]) -> Result<Vec<u8>, String> {
                 return Ok(r);
             }
         }
-        // Sem resposta: descarta o que chegar atrasado antes de repetir.
+        // No response: discard anything that arrives late before retrying.
         while porta.recebe(Duration::from_millis(30))?.is_some() {}
     }
     Err(format!("sem resposta ao pedido {pedido:02x?}"))
 }
 
-/// Repete enquanto o teclado disser que a memória está ocupada.
+/// Retries while the keyboard reports that the memory is busy.
 fn pede_livre(porta: &mut impl PortaVia, pedido: [u8; 4]) -> Result<Vec<u8>, String> {
     for _ in 0..500 {
         let r = pede(porta, pedido)?;
@@ -53,7 +53,7 @@ fn crc_da_ram(porta: &mut impl PortaVia) -> Result<u32, String> {
     Ok(u32::from_le_bytes([r[5], r[6], r[7], r[8]]))
 }
 
-/// Traz um trecho para a RAM do teclado e espera terminar.
+/// Loads a region into the keyboard's RAM and waits for it to finish.
 fn busca(porta: &mut impl PortaVia, inicio: usize) -> Result<u32, String> {
     let [lo, hi] = ((inicio / UNIDADE) as u16).to_le_bytes();
     pede_livre(porta, [4, 0x1A, lo, hi])?;
@@ -61,7 +61,7 @@ fn busca(porta: &mut impl PortaVia, inicio: usize) -> Result<u32, String> {
     crc_da_ram(porta)
 }
 
-/// Um trecho de 64 800 bytes, lido duas vezes da memória e conferido por CRC nas duas.
+/// A 64,800-byte region, read twice from memory and checked by CRC both times.
 fn trecho(
     porta: &mut impl PortaVia,
     inicio: usize,
@@ -75,7 +75,7 @@ fn trecho(
             v.extend_from_slice(&pede_livre(porta, [4, 0x1B, lo, hi])?[5..5 + PEDACO]);
             progresso(inicio + v.len());
         }
-        // Se a tela desenhou algo no meio, ou uma leitura saiu errada, os valores não batem.
+        // If the screen redrew something midway, or a read went wrong, the values won't match.
         if crate::crc32(&v) == antes && busca(porta, inicio)? == antes {
             return Ok(v);
         }
@@ -83,9 +83,9 @@ fn trecho(
     Err(format!("o trecho {inicio:#x} não confere"))
 }
 
-/// Pergunta se é o firmware do projeto com leitura da memória de imagens; devolve a versão.
+/// Asks whether this is the project firmware with image-memory reads; returns the version.
 pub fn identifica(porta: &mut impl PortaVia) -> Result<u8, String> {
-    // A resposta usa os bytes 2 e 3, então não passa pela conferência de `pede`.
+    // The response uses bytes 2 and 3, so it doesn't go through `pede`'s validation.
     let mut p = [0; 32];
     p[0] = 4;
     porta.envia(&p)?;
@@ -104,7 +104,7 @@ pub fn identifica(porta: &mut impl PortaVia) -> Result<u8, String> {
     Ok(r[4])
 }
 
-/// Lê `faixa` (começo múltiplo de 4 KB). A animação fica parada durante a leitura.
+/// Reads `faixa` (start is a multiple of 4 KB). The animation is paused during the read.
 pub fn le_imagens(
     porta: &mut impl PortaVia,
     faixa: std::ops::Range<usize>,
@@ -123,7 +123,7 @@ pub fn le_imagens(
         Ok(v)
     };
     let r = le();
-    // Termina sempre; se falhar, a tela volta sozinha em 10 s.
+    // Always finish it; if that fails, the screen resumes on its own after 10 s.
     let _ = pede_livre(porta, [4, 0x17, 0, 0]);
     r
 }

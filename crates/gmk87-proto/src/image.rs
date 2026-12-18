@@ -1,4 +1,4 @@
-//! Imagem/GIF → quadros 240×135 → RGB565 (PROTOCOLO.md §7).
+//! Image/GIF → 240×135 frames → RGB565 (PROTOCOLO.md §7).
 
 use std::fmt;
 use std::io::Cursor;
@@ -16,22 +16,22 @@ use crate::{DISPLAY_HEIGHT, DISPLAY_WIDTH};
 const W: u32 = DISPLAY_WIDTH as u32;
 const H: u32 = DISPLAY_HEIGHT as u32;
 
-/// Bytes de pixels de um quadro (240 × 135 × 2).
+/// Pixel bytes of a frame (240 × 135 × 2).
 pub const PIXEL_BYTES: usize = DISPLAY_WIDTH * DISPLAY_HEIGHT * 2;
-/// Bytes que um quadro ocupa no envio: pixels + zeros até 64 KiB.
+/// Bytes a frame takes up in the upload: pixels + zeros up to 64 KiB.
 pub const FRAME_BYTES: usize = 0x1_0000;
-/// Delay usado para quadros de GIF sem delay (ou com menos de 20 ms), como os navegadores.
+/// Delay used for GIF frames with no delay (or under 20 ms), like browsers do.
 pub const GIF_FALLBACK_DELAY_MS: u32 = 100;
 
-/// Como encaixar a imagem em 240×135.
+/// How to fit the image into 240×135.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Fit {
-    /// Preenche a tela e corta o que sobra, centralizado (como o reference.py).
+    /// Fills the screen and crops the overflow, centered (like reference.py).
     #[default]
     Cover,
-    /// Mostra a imagem inteira, com faixas pretas.
+    /// Shows the whole image, with black bars.
     Contain,
-    /// Estica para 240×135, sem manter a proporção.
+    /// Stretches to 240×135, without keeping the aspect ratio.
     Stretch,
 }
 
@@ -60,16 +60,16 @@ impl fmt::Display for Fit {
     }
 }
 
-/// Opções de carregamento.
+/// Loading options.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct LoadOptions {
     pub fit: Fit,
-    /// Se a imagem tiver mais quadros que isso, escolhe quadros espaçados por igual e soma os
-    /// delays, mantendo a duração total.
+    /// If the image has more frames than this, picks evenly spaced frames and sums the
+    /// delays, keeping the total duration.
     pub max_frames: Option<usize>,
 }
 
-/// Animação pronta para a tela: quadros 240×135 e o delay de cada um.
+/// Animation ready for the screen: 240×135 frames and the delay of each.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Animation {
     frames: Vec<RgbImage>,
@@ -86,14 +86,14 @@ impl fmt::Debug for Animation {
 }
 
 impl Animation {
-    /// Carrega PNG, JPG, BMP ou GIF (animado ou não).
+    /// Loads PNG, JPG, BMP or GIF (animated or not).
     pub fn load(path: &Path, options: LoadOptions) -> Result<Self> {
         let bytes = std::fs::read(path)
             .map_err(|e| Error::Image(format!("não deu para ler {}: {e}", path.display())))?;
         Self::from_bytes(&bytes, options)
     }
 
-    /// Como [`Self::load`], a partir dos bytes do arquivo.
+    /// Like [`Self::load`], from the file's bytes.
     pub fn from_bytes(bytes: &[u8], options: LoadOptions) -> Result<Self> {
         let (sources, delays) = decode(bytes, options.max_frames)?;
         let frames = sources.iter().map(|f| fit_frame(f, options.fit)).collect();
@@ -101,7 +101,7 @@ impl Animation {
         Self::from_frames(frames, delays)
     }
 
-    /// Monta a partir de quadros já em 240×135.
+    /// Builds from frames already at 240×135.
     pub fn from_frames(frames: Vec<RgbImage>, delays_ms: Vec<u32>) -> Result<Self> {
         if frames.is_empty() {
             return Err(Error::NoFrames);
@@ -121,7 +121,7 @@ impl Animation {
         Ok(Self { frames, delays_ms })
     }
 
-    /// Um quadro de uma cor só (usado para o slot que ficar vazio).
+    /// A single-color frame (used for the slot that ends up empty).
     pub fn solid(color: [u8; 3]) -> Self {
         Self {
             frames: vec![RgbImage::from_pixel(W, H, Rgb(color))],
@@ -145,12 +145,12 @@ impl Animation {
         &self.delays_ms
     }
 
-    /// Duração total de uma volta da animação.
+    /// Total duration of one loop of the animation.
     pub fn duration_ms(&self) -> u64 {
         self.delays_ms.iter().map(|&d| u64::from(d)).sum()
     }
 
-    /// Reduz para no máximo `max` quadros, espaçados por igual, mantendo a duração total.
+    /// Reduces to at most `max` frames, evenly spaced, keeping the total duration.
     pub fn decimate(&mut self, max: usize) {
         let max = max.max(1);
         let n = self.frames.len();
@@ -170,7 +170,7 @@ impl Animation {
         self.delays_ms = delays;
     }
 
-    /// Quadros em RGB565, cada um com [`FRAME_BYTES`] bytes.
+    /// Frames in RGB565, each [`FRAME_BYTES`] bytes long.
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(self.frames.len() * FRAME_BYTES);
         for f in &self.frames {
@@ -180,23 +180,23 @@ impl Animation {
     }
 }
 
-/// Menor e maior zoom do enquadramento.
+/// Smallest and largest framing zoom.
 pub const MIN_ZOOM: f32 = 0.1;
 pub const MAX_ZOOM: f32 = 8.0;
-/// Lado maior guardado de cada quadro original, em telas: zoom até 4× sem perder nitidez.
+/// Longest side kept for each source frame, in screens: zoom up to 4× without losing sharpness.
 const SOURCE_SCREENS: u32 = 4;
 
-/// Como uma imagem vai para a tela: encaixe, zoom, deslocamento, giro e espelho.
+/// How an image goes onto the screen: fit, zoom, offset, rotation and mirroring.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Framing {
     pub fit: Fit,
-    /// Sobre o tamanho do encaixe: 1 = como o encaixe deixa, 2 = o dobro.
+    /// Relative to the fit size: 1 = as the fit leaves it, 2 = double.
     pub zoom: f32,
-    /// Deslocamento do centro da imagem, em pixels da tela.
+    /// Offset of the image center, in screen pixels.
     pub offset: [f32; 2],
-    /// Quartos de volta no sentido horário (0–3).
+    /// Quarter turns clockwise (0–3).
     pub turns: u8,
-    /// Espelhada na horizontal (depois de girar).
+    /// Mirrored horizontally (after rotating).
     pub mirror: bool,
 }
 
@@ -207,7 +207,7 @@ impl Default for Framing {
 }
 
 impl Framing {
-    /// Só o encaixe, sem zoom, deslocamento, giro ou espelho.
+    /// Just the fit, with no zoom, offset, rotation or mirroring.
     pub fn fit(fit: Fit) -> Self {
         Self {
             fit,
@@ -218,14 +218,14 @@ impl Framing {
         }
     }
 
-    /// Não muda nada além do encaixe (dá o mesmo resultado de [`Animation::load`]).
+    /// Changes nothing beyond the fit (gives the same result as [`Animation::load`]).
     pub fn is_plain(&self) -> bool {
         *self == Self::fit(self.fit)
     }
 }
 
-/// Os quadros de um arquivo como vieram (até [`SOURCE_SCREENS`] telas de lado), para enquadrar
-/// e cortar antes de virar uma [`Animation`].
+/// The frames of a file as they came (up to [`SOURCE_SCREENS`] screens on a side), to frame
+/// and crop before turning into an [`Animation`].
 #[derive(Clone)]
 pub struct Source {
     frames: Vec<RgbaImage>,
@@ -233,7 +233,7 @@ pub struct Source {
 }
 
 impl Source {
-    /// Carrega PNG, JPG, BMP ou GIF (animado ou não).
+    /// Loads PNG, JPG, BMP or GIF (animated or not).
     pub fn load(path: &Path) -> Result<Self> {
         let bytes = std::fs::read(path)
             .map_err(|e| Error::Image(format!("não deu para ler {}: {e}", path.display())))?;
@@ -262,7 +262,7 @@ impl Source {
         Ok(Self { frames, delays_ms })
     }
 
-    /// Quadros já em 240×135 (de um envio anterior), para enquadrar de novo.
+    /// Frames already at 240×135 (from a previous upload), to frame again.
     pub fn from_animation(animation: &Animation) -> Self {
         let frames = animation
             .frames()
@@ -287,12 +287,12 @@ impl Source {
         &self.delays_ms
     }
 
-    /// Largura e altura do primeiro quadro, como guardado.
+    /// Width and height of the first frame, as stored.
     pub fn size(&self) -> (u32, u32) {
         self.frames.first().map_or((W, H), RgbaImage::dimensions)
     }
 
-    /// Um quadro enquadrado, rápido e um pouco menos nítido (para a prévia do editor).
+    /// A framed frame, fast and slightly less sharp (for the editor preview).
     pub fn preview(&self, index: usize, framing: &Framing) -> RgbImage {
         let i = index.min(self.frames.len().saturating_sub(1));
         match self.frames.get(i) {
@@ -301,7 +301,7 @@ impl Source {
         }
     }
 
-    /// Os quadros `range` (limitado ao que existe), enquadrados.
+    /// The frames in `range` (clamped to what exists), framed.
     pub fn animation(&self, range: std::ops::Range<usize>, framing: &Framing) -> Result<Animation> {
         let end = range.end.min(self.frames.len());
         let start = range.start.min(end.saturating_sub(1));
@@ -313,7 +313,7 @@ impl Source {
     }
 }
 
-/// Decodifica o arquivo: todos os quadros (ou `max_frames`, espaçados) e os delays.
+/// Decodes the file: all frames (or `max_frames`, evenly spaced) and the delays.
 fn decode(bytes: &[u8], max_frames: Option<usize>) -> Result<(Vec<RgbaImage>, Vec<u32>)> {
     let format = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
@@ -330,7 +330,7 @@ fn decode(bytes: &[u8], max_frames: Option<usize>) -> Result<(Vec<RgbaImage>, Ve
     Ok((vec![img], vec![GIF_FALLBACK_DELAY_MS]))
 }
 
-/// Conta os quadros de um arquivo sem guardar nenhum (para dividir o limite entre os slots).
+/// Counts a file's frames without storing any (to split the limit between the slots).
 pub fn count_frames(path: &Path) -> Result<usize> {
     let bytes = std::fs::read(path)
         .map_err(|e| Error::Image(format!("não deu para ler {}: {e}", path.display())))?;
@@ -349,8 +349,8 @@ pub fn count_frames(path: &Path) -> Result<usize> {
     Ok(n)
 }
 
-/// Delay sugerido para o teclado (um só para os dois slots): duração total ÷ quadros das
-/// animações com mais de 1 quadro, limitado a 60–65 535 ms. `None` se nenhuma for animada.
+/// Suggested delay for the keyboard (a single one for both slots): total duration ÷ frames of
+/// the animations with more than 1 frame, clamped to 60–65 535 ms. `None` if none is animated.
 pub fn suggested_delay_ms(animations: &[&Animation]) -> Option<u16> {
     let animated: Vec<_> = animations.iter().filter(|a| a.len() > 1).collect();
     let frames: u64 = animated.iter().map(|a| a.len() as u64).sum();
@@ -362,12 +362,12 @@ pub fn suggested_delay_ms(animations: &[&Animation]) -> Option<u16> {
     Some(avg.clamp(u64::from(crate::MIN_FRAME_DELAY_MS), u64::from(u16::MAX)) as u16)
 }
 
-/// Um pixel em RGB565.
+/// A pixel in RGB565.
 pub fn rgb565(r: u8, g: u8, b: u8) -> u16 {
     (u16::from(r >> 3) << 11) | (u16::from(g >> 2) << 5) | u16::from(b >> 3)
 }
 
-/// Um quadro 240×135 → [`FRAME_BYTES`] bytes: pixels linha a linha, RGB565 big-endian, e zeros.
+/// A 240×135 frame → [`FRAME_BYTES`] bytes: pixels row by row, big-endian RGB565, then zeros.
 pub fn encode_frame(frame: &RgbImage) -> Vec<u8> {
     debug_assert_eq!(frame.dimensions(), (W, H));
     let mut out = vec![0u8; FRAME_BYTES];
@@ -379,13 +379,13 @@ pub fn encode_frame(frame: &RgbImage) -> Vec<u8> {
     out
 }
 
-/// Índices [início, fim) de `max` grupos que cobrem `n` quadros.
+/// [start, end) indices of `max` groups covering `n` frames.
 fn group_bounds(n: usize, max: usize) -> Vec<(usize, usize)> {
     (0..max).map(|i| (i * n / max, (i + 1) * n / max)).collect()
 }
 
 fn decode_gif(bytes: &[u8], max_frames: Option<usize>) -> Result<(Vec<RgbaImage>, Vec<u32>)> {
-    // Com limite, conta primeiro para escolher os quadros sem guardar todos na memória.
+    // With a limit, count first so the frames can be chosen without keeping all of them in memory.
     let keep: Option<Vec<(usize, usize)>> = match max_frames {
         Some(max) => {
             let mut n = 0;
@@ -438,7 +438,7 @@ fn decode_gif(bytes: &[u8], max_frames: Option<usize>) -> Result<(Vec<RgbaImage>
     Ok((frames, delays))
 }
 
-/// Compõe a transparência sobre preto e encaixa em 240×135.
+/// Composites transparency over black and fits into 240×135.
 fn fit_frame(src: &RgbaImage, fit: Fit) -> RgbImage {
     let (w, h) = src.dimensions();
     let resized = if (w, h) == (W, H) {
@@ -473,7 +473,7 @@ fn fit_frame(src: &RgbaImage, fit: Fit) -> RgbImage {
     on_black(&resized)
 }
 
-/// Compõe a transparência sobre preto (a imagem já tem 240×135).
+/// Composites transparency over black (the image is already 240×135).
 fn on_black(img: &RgbaImage) -> RgbImage {
     RgbImage::from_fn(W, H, |x, y| {
         let p = img.get_pixel(x, y);
@@ -483,8 +483,8 @@ fn on_black(img: &RgbaImage) -> RgbImage {
     })
 }
 
-/// Enquadra um quadro: gira, espelha, encaixa com zoom e desloca. Só a parte que aparece na
-/// tela é redimensionada, então zoom grande não custa mais.
+/// Frames a frame: rotates, mirrors, fits with zoom and offsets. Only the part that shows on
+/// the screen is resized, so a large zoom costs no more.
 fn frame_with(src: &RgbaImage, framing: &Framing, filter: FilterType) -> RgbImage {
     if framing.is_plain() {
         return fit_frame(src, framing.fit);
@@ -508,12 +508,12 @@ fn frame_with(src: &RgbaImage, framing: &Framing, filter: FilterType) -> RgbImag
     };
     let zoom = f64::from(framing.zoom.clamp(MIN_ZOOM, MAX_ZOOM));
     let (sx, sy) = (sx * zoom, sy * zoom);
-    // Onde a imagem inteira ficaria na tela.
+    // Where the whole image would sit on the screen.
     let left = (sw - w * sx) / 2.0 + f64::from(framing.offset[0]);
     let top = (sh - h * sy) / 2.0 + f64::from(framing.offset[1]);
 
     let mut canvas = RgbaImage::from_pixel(W, H, image::Rgba([0, 0, 0, 255]));
-    // Pedaço do original que aparece.
+    // The piece of the original that shows.
     let x0 = ((0.0 - left) / sx).floor().clamp(0.0, w) as u32;
     let y0 = ((0.0 - top) / sy).floor().clamp(0.0, h) as u32;
     let x1 = ((sw - left) / sx).ceil().clamp(0.0, w) as u32;
@@ -599,7 +599,7 @@ mod tests {
 
     #[test]
     fn contain_letterboxes_with_black() {
-        // Imagem quadrada: em "contain" sobra faixa preta dos lados.
+        // Square image: with "contain", black bars are left on the sides.
         let opts = LoadOptions {
             fit: Fit::Contain,
             ..Default::default()
@@ -642,7 +642,7 @@ mod tests {
         let a = Animation::from_bytes(&gif(10, 50), opts).unwrap();
         assert_eq!(a.len(), 4);
         assert_eq!(a.duration_ms(), 500);
-        // Quadros 0, 2, 5, 7 (início de cada grupo).
+        // Frames 0, 2, 5, 7 (start of each group).
         let reds: Vec<u8> = a.frames().iter().map(|f| f.get_pixel(0, 0)[0]).collect();
         assert_eq!(reds, vec![0, 20, 50, 70]);
     }
@@ -681,7 +681,7 @@ mod tests {
         ));
     }
 
-    /// Metade esquerda vermelha, direita azul.
+    /// Left half red, right half blue.
     fn halves(w: u32, h: u32) -> Vec<u8> {
         let img = RgbaImage::from_fn(w, h, |x, _| {
             if x < w / 2 {
@@ -739,7 +739,7 @@ mod tests {
     #[test]
     fn zoom_and_offset_move_the_image() {
         let s = Source::from_bytes(&halves(W, H)).unwrap();
-        // Metade do tamanho: sobra preto nas bordas.
+        // Half size: black is left at the edges.
         let small = Framing {
             zoom: 0.5,
             ..Framing::default()
@@ -747,7 +747,7 @@ mod tests {
         let a = s.animation(0..1, &small).unwrap();
         assert_eq!(a.frames()[0].get_pixel(2, 2), &Rgb([0, 0, 0]));
         assert_eq!(a.frames()[0].get_pixel(100, 67), &Rgb([255, 0, 0]));
-        // Empurrada 120 px para a direita: a metade vermelha cobre o centro.
+        // Pushed 120 px to the right: the red half covers the center.
         let moved = Framing {
             offset: [120.0, 0.0],
             ..Framing::default()
@@ -755,7 +755,7 @@ mod tests {
         let b = s.animation(0..1, &moved).unwrap();
         assert_eq!(b.frames()[0].get_pixel(10, 60), &Rgb([0, 0, 0]));
         assert_eq!(b.frames()[0].get_pixel(200, 60), &Rgb([255, 0, 0]));
-        // Fora da tela: tudo preto, sem erro.
+        // Off-screen: all black, no error.
         let gone = Framing {
             offset: [1000.0, 0.0],
             ..Framing::default()
@@ -771,7 +771,7 @@ mod tests {
         assert_eq!(a.len(), 4);
         assert_eq!(a.frames()[0].get_pixel(0, 0)[0], 30);
         assert_eq!(a.duration_ms(), 200);
-        // Trecho além do fim: fica o que existe.
+        // Span past the end: what exists is kept.
         assert_eq!(s.animation(8..50, &Framing::default()).unwrap().len(), 2);
         assert_eq!(s.animation(20..30, &Framing::default()).unwrap().len(), 1);
     }

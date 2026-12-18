@@ -1,10 +1,10 @@
-"""Gera o ícone do app (arte original: teclado com uma telinha mostrando um martelo).
+"""Generates the app icon (original art: a keyboard with a small screen showing a hammer).
 
-Só usa a biblioteca padrão. Saída, nesta pasta:
-  gmk87-claude.ico  (16, 24, 32, 48, 64, 128, 256 px, imagens PNG dentro do ICO)
-  gmk87-claude.png  (256 px, usado como ícone da janela)
+Uses only the standard library. Output, in this folder:
+  gmk87-claude.ico  (16, 24, 32, 48, 64, 128, 256 px, PNG images inside the ICO)
+  gmk87-claude.png  (256 px, used as the window icon)
 
-Uso: python make_icon.py
+Usage: python make_icon.py
 """
 
 import struct
@@ -13,7 +13,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 
-# Desenho em 32×32. Cada letra é uma cor da paleta; '.' é transparente.
+# Drawing at 32×32. Each letter is a palette color; '.' is transparent.
 GRID = [
     "................................",
     "................................",
@@ -51,17 +51,17 @@ GRID = [
 
 PALETTE = {
     ".": (0, 0, 0, 0),
-    "B": (74, 78, 87, 255),  # borda do teclado
-    "K": (43, 45, 51, 255),  # corpo
-    "Z": (29, 33, 40, 255),  # moldura da tela
-    "S": (12, 16, 22, 255),  # tela
-    "H": (240, 160, 64, 255),  # cabeça do martelo
-    "h": (255, 212, 140, 255),  # brilho da cabeça
-    "W": (154, 98, 51, 255),  # cabo
-    "w": (110, 68, 34, 255),  # ponta do cabo
-    "y": (255, 230, 120, 255),  # faíscas
+    "B": (74, 78, 87, 255),  # keyboard border
+    "K": (43, 45, 51, 255),  # body
+    "Z": (29, 33, 40, 255),  # screen bezel
+    "S": (12, 16, 22, 255),  # screen
+    "H": (240, 160, 64, 255),  # hammer head
+    "h": (255, 212, 140, 255),  # head highlight
+    "W": (154, 98, 51, 255),  # handle
+    "w": (110, 68, 34, 255),  # handle tip
+    "y": (255, 230, 120, 255),  # sparks
     "G": (70, 190, 100, 255),  # LED
-    "k": (138, 144, 156, 255),  # teclas
+    "k": (138, 144, 156, 255),  # keys
 }
 
 SIZES = [16, 24, 32, 48, 64, 128, 256]
@@ -77,7 +77,7 @@ def scale_nearest(img, factor):
 
 
 def box_down(img, factor):
-    """Reduz pela média de blocos factor×factor, pesando a cor pelo alfa."""
+    """Downscales by averaging factor×factor blocks, weighting color by alpha."""
     n = len(img) // factor
     out = []
     for y in range(n):
@@ -98,7 +98,7 @@ def at_size(size):
     img = base_image()
     if size % 32 == 0:
         return scale_nearest(img, size // 32)
-    # 16, 24 e 48: amplia até um múltiplo comum e tira a média, para não ficar torto.
+    # 16, 24 and 48: upscale to a common multiple and average, to avoid a skewed look.
     big = scale_nearest(img, size * 2 // 32 if (size * 2) % 32 == 0 else size * 4 // 32)
     return box_down(big, len(big) // size)
 

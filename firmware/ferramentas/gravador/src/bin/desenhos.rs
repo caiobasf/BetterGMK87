@@ -1,9 +1,10 @@
-//! Copia os desenhos originais do teclado (relógio, bateria, conexão e abertura). Só leitura.
+//! Copies the keyboard's original system images (clock, battery, connection and boot animation).
+//! Read-only.
 //!
-//! uso: desenhos PASTA_NOVA     (a pasta é criada; use backup/, que fica fora do git)
+//! usage: desenhos PASTA_NOVA     (the folder is created; use backup/, which is kept out of git)
 //!
-//! Precisa do cabo e do firmware do projeto v5. Deixe a tela numa imagem, não no relógio, e não use as
-//! teclas durante a cópia: se a tela desenhar algo no meio, o trecho é lido de novo.
+//! Needs the cable and project firmware v5. Leave the screen on an image, not on the clock, and do
+//! not use the keys during the copy: if the screen redraws something midway, that chunk is re-read.
 
 use std::io::Write;
 use std::path::Path;
@@ -16,7 +17,7 @@ struct Cabo(hidapi::HidDevice);
 
 impl PortaVia for Cabo {
     fn envia(&mut self, p: &[u8; 32]) -> Result<(), String> {
-        let mut b = [0; 33]; // byte 0 = report ID, que a interface não usa
+        let mut b = [0; 33]; // byte 0 = report ID, which the interface doesn't use
         b[1..].copy_from_slice(p);
         self.0.write(&b).map(|_| ()).map_err(|e| e.to_string())
     }
@@ -43,8 +44,8 @@ fn mostra(nome: &str, total: usize) -> impl FnMut(usize) + '_ {
     }
 }
 
-/// Cada algarismo da hora começa com a posição dele na tela (x0, y0 e o fim, que não
-/// entra) e tem 32×56 pixels.
+/// Each hour digit starts with its position on the screen (x0, y0 and the end, which is
+/// exclusive) and is 32×56 pixels.
 fn algarismos_no_lugar(sistema: &[u8]) -> bool {
     (0..10).all(|i| {
         let c = &sistema[0x1_EDB0 + i * 0xE08..];
@@ -64,7 +65,7 @@ fn roda() -> Result<(), String> {
     let mut cabo = Cabo(info.open_device(&api).map_err(|e| e.to_string())?);
     println!("firmware do projeto v{}", identifica(&mut cabo)?);
     std::fs::create_dir(pasta).map_err(|e| format!("{}: {e}", pasta.display()))?;
-    // O mais importante primeiro.
+    // Most important first.
     for (nome, faixa) in [("sistema", SISTEMA), ("abertura", ABERTURA)] {
         let (inicio, total) = (faixa.start, faixa.len());
         let d = le_imagens(&mut cabo, faixa, mostra(nome, total))?;

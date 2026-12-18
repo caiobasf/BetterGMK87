@@ -1,8 +1,8 @@
-//! LED lateral (embaixo do Page Down): os modos do firmware e os pedidos `04 1F`/`04 20` da v7.
+//! Side LED (below Page Down): the firmware's modes and the v7 requests `04 1F`/`04 20`.
 //!
-//! São 3 LEDs RGB, os de número 85–87 no quadro de cores (`gp+5076`, tabela `0x20021574`). A config
-//! usa os bytes 28 (modo 0–6), 29 (brilho 0–9), 31 (arco-íris, 0 ou não 0) e 32 (cor, índice na
-//! tabela de 256 cores em `0x200211A4`).
+//! These are 3 RGB LEDs, numbers 85–87 in the color frame (`gp+5076`, table `0x20021574`). The config
+//! uses bytes 28 (mode 0–6), 29 (brightness 0–9), 31 (rainbow, 0 or non-0) and 32 (color, index into
+//! the 256-color table at `0x200211A4`).
 
 use crate::cpu::{Cpu, Parada};
 use crate::{via, ESPERA};
@@ -20,7 +20,7 @@ fn chama(cpu: &mut Cpu, pc: u32) -> Result<(), Parada> {
     cpu.roda(VOLTA, &[ESPERA]).map(|_| ())
 }
 
-/// Cores dos 3 LEDs laterais a cada passo, com a config pedida.
+/// Colors of the 3 side LEDs at each step, with the requested config.
 fn roda(cpu: &mut Cpu, ajuste: &[(u32, u8)], passos: usize) -> Result<Vec<[[u8; 3]; 3]>, Parada> {
     cpu.solto = true;
     for &(i, v) in ajuste {
@@ -87,7 +87,7 @@ fn resume(q: &[[[u8; 3]; 3]]) -> String {
     )
 }
 
-/// Mostra o que cada modo faz (só lê o firmware).
+/// Shows what each mode does (only reads the firmware).
 pub fn explora(cpu: &mut Cpu) -> Result<(), String> {
     let e = |x: Parada| format!("{x:?}");
     let base = [(1u32, 0u8), (2, 9), (3, 2), (5, 0), (29, 9), (30, 0), (32, 3)];
@@ -99,7 +99,7 @@ pub fn explora(cpu: &mut Cpu) -> Result<(), String> {
             println!("modo {modo} arco-íris {arco:3}: {}", resume(&q));
         }
     }
-    // Byte 30 e o efeito principal: mudam alguma coisa?
+    // Byte 30 and the main effect: do they change anything?
     for modo in 0..=6u8 {
         let mut a = base.to_vec();
         a.extend([(28, modo), (31, 0)]);
@@ -124,7 +124,7 @@ pub fn explora(cpu: &mut Cpu) -> Result<(), String> {
             q0 != q4
         );
     }
-    // Cores: o byte 32 indexa a tabela de 256 cores?
+    // Colors: does byte 32 index the 256-color table?
     for cor in [0u8, 1, 5, 7, 100, 255] {
         let mut a = base.to_vec();
         a.extend([(28, 3), (31, 0), (32, cor), (2, 9)]);
@@ -139,7 +139,7 @@ pub fn explora(cpu: &mut Cpu) -> Result<(), String> {
     Ok(())
 }
 
-/// Pedidos `04 1F` (ajusta) e `04 20` (lê) da v7.
+/// v7 requests `04 1F` (set) and `04 20` (read).
 pub fn testa(cpu: &mut Cpu) -> Result<(), String> {
     let e = |x: Parada| format!("{x:?}");
     let config = |cpu: &mut Cpu| {
@@ -158,7 +158,7 @@ pub fn testa(cpu: &mut Cpu) -> Result<(), String> {
         assert_eq!(depois, certo, "mudou outro byte da config");
         let r = via(cpu, &[4, 0x20]).map_err(e)?;
         assert_eq!(r[4..9], [0, modo, brilho, arco, cor]);
-        // O que o firmware desenha depois do ajuste é o mesmo que a config pedida desenha.
+        // What the firmware draws after the adjustment is the same as what the requested config draws.
         let q = roda(cpu, &[], 400).map_err(e)?;
         let p = roda(cpu, &[(28, modo), (29, brilho), (31, certo[31]), (32, cor)], 400).map_err(e)?;
         assert_eq!(q, p);

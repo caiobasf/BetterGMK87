@@ -1,16 +1,16 @@
-//! Histórico das versões de firmware (o mesmo de `firmware/VERSOES.txt`) e onde achar os arquivos.
+//! Firmware version history (the same as `firmware/VERSOES.txt`) and where to find the files.
 
 use std::path::PathBuf;
 
-/// Uma versão conhecida do firmware.
+/// A known firmware version.
 pub struct Version {
     pub name: &'static str,
-    /// Número que o firmware do projeto responde (a v1b responde 1); `None` nas de fábrica.
+    /// Number the project firmware reports (v1b reports 1); `None` for factory versions.
     pub number: Option<u8>,
     pub crc: u32,
-    /// Arquivo em `firmware/projeto` (vazio nas de fábrica: não são gravadas por aqui).
+    /// File in `firmware/projeto` (empty for factory versions: they are not flashed from here).
     pub file: &'static str,
-    /// Já rodou num teclado de verdade.
+    /// Has already run on a real keyboard.
     pub tested: bool,
     pub summary: &'static str,
 }
@@ -21,7 +21,7 @@ impl Version {
     }
 }
 
-/// Da mais nova para a mais antiga.
+/// Newest to oldest.
 pub const HISTORY: [Version; 12] = [
     Version {
         name: "Projeto v9",
@@ -127,8 +127,8 @@ pub const HISTORY: [Version; 12] = [
     },
 ];
 
-/// Arquivo da versão em `firmware/projeto`, procurando a pasta a partir do executável (o app
-/// roda de `target\release` dentro do projeto) e da pasta atual.
+/// File of the version in `firmware/projeto`, locating the folder starting from the executable
+/// (the app runs from `target\release` inside the project) and from the current folder.
 pub fn locate(version: &Version) -> Option<PathBuf> {
     if version.file.is_empty() {
         return None;

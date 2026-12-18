@@ -1,4 +1,4 @@
-//! Estados do Claude Code (vindos dos hooks) e o que a tela mostra em cada um.
+//! Claude Code states (coming from the hooks) and what the screen shows in each one.
 
 use std::fmt;
 use std::path::PathBuf;
@@ -12,15 +12,15 @@ use crate::keyboard_settings::KeyboardSettings;
 use crate::screens::{Layout, Target};
 use crate::shortcuts::Shortcut;
 
-/// Estado do Claude Code, como os hooks informam.
+/// Claude Code state, as reported by the hooks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ClaudeState {
-    /// Processando um pedido (`UserPromptSubmit`, `PreToolUse`).
+    /// Processing a request (`UserPromptSubmit`, `PreToolUse`).
     Working,
-    /// Esperando o usuário: pedido de permissão (`Notification`).
+    /// Waiting for the user: permission request (`Notification`).
     Waiting,
-    /// Terminou a resposta (`Stop`) ou a sessão acabou.
+    /// Finished the response (`Stop`) or the session ended.
     Idle,
 }
 
@@ -65,12 +65,12 @@ impl FromStr for ClaudeState {
     }
 }
 
-/// O que fazer com a tela num estado. No arquivo é um texto: `keep`, `clock` ou `slotN`
-/// (tela N, a partir de 0; o nome vem de quando só havia os slots 0 e 1).
+/// What to do with the screen in a given state. In the file it is a string: `keep`, `clock` or
+/// `slotN` (screen N, counting from 0; the name dates from when there were only slots 0 and 1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub enum ScreenChoice {
-    /// Não mexe na tela.
+    /// Leave the screen alone.
     Keep,
     Clock,
     Screen(u8),
@@ -119,7 +119,7 @@ impl ScreenChoice {
     }
 }
 
-/// Configuração da integração, salva em `%APPDATA%\gmk87-claude\settings.json`.
+/// Integration settings, saved in `%APPDATA%\gmk87-claude\settings.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ClaudeSettings {
@@ -127,11 +127,11 @@ pub struct ClaudeSettings {
     pub working: ScreenChoice,
     pub waiting: ScreenChoice,
     pub idle: ScreenChoice,
-    /// Tempo mínimo entre duas trocas automáticas (protege a flash; veja o spike S4).
+    /// Minimum time between two automatic switches (protects the flash; see spike S4).
     pub min_interval_s: u32,
-    /// Uma das telas é a de status (contexto e limites de uso), regravada de vez em quando.
+    /// One of the screens is the status screen (context and usage limits), rewritten now and then.
     pub status_enabled: bool,
-    /// Tempo mínimo entre dois envios da tela de status (cada envio regrava todas as telas).
+    /// Minimum time between two uploads of the status screen (each upload rewrites all screens).
     pub status_min_minutes: u32,
 }
 
@@ -140,7 +140,7 @@ impl Default for ClaudeSettings {
         Self {
             enabled: true,
             working: ScreenChoice::Screen(0),
-            // Ordem do botão do mascote: martelando primeiro, parado depois.
+            // Mascot button order: hammering first, idle afterwards.
             waiting: ScreenChoice::Screen(1),
             idle: ScreenChoice::Screen(1),
             min_interval_s: DEFAULT_MIN_INTERVAL_S,
@@ -154,7 +154,7 @@ pub const DEFAULT_STATUS_MINUTES: u32 = 30;
 pub const MIN_STATUS_MINUTES: u32 = 5;
 pub const MAX_STATUS_MINUTES: u32 = 240;
 
-/// Padrão conservador enquanto o S4 não diz se cada troca grava na flash.
+/// Conservative default until S4 tells us whether each switch writes to flash.
 pub const DEFAULT_MIN_INTERVAL_S: u32 = 10;
 pub const MAX_MIN_INTERVAL_S: u32 = 300;
 
@@ -187,31 +187,31 @@ impl ClaudeSettings {
     }
 }
 
-/// Tudo o que o app guarda entre execuções.
+/// Everything the app keeps between runs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppSettings {
     pub claude: ClaudeSettings,
     pub shortcuts: Vec<Shortcut>,
     pub keyboard: KeyboardSettings,
-    /// Aparelho escolhido à mão; sem ele, o app procura o GMK87 sozinho.
+    /// Device picked by hand; without it, the app looks for the GMK87 on its own.
     pub device: Option<SavedDevice>,
-    /// Visual escolhido para o relógio do próprio teclado.
+    /// Look chosen for the keyboard's own clock.
     pub clock_face: crate::clock_face::ClockFace,
-    /// Tema e cor de destaque do app.
+    /// App theme and accent color.
     pub appearance: crate::theme::Appearance,
-    /// Idioma da interface.
+    /// Interface language.
     pub language: crate::i18n::Language,
-    /// Perfis guardados e o último aplicado ou salvo.
+    /// Saved profiles and the last one applied or saved.
     pub profiles: Vec<crate::profiles_page::Profile>,
     pub profile: Option<String>,
-    /// Idioma, modo e recordes do typing test.
+    /// Language, mode and records of the typing test.
     pub typing: crate::typing::TypingSettings,
-    /// Cor do teclado desenhado.
+    /// Color of the drawn keyboard.
     pub board_color: crate::board::BoardColor,
 }
 
-/// VID/PID guardados do aparelho escolhido.
+/// Saved VID/PID of the chosen device.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SavedDevice {
     pub vendor_id: u16,
@@ -262,7 +262,7 @@ pub fn app_dir() -> PathBuf {
 
 impl AppSettings {
     fn path() -> PathBuf {
-        // O simulador não mexe nos ajustes do app de verdade.
+        // The simulator does not touch the real app's settings.
         let simulated = std::env::args().any(|a| a == "--sim" || a == "--sim-ausente");
         app_dir().join(if simulated {
             "settings-sim.json"
@@ -271,7 +271,7 @@ impl AppSettings {
         })
     }
 
-    /// Lê do disco; se não existir ou estiver inválido, usa o padrão (e avisa no log).
+    /// Reads from disk; if missing or invalid, falls back to the default (and logs a warning).
     pub fn load() -> Self {
         let path = Self::path();
         match std::fs::read_to_string(&path) {
@@ -289,7 +289,7 @@ impl AppSettings {
             std::fs::create_dir_all(dir)?;
         }
         let text = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
-        // Grava num temporário e troca, para não deixar o arquivo pela metade.
+        // Write to a temp file and swap, so the file is never left half-written.
         let tmp = path.with_extension("json.tmp");
         std::fs::write(&tmp, text)?;
         std::fs::rename(&tmp, &path)

@@ -1,6 +1,7 @@
-//! Copia o V0105 e a flash inteira do chip, com o teclado no cabo e na imagem de teste. Só leitura.
+//! Copies the V0105 and the chip's entire flash, with the keyboard on the cable and running the
+//! test image. Read-only.
 //!
-//! uso: copia PASTA_NOVA     (a pasta é criada; use backup/, que fica fora do git)
+//! usage: copia PASTA_NOVA     (the folder is created; use backup/, which is kept out of git)
 
 use std::io::Write;
 use std::path::Path;
@@ -13,7 +14,7 @@ struct Cabo(hidapi::HidDevice);
 
 impl PortaVia for Cabo {
     fn envia(&mut self, p: &[u8; 32]) -> Result<(), String> {
-        let mut b = [0; 33]; // byte 0 = report ID, que a interface não usa
+        let mut b = [0; 33]; // byte 0 = report ID, which the interface doesn't use
         b[1..].copy_from_slice(p);
         self.0.write(&b).map(|_| ()).map_err(|e| e.to_string())
     }
@@ -62,7 +63,7 @@ fn roda() -> Result<(), String> {
         Ok::<_, String>(())
     };
 
-    // O mais importante primeiro.
+    // Most important first.
     let mut achou = false;
     for banco in [0, 0x4_0000] {
         match le_firmware(&mut cabo, banco, mostra("firmware", 0x2_2000)) {

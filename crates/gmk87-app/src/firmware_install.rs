@@ -1,10 +1,10 @@
-//! Assistente da primeira instalação da versão mais recente (v8), para quem ainda não a tem.
+//! Wizard for the first install of the latest version (v8), for those who don't have it yet.
 //!
-//! Só o firmware de fábrica (V0105) sabe receber outro firmware, e as versões do projeto antes da
-//! v8 não sabem reiniciar sozinhas. Por isso o caminho é: cópia de segurança, marcar o de fábrica
-//! para ligar, religar o teclado (a única coisa que o app não faz), gravar e testar. Cada etapa se
-//! dá por feita olhando o teclado: o app procura o teclado a cada 2 s e percebe quando ele volta
-//! com o firmware de fábrica ou com a versão nova.
+//! Only the factory firmware (V0105) can receive another firmware, and project versions before
+//! v8 cannot restart on their own. So the path is: backup, mark the factory one to boot,
+//! power-cycle the keyboard (the one thing the app can't do), flash and test. Each step is
+//! considered done by watching the keyboard: the app looks for the keyboard every 2 s and
+//! notices when it comes back with the factory firmware or with the new version.
 
 use eframe::egui::{self, pos2, vec2, Align2, FontId, RichText, Sense, Stroke};
 
@@ -22,7 +22,8 @@ enum Step {
     Later,
 }
 
-/// Uma etapa. Feita ou por fazer: uma linha só. A atual: aberta, com a explicação e os controles.
+/// One step. Done or pending: a single line. The current one: expanded, with the explanation and
+/// the controls.
 fn step(
     ui: &mut egui::Ui,
     n: usize,
@@ -105,7 +106,7 @@ fn step(
     });
 }
 
-/// Linha "esperando…" com o indicador girando.
+/// A "waiting…" line with a spinning indicator.
 fn waiting(ui: &mut egui::Ui, text: &str) {
     ui.horizontal(|ui| {
         ui.spinner();
@@ -113,7 +114,7 @@ fn waiting(ui: &mut egui::Ui, text: &str) {
     });
 }
 
-/// O religar em quatro passos: o cabo sai, a chave desliga e liga, o cabo volta.
+/// The power-cycle in four steps: unplug the cable, switch off and on, plug the cable back.
 fn replug_picture(ui: &mut egui::Ui) {
     let width = ui.available_width().min(380.0);
     let (rect, _) = ui.allocate_exact_size(vec2(width, 50.0), Sense::hover());
@@ -153,10 +154,10 @@ fn replug_picture(ui: &mut egui::Ui) {
 }
 
 impl GmkApp {
-    /// Assistente de instalação da versão mais recente, por etapas.
+    /// Step-by-step install wizard for the latest version.
     pub fn install_wizard(&mut self, ui: &mut egui::Ui) {
         let latest = &HISTORY[0];
-        // "v8": o nome curto, que combina com "a" ("Instalar a v8").
+        // "v8": the short name, which reads well after the article ("Instalar a v8").
         let short = latest.name.trim_start_matches("Projeto ");
         theme::eyebrow(ui, &tr!("Instalar a {short} · uma vez só", short = short));
         ui.label(
@@ -191,7 +192,7 @@ impl GmkApp {
         let backing_up = busy.as_deref() == Some(BACKUP);
         ui.spacing_mut().item_spacing.y = 2.0;
 
-        // 1. Cópia de segurança. Com o de fábrica não dá para ler o chip; dá para seguir sem.
+        // 1. Backup. With the factory firmware the chip can't be read; proceeding without is allowed.
         let backup_ok = protected || self.install_skip_backup;
         let can_back_up = project.is_some_and(|(_, _, read)| read);
         step(
@@ -229,7 +230,7 @@ impl GmkApp {
             },
         );
 
-        // 2. Marcar o de fábrica para ligar na próxima vez.
+        // 2. Mark the factory firmware to boot next time.
         let rolled = self.install_rolled || factory;
         step(
             ui,
@@ -260,7 +261,7 @@ impl GmkApp {
             },
         );
 
-        // 3. Religar: a única etapa que o app não consegue fazer.
+        // 3. Power-cycle: the only step the app can't do.
         let replug = match (rolled, factory) {
             (_, true) => Step::Done,
             (true, false) => Step::Now,
@@ -288,7 +289,7 @@ impl GmkApp {
             },
         );
 
-        // 4. Gravar a versão nova, pelo atualizador do firmware de fábrica.
+        // 4. Flash the new version, through the factory firmware's updater.
         step(
             ui,
             4,
@@ -325,7 +326,7 @@ impl GmkApp {
             },
         );
 
-        // 5. Testar e confirmar: abre sozinho quando o teclado volta com a versão nova.
+        // 5. Test and confirm: opens by itself when the keyboard comes back with the new version.
         step(ui, 5, Step::Later, t("Testar e confirmar"), "", |_| {});
 
         if let Some(note) = &self.backup_note {

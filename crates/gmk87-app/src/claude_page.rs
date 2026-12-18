@@ -1,4 +1,4 @@
-//! Página "Claude Code": troca de tela pelos hooks, tela de status e mascote.
+//! "Claude Code" page: screen switching via hooks, the status screen and the mascot.
 
 use std::path::PathBuf;
 
@@ -305,7 +305,7 @@ impl GmkApp {
         })();
     }
 
-    /// Instala (`true`) ou remove (`false`) os hooks em `~/.claude/settings.json`.
+    /// Installs (`true`) or removes (`false`) the hooks in `~/.claude/settings.json`.
     fn change_hooks(&mut self, install: bool) {
         let result = (|| -> Result<PathBuf, String> {
             let path = hooks::settings_path().ok_or(t("pasta do usuário desconhecida"))?;
@@ -347,7 +347,7 @@ impl GmkApp {
         self.refresh_hooks_status();
     }
 
-    /// Grava as cenas do mascote na biblioteca e põe as duas na lista de telas.
+    /// Saves the mascot scenes to the library and adds both to the screen list.
     fn add_mascot(&mut self, ctx: &egui::Context) {
         use crate::mascot::Scene;
         let dir = self.library.dir().to_path_buf();

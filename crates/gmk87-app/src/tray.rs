@@ -1,4 +1,5 @@
-//! Ícone na bandeja: mantém o app vivo em segundo plano para os atalhos, os relógios e os hooks do Claude Code.
+//! Tray icon: keeps the app alive in the background for the shortcuts, the clocks and the
+//! Claude Code hooks.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -9,17 +10,17 @@ use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, 
 
 use crate::i18n::{self, t, Language};
 
-/// Precisa ficar vivo enquanto o ícone deve aparecer.
+/// Must stay alive for as long as the icon should be shown.
 pub struct Tray {
     _icon: TrayIcon,
     open: MenuItem,
     exit: MenuItem,
-    /// Idioma em que os itens do menu estão escritos agora.
+    /// Language the menu items are currently written in.
     language: Language,
 }
 
 impl Tray {
-    /// Reescreve o menu quando o idioma da interface muda.
+    /// Rewrites the menu when the interface language changes.
     pub fn sync_language(&mut self) {
         let now = i18n::current();
         if now != self.language {
@@ -30,7 +31,7 @@ impl Tray {
     }
 }
 
-/// Mostra a janela (de qualquer thread).
+/// Shows the window (from any thread).
 pub fn show_window(ctx: &egui::Context) {
     ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
     ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
@@ -38,8 +39,8 @@ pub fn show_window(ctx: &egui::Context) {
     ctx.request_repaint();
 }
 
-/// Cria o ícone. `quit` vira `true` quando o usuário escolhe "Sair" (fechar a janela só
-/// esconde enquanto há ícone na bandeja).
+/// Creates the icon. `quit` becomes `true` when the user chooses "Sair" (closing the window
+/// only hides it while there is a tray icon).
 pub fn create(
     ctx: &egui::Context,
     icon: &egui::IconData,
@@ -68,7 +69,7 @@ pub fn create(
             show_window(&menu_ctx);
         } else if event.id == exit_id {
             quit.store(true, Ordering::SeqCst);
-            // Mostra antes de fechar: com a janela escondida o pedido pode não ser processado.
+            // Show before closing: with the window hidden the request may not be processed.
             show_window(&menu_ctx);
             menu_ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             menu_ctx.request_repaint();

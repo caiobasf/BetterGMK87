@@ -1,4 +1,4 @@
-//! `gmk87` — CLI de testes da tela do GMK87.
+//! `gmk87` — CLI for testing the GMK87 screen.
 
 mod backup_cmd;
 mod logging;
@@ -83,7 +83,7 @@ fn run(cli: Cli) -> Result<()> {
             backup_cmd::run(&pasta)
         }
         Cmd::Upload(args) => {
-            // Converte e valida as imagens antes de abrir o teclado.
+            // Convert and validate the images before opening the keyboard.
             let Some(prepared) = upload_cmd::prepare(&args)? else {
                 return Ok(());
             };

@@ -3,18 +3,18 @@ use std::time::Duration;
 use crate::error::Result;
 use crate::packet::Packet;
 
-/// Canal bruto com o teclado: escreve pacotes de 64 bytes e lê relatórios de entrada.
+/// Raw channel to the keyboard: writes 64-byte packets and reads input reports.
 ///
-/// Implementações: [`crate::HidTransport`] (teclado real), [`crate::mock::SimulatedKeyboard`] e
-/// [`crate::mock::ScriptedTransport`] (testes).
+/// Implementations: [`crate::HidTransport`] (real keyboard), [`crate::mock::SimulatedKeyboard`]
+/// and [`crate::mock::ScriptedTransport`] (tests).
 pub trait Transport {
-    /// Envia um pacote.
+    /// Sends a packet.
     fn write(&mut self, packet: &Packet) -> Result<()>;
 
-    /// Espera um relatório de entrada por até `timeout`. `Ok(None)` = nada chegou a tempo.
+    /// Waits up to `timeout` for an input report. `Ok(None)` = nothing arrived in time.
     fn read(&mut self, timeout: Duration) -> Result<Option<Vec<u8>>>;
 
-    /// Revisão do firmware (bcdDevice do USB), se for conhecida.
+    /// Firmware revision (USB bcdDevice), if known.
     fn firmware_revision(&self) -> Option<u16> {
         None
     }

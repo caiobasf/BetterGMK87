@@ -1,5 +1,5 @@
-//! Thread que conversa com o teclado. A interface só manda pedidos e recebe eventos, para
-//! nunca travar esperando o USB.
+//! Thread that talks to the keyboard. The UI only sends requests and receives events, so it
+//! never freezes waiting on USB.
 
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -31,122 +31,124 @@ use crate::shortcuts::Action;
 use crate::status::{self, Usage};
 use crate::tr;
 
-/// De quanto em quanto tempo procurar o teclado quando nada está acontecendo.
+/// How often to look for the keyboard when nothing is going on.
 const PROBE_INTERVAL: Duration = Duration::from_secs(2);
-/// De quanto em quanto tempo ler a bateria (v9).
+/// How often to read the battery (v9).
 const BATTERY_INTERVAL: Duration = Duration::from_secs(60);
 
-/// Intervalo entre perguntas "você é o firmware do projeto?" quando o teclado não responde.
+/// Interval between "are you the project firmware?" queries when the keyboard does not answer.
 const IDENTIFY_INTERVAL: Duration = Duration::from_secs(10);
 
-/// Depois deste tempo sem falar com o teclado sem fio, confere a tela antes de confiar nela: ele
-/// pode ter religado e voltado à configuração inicial. Só quando chega um estado do Claude, para
-/// não impedir o teclado de dormir.
+/// After this long without talking to the wireless keyboard, check the screen before trusting it:
+/// the keyboard may have power-cycled and gone back to its initial configuration. Only done when
+/// a Claude state arrives, so the keyboard is not kept from sleeping.
 const PROJECT_STALE: Duration = Duration::from_secs(15);
 
-/// Espera depois da última mudança antes de salvar os ajustes no teclado (v8).
+/// Wait after the last change before saving the settings to the keyboard (v8).
 const SAVE_AFTER: Duration = Duration::from_secs(4);
 
-/// Depois do atalho de teclado, as trocas automáticas esperam este tempo.
+/// After the keyboard hotkey, automatic switches wait this long.
 const HOTKEY_HOLD: Duration = Duration::from_secs(30);
 
-/// Pedido da interface.
+/// Request from the UI.
 pub enum Request {
-    /// Lê informações e configuração.
+    /// Reads information and configuration.
     Refresh,
     SyncTime,
     Show(Target),
     Upload(Box<UploadJob>),
-    /// Estado vindo dos hooks do Claude Code (`hook` é o evento de origem, para o log).
+    /// State coming from the Claude Code hooks (`hook` is the originating event, for the log).
     Claude {
         state: ClaudeState,
         hook: Option<String>,
     },
-    /// Nova configuração da integração.
+    /// New integration settings.
     ClaudeSettings(ClaudeSettings),
-    /// Números novos da status line.
+    /// New status line numbers.
     Usage(Usage),
-    /// Mandar a tela de status agora (botão na interface).
+    /// Send the status screen now (UI button).
     StatusNow,
-    /// Atalho global.
+    /// Global hotkey.
     Shortcut(Action),
-    /// Luzes e teclas escolhidas; só o que mudou vai para o teclado.
+    /// Chosen lights and keys; only what changed goes to the keyboard.
     Keyboard(Box<KeyboardSettings>),
     ReadKeys,
-    /// Lista os aparelhos HID, para o usuário escolher.
+    /// Lists the HID devices, for the user to choose from.
     ListDevices,
-    /// Usa este aparelho como teclado (`None`: volta a procurar o GMK87 sozinho).
+    /// Uses this device as the keyboard (`None`: go back to finding the GMK87 on its own).
     UseDevice(Option<DeviceId>),
-    /// Regrava os desenhos do sistema (páginas 0–3) com esta cópia: o relógio do teclado.
+    /// Rewrites the system graphics (pages 0-3) with this copy: the keyboard clock.
     WriteClock(Vec<u8>),
-    /// Lê o chip e guarda uma cópia de segurança no computador.
+    /// Reads the chip and saves a backup on the computer.
     Backup,
-    /// Grava o buffer de macros na RAM (v8) e salva.
+    /// Writes the macro buffer to RAM (v8) and saves it.
     WriteMacros(Vec<u8>),
-    /// Lê o estado dos bancos de firmware (v8).
+    /// Reads the state of the firmware banks (v8).
     Banks,
-    /// Grava um firmware pelo atualizador (cabo, v8 confirmada, cópia de segurança feita).
+    /// Writes a firmware through the updater (cable, v8 confirmed, backup done).
     FlashFirmware(Vec<u8>),
-    /// A imagem em teste passa a ficar (`true`) ou o teclado volta à anterior ao religar.
+    /// The image under test becomes permanent (`true`), or the keyboard returns to the previous
+    /// one on power-cycle.
     Confirm(bool),
-    /// Grava um firmware a partir do V0105 de fábrica, como o `gravador`: a primeira instalação
-    /// da v8, depois de voltar ao de fábrica e religar o teclado.
+    /// Writes a firmware starting from the factory V0105, like the `gravador` tool: the first
+    /// v8 installation, after going back to the factory firmware and power-cycling the keyboard.
     FlashFromFactory(Vec<u8>),
 }
 
-/// Tudo o que um envio precisa, já convertido. Regrava todas as telas do teclado.
+/// Everything an upload needs, already converted. Rewrites all the keyboard's screens.
 pub struct UploadJob {
     pub screens: Vec<Screen>,
-    /// O que mostrar ao terminar.
+    /// What to show when done.
     pub show: Target,
 }
 
-/// Situação da conexão.
+/// Connection status.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Conn {
-    /// Ainda não procurou.
+    /// Not probed yet.
     Unknown,
-    /// Interface de configuração presente (cabo USB).
+    /// Configuration interface present (USB cable).
     Connected,
-    /// Só o receptor 2.4G está ligado, e o teclado não respondeu como firmware do projeto.
+    /// Only the 2.4G receiver is connected, and the keyboard did not answer as project firmware.
     Receiver,
-    /// Firmware do projeto: troca de tela (e, nas versões que aceitam, envio de imagens) pelo 2.4G
-    /// ou pelo cabo.
+    /// Project firmware: screen switching (and, on versions that support it, image upload) over
+    /// 2.4G or the cable.
     Project {
-        /// Versão do firmware do projeto.
+        /// Project firmware version.
         version: u8,
         wireless: bool,
         upload: bool,
-        /// Ajuste completo das luzes, com cor por tecla.
+        /// Full lighting control, with per-key color.
         lights: bool,
-        /// Ajuste do LED lateral na hora.
+        /// Immediate side LED control.
         side: bool,
-        /// Regrava os desenhos do sistema (o relógio do teclado).
+        /// Rewrites the system graphics (the keyboard clock).
         system: bool,
-        /// Lê a flash do chip e a memória de imagens (cópia de segurança).
+        /// Reads the chip's flash and the image memory (backup).
         read_flash: bool,
         read_images: bool,
-        /// Recursos da v8: ajustes salvos, hora, macros, bancos e atualização A/B.
+        /// v8 features: saved settings, time, macros, banks and A/B update.
         features2: Features2,
     },
-    /// O teclado está pareado pelo Bluetooth: aparece, mas o app não o configura por ele.
+    /// The keyboard is paired over Bluetooth: it shows up, but the app does not configure it
+    /// that way.
     Bluetooth,
-    /// Há um aparelho do fabricante, mas sem a interface de configuração.
+    /// There is a device from the manufacturer, but without the configuration interface.
     Unsupported,
     NotFound,
     Simulated,
-    /// A busca por aparelhos HID falhou.
+    /// The HID device search failed.
     Error(String),
 }
 
-/// O que a thread conta para a interface.
+/// What the thread reports to the UI.
 pub enum Event {
     Conn(Conn),
     State(DeviceState),
     Config(Config),
-    /// Telas que estão no teclado e qual aparece agora.
+    /// Screens stored on the keyboard and which one is showing now.
     Layout(Layout, Option<Target>),
-    /// Começou uma operação.
+    /// An operation started.
     Started(String),
     Progress(Progress),
     Finished {
@@ -154,46 +156,46 @@ pub enum Event {
         elapsed: Duration,
     },
     Failed(String),
-    /// Texto curto sobre a integração com o Claude Code (último estado, troca feita/adiada).
+    /// Short text about the Claude Code integration (last state, switch done/postponed).
     Claude(String),
-    /// Números novos da status line.
+    /// New status line numbers.
     Usage(Usage),
-    /// Texto curto sobre a tela de status.
+    /// Short text about the status screen.
     Status(String),
-    /// Luzes que o teclado já tinha ao conectar.
+    /// Lights the keyboard already had on connect.
     Lights(Lighting),
-    /// Função de cada tecla, por camada, o protocolo VIA e o buffer de macros.
+    /// Function of each key, per layer, the VIA protocol and the macro buffer.
     Keys {
         layers: Vec<Vec<u16>>,
         protocol: u16,
         macros: Vec<u8>,
     },
-    /// Resultado de salvar os ajustes no teclado (v8).
+    /// Result of saving the settings to the keyboard (v8).
     SavedOnKeyboard(Result<String, String>),
-    /// Bateria lida do teclado (v9); `None` quando a conexão não informa.
+    /// Battery read from the keyboard (v9); `None` when the connection does not report it.
     Battery(Option<gmk87_proto::project_store::Battery>),
-    /// Estado dos bancos de firmware (v8).
+    /// State of the firmware banks (v8).
     Banks(Result<Banks, String>),
-    /// Resultado da última aplicação de luzes e teclas.
+    /// Result of the last lights and keys apply.
     Keyboard(Result<(), String>),
-    /// Resultado da última aplicação do LED lateral.
+    /// Result of the last side LED apply.
     Side(Result<(), String>),
-    /// Cópia de segurança terminada: a pasta, ou o erro.
+    /// Backup finished: the folder, or the error.
     BackupDone(Result<PathBuf, String>),
-    /// LED lateral que o teclado já tinha ao conectar (firmware do projeto v7).
+    /// Side LED the keyboard already had on connect (project firmware v7).
     SideLight(SideLight),
-    /// Aparelhos HID ligados (resposta a [`Request::ListDevices`]).
+    /// Connected HID devices (response to [`Request::ListDevices`]).
     Devices(Result<Vec<DeviceSummary>, String>),
 }
 
-/// Ponta da interface: manda pedidos, recebe eventos.
+/// UI end: sends requests, receives events.
 pub struct WorkerHandle {
     tx: Sender<Request>,
     pub events: Receiver<Event>,
 }
 
 impl WorkerHandle {
-    /// Para outras threads (o servidor do pipe) mandarem pedidos direto, sem passar pela janela.
+    /// Lets other threads (the pipe server) send requests directly, bypassing the window.
     pub fn sender(&self) -> Sender<Request> {
         self.tx.clone()
     }
@@ -205,7 +207,7 @@ impl WorkerHandle {
     }
 }
 
-/// Inicia a thread. `notify` é chamado a cada evento (para redesenhar a janela).
+/// Starts the thread. `notify` is called on every event (to redraw the window).
 pub fn spawn(
     simulated: bool,
     absent: bool,
@@ -255,7 +257,7 @@ pub fn spawn(
     WorkerHandle { tx, events }
 }
 
-/// Teclado simulado que "lembra" do último envio, como o real.
+/// Simulated keyboard that "remembers" the last upload, like the real one.
 fn simulated_keyboard(sent_dir: &std::path::Path) -> SimulatedKeyboard {
     let mut sim = SimulatedKeyboard::default();
     if let Some((a, b)) = Sent::layout(sent_dir).and_then(|l| l.upload_counts()) {
@@ -268,7 +270,7 @@ fn simulated_keyboard(sent_dir: &std::path::Path) -> SimulatedKeyboard {
 }
 
 enum Backend {
-    /// Abre a interface HID a cada operação e fecha no fim.
+    /// Opens the HID interface for each operation and closes it at the end.
     Hid,
     Sim(SlowTransport<SimulatedKeyboard>),
 }
@@ -279,39 +281,39 @@ struct Worker {
     events: Sender<Event>,
     notify: Box<dyn Fn() + Send>,
     auto: AutoSwitch,
-    /// Telas gravadas no teclado.
+    /// Screens stored on the keyboard.
     layout: Layout,
-    /// O que a tela mostra (e o passo, se for um relógio do app), segundo a última config.
+    /// What the screen shows (and the step, if it is an app clock), per the last config.
     current: Option<(Target, u8)>,
-    /// Último passo de relógio tentado, para não repetir uma gravação que falhou.
+    /// Last clock step attempted, to avoid repeating a write that failed.
     clock_tried: Option<(Target, u8)>,
     last_state: Option<ClaudeState>,
-    /// Últimos números da status line.
+    /// Latest status line numbers.
     usage: Option<Usage>,
-    /// Último envio da tela de status e os números que ela mostrava.
+    /// Last status screen upload and the numbers it showed.
     status_last: Option<(Instant, Usage)>,
-    /// Onde fica a cópia do último envio.
+    /// Where the copy of the last upload lives.
     sent_dir: PathBuf,
-    /// Conexão em que o teclado respondeu que **não** é o firmware do projeto.
+    /// Connection on which the keyboard answered that it is **not** the project firmware.
     plain: Option<Conn>,
-    /// Última pergunta de identificação.
+    /// Last identification query.
     identified_at: Option<Instant>,
-    /// Última conversa que deu certo com o firmware do projeto.
+    /// Last successful exchange with the project firmware.
     project_io: Option<Instant>,
-    /// Luzes e teclas que o usuário quer.
+    /// Lights and keys the user wants.
     keyboard: KeyboardSettings,
-    /// Aparelho escolhido à mão, quando o GMK87 não é reconhecido sozinho.
+    /// Device picked by hand, when the GMK87 is not recognized on its own.
     device: Option<DeviceId>,
-    /// Simulador sem teclado ligado, até o usuário escolher um aparelho (para testar a interface).
+    /// Simulator with no keyboard attached, until the user picks a device (to test the UI).
     sim_absent: bool,
     applied: Applied,
-    /// Quando aplicar o que mudou.
+    /// When to apply what changed.
     keyboard_due: Option<Instant>,
-    /// Quando salvar os ajustes no teclado (v8), depois que o usuário parar de mexer.
+    /// When to save the settings to the keyboard (v8), once the user stops fiddling.
     save_due: Option<Instant>,
 }
 
-/// O que já foi mandado nesta conexão.
+/// What has already been sent on this connection.
 #[derive(Default)]
 struct Applied {
     lighting: Option<Lighting>,
@@ -320,8 +322,8 @@ struct Applied {
     side: Option<SideLight>,
 }
 
-/// Quando foi o último envio da tela de status (pela data do registro), para não reenviar
-/// logo depois de o app abrir de novo.
+/// When the status screen was last uploaded (from the record's timestamp), to avoid resending
+/// right after the app reopens.
 fn last_status_upload(dir: &std::path::Path) -> Option<(Instant, Usage)> {
     let sent_status = Sent::layout(dir)?
         .screens
@@ -358,7 +360,7 @@ impl Worker {
             match rx.recv_timeout(wait) {
                 Ok(request) => {
                     self.handle(request);
-                    // Arrastar um controle manda muitos pedidos: só o último estado importa.
+                    // Dragging a control sends many requests: only the latest state matters.
                     while let Ok(request) = rx.try_recv() {
                         self.handle(request);
                     }
@@ -394,7 +396,7 @@ impl Worker {
         true
     }
 
-    /// Só lista interfaces (não abre nada). Ao conectar, lê o estado uma vez.
+    /// Only lists interfaces (opens nothing). On connect, reads the state once.
     fn probe(&mut self) {
         let mut newer = false;
         let conn = match (&self.backend, self.device) {
@@ -406,7 +408,7 @@ impl Worker {
                     let via = mine.iter().any(|i| i.is_via());
                     let config = summarize(&mine).first().is_some_and(|d| d.config);
                     if config {
-                        // Pode ser o firmware do projeto no cabo: pergunta antes.
+                        // May be the project firmware on the cable: ask first.
                         newer = via;
                         Conn::Connected
                     } else if via {
@@ -431,7 +433,7 @@ impl Worker {
                     Conn::Connected
                 }
                 Ok(list) if list.iter().any(|i| i.is_config_interface()) => Conn::Connected,
-                // Sem usage page preenchido, a interface 3 do PID do cabo também serve.
+                // With no usage page filled in, interface 3 of the cable PID also works.
                 Ok(list)
                     if list.iter().any(|i| {
                         i.product_id == PRODUCT_ID
@@ -459,8 +461,8 @@ impl Worker {
         }
     }
 
-    /// Receptor 2.4G ou firmware novo no cabo: pode ser o do projeto. Pergunta uma vez por conexão;
-    /// se o teclado estiver dormindo, de novo a cada [`IDENTIFY_INTERVAL`].
+    /// 2.4G receiver or new firmware on the cable: it may be the project's. Asks once per
+    /// connection; if the keyboard is asleep, asks again every [`IDENTIFY_INTERVAL`].
     fn probe_project(&mut self, base: Conn) {
         let wireless = base == Conn::Receiver;
         let known = matches!(self.conn, Conn::Project { wireless: w, .. } if w == wireless);
@@ -468,7 +470,7 @@ impl Worker {
             return;
         }
         if self.conn != base {
-            // Conexão nova: pergunta já.
+            // New connection: ask right away.
             self.identified_at = None;
         }
         let now = Instant::now();
@@ -522,7 +524,7 @@ impl Worker {
         matches!(self.conn, Conn::Project { .. })
     }
 
-    /// Dá para trocar a tela agora?
+    /// Can the screen be switched right now?
     fn can_show(&self) -> bool {
         self.is_project() || matches!(self.conn, Conn::Connected | Conn::Simulated)
     }
@@ -533,7 +535,7 @@ impl Worker {
         self.emit(event);
     }
 
-    /// Lê do firmware do projeto o que a tela mostra.
+    /// Reads from the project firmware what the screen is showing.
     fn project_config(&mut self) -> gmk87_proto::Result<Config> {
         let Conn::Project { wireless, .. } = self.conn else {
             return Err(Error::NotProjectFirmware);
@@ -543,9 +545,9 @@ impl Worker {
         self.note_project(result.map(|i| i.config))
     }
 
-    /// Anota o resultado de uma conversa com o firmware do projeto. Se quem respondeu foi outro
-    /// firmware (o teclado voltou ao original), a conexão deixa de valer como tal.
-    /// Lê a bateria ao conectar um firmware que a informa (v9) e depois a cada minuto.
+    /// Records the result of an exchange with the project firmware. If a different firmware
+    /// answered (the keyboard went back to the stock one), the connection no longer counts as such.
+    /// Reads the battery on connecting to a firmware that reports it (v9), then every minute.
     fn drive_battery(&mut self, next: &mut Instant, on: &mut bool) {
         let Conn::Project {
             wireless,
@@ -597,7 +599,7 @@ impl Worker {
         result
     }
 
-    /// Mostra uma tela já gravada, pelo caminho que a conexão permite.
+    /// Shows a screen that is already stored, via whatever path the connection allows.
     fn show(&mut self, target: Target) -> gmk87_proto::Result<Config> {
         let layout = self.layout.clone();
         let Conn::Project { wireless, .. } = self.conn else {
@@ -619,7 +621,7 @@ impl Worker {
         self.note_project(result)
     }
 
-    /// Dá para enviar imagens agora?
+    /// Can images be uploaded right now?
     fn can_upload(&self) -> bool {
         matches!(
             self.conn,
@@ -627,7 +629,8 @@ impl Worker {
         )
     }
 
-    /// Envio pelo firmware do projeto: só os quadros diferentes dos que já estão no teclado.
+    /// Upload through the project firmware: only the frames that differ from those already on
+    /// the keyboard.
     fn project_upload(
         &mut self,
         screens: Vec<Screen>,
@@ -667,7 +670,7 @@ impl Worker {
                     pixels: &frames[i],
                 })
                 .collect();
-            // Até terminar, não se sabe o que há nesses quadros.
+            // Until it finishes, what is in these frames is unknown.
             stored.forget(&changed);
             stored.save(&self.sent_dir);
             let mut done = 0.0;
@@ -713,7 +716,7 @@ impl Worker {
             Request::Shortcut(action) => return self.on_shortcut(action),
             Request::Keyboard(settings) => {
                 self.keyboard = *settings;
-                // No firmware original cada ajuste é gravado na flash: espera o usuário parar.
+                // On the stock firmware every setting is written to flash: wait for the user to stop.
                 let wait = if self.conn == Conn::Connected { 700 } else { 0 };
                 self.keyboard_due = Some(Instant::now() + Duration::from_millis(wait));
                 return;
@@ -744,7 +747,7 @@ impl Worker {
                 return self.probe();
             }
             Request::Show(target) => {
-                // Escolha manual vale até o estado do Claude mudar.
+                // A manual choice holds until the Claude state changes.
                 self.auto.choose_manually();
                 Request::Show(target)
             }
@@ -778,7 +781,7 @@ impl Worker {
                 Request::SyncTime => kb.sync_time(Local::now().naive_local()).map(Event::Config),
                 Request::Upload(job) => {
                     let UploadJob { screens, show } = *job;
-                    // Se falhar no meio, não se sabe o que ficou.
+                    // If it fails midway, what was left behind is unknown.
                     Stored::unknown().save(&sent_dir);
                     let (first, rest) = join_screens(&screens)?;
                     let request = UploadRequest {
@@ -790,7 +793,7 @@ impl Worker {
                             Target::Screen(_) => DisplayMode::Slot0,
                         },
                     };
-                    // Um evento por ~0,5% basta; são dezenas de milhares de pacotes.
+                    // One event per ~0.5% is enough; there are tens of thousands of packets.
                     let mut last = usize::MAX;
                     kb.upload(&request, Local::now().naive_local(), |p| {
                         let step = (p.fraction() * 200.0) as usize;
@@ -808,14 +811,14 @@ impl Worker {
                         Ok(()) => Stored::from_sent(&sent).save(&sent_dir),
                         Err(e) => warn!(error = %e, "não deu para guardar a cópia do envio"),
                     }
-                    // O envio deixa a primeira tela no slot 0 e o resto junto no slot 1.
+                    // The upload puts the first screen in slot 0 and all the rest together in slot 1.
                     show_target(kb, &layout, show).map(Event::Config)
                 }
                 _ => unreachable!(),
             }),
         };
         if writes && !self.is_project() {
-            // Mesmo se falhou no meio, pode ter gravado algo: conta para o intervalo.
+            // Even if it failed midway, something may have been written: counts toward the interval.
             self.auto.note_write(Instant::now());
         }
 
@@ -842,15 +845,15 @@ impl Worker {
         }
     }
 
-    /// Atualiza as telas conhecidas e a tela atual a partir de uma config do teclado.
+    /// Updates the known screens and the current screen from a keyboard config.
     fn track(&mut self, event: &Event) {
         let config = match event {
             Event::State(state) => &state.config,
             Event::Config(config) => config,
             _ => return,
         };
-        // O registro só vale se combinar com as contagens do teclado; senão outro programa
-        // regravou as imagens e só dá para contar com os dois slots.
+        // The record is only valid if it matches the keyboard's counts; otherwise another program
+        // rewrote the images and only the two slots can be relied on.
         self.layout = Sent::layout(&self.sent_dir)
             .filter(|l| self.is_project() || l.matches(config))
             .unwrap_or_else(|| Layout::from_config(config));
@@ -869,7 +872,7 @@ impl Worker {
         self.last_state = Some(state);
         self.recheck_project();
         let target = self.auto.on_state(state);
-        // PreToolUse/PostToolUse chegam aos montes; só registra mudanças.
+        // PreToolUse/PostToolUse arrive in droves; only log changes.
         if changed {
             info!(%state, %hook, "estado do Claude Code");
         } else {
@@ -879,7 +882,7 @@ impl Worker {
             return;
         }
         if state == ClaudeState::Idle {
-            // Fim de uma tarefa: bom momento para atualizar a tela de status.
+            // End of a task: a good moment to refresh the status screen.
             self.refresh_status(false);
         }
         let now = Local::now().format("%H:%M:%S");
@@ -901,7 +904,8 @@ impl Worker {
         self.emit(Event::Claude(text));
     }
 
-    /// Ver [`PROJECT_STALE`]. Sem resposta, fica como estava: a própria troca vai avisar.
+    /// See [`PROJECT_STALE`]. With no answer, things stay as they were: the switch itself will
+    /// report the problem.
     fn recheck_project(&mut self) {
         let fresh = self.project_io.is_some_and(|t| t.elapsed() < PROJECT_STALE);
         if !self.is_project() || fresh {
@@ -925,9 +929,9 @@ impl Worker {
         self.emit(Event::Usage(usage));
     }
 
-    /// Manda a tela de status (slot 1) junto com os mesmos quadros do slot 0 do último envio.
-    /// Sem `force`, só se a opção estiver ligada, o intervalo tiver passado e os números
-    /// tiverem mudado.
+    /// Sends the status screen (slot 1) along with the same slot 0 frames as the last upload.
+    /// Without `force`, only if the option is on, the interval has elapsed and the numbers have
+    /// changed.
     fn refresh_status(&mut self, force: bool) {
         let settings = self.auto.settings().clone();
         if !force && !settings.status_enabled {
@@ -998,7 +1002,7 @@ impl Worker {
             .unwrap_or(Target::Clock);
         let frames: usize = screens.iter().map(|s| s.animation.len()).sum();
         info!(force, frames, summary = %usage.summary(), "enviando a tela de status");
-        // Anota antes: se falhar, a próxima tentativa espera o intervalo (nada de repetir).
+        // Record it first: if it fails, the next attempt waits for the interval (no retry loop).
         self.status_last = Some((Instant::now(), usage.clone()));
         say(
             self,
@@ -1030,7 +1034,7 @@ impl Worker {
         self.auto.hold_until(Instant::now() + HOTKEY_HOLD);
     }
 
-    /// Se a tela atual é um relógio do app, avança para o quadro da hora certa.
+    /// If the current screen is an app clock, advances to the frame for the right time.
     fn drive_clock(&mut self) {
         let Some((target @ Target::Screen(i), step)) = self.current else {
             return;
@@ -1054,13 +1058,13 @@ impl Worker {
         }
     }
 
-    /// O teclado pode ter religado e esquecido luzes e teclas: manda tudo de novo.
+    /// The keyboard may have power-cycled and forgotten lights and keys: send everything again.
     fn reapply_keyboard(&mut self) {
         self.applied = Applied::default();
         self.keyboard_due = Some(Instant::now());
     }
 
-    /// Conta para a interface como o teclado está: teclas e, se for o caso, luzes.
+    /// Tells the UI what state the keyboard is in: keys and, if applicable, lights.
     fn read_keyboard(&mut self, lights: bool) {
         let Conn::Project { wireless, .. } = self.conn else {
             return;
@@ -1092,7 +1096,7 @@ impl Worker {
         }
     }
 
-    /// Manda as luzes e as teclas que mudaram desde a última vez.
+    /// Sends the lights and keys that changed since last time.
     fn drive_keyboard(&mut self) {
         if self.keyboard_due.is_none_or(|t| Instant::now() < t) || !self.can_show() {
             return;
@@ -1107,7 +1111,7 @@ impl Worker {
         let side = want.side.light();
         let new_side = want.side.set && self.applied.side != Some(side);
         if new_side {
-            // No firmware original, luzes e LED lateral vão numa gravação só.
+            // On the stock firmware, lights and side LED go in a single write.
             let together = new_light && !self.is_project();
             self.drive_side(side, together.then_some(light));
         }
@@ -1164,8 +1168,8 @@ impl Worker {
         self.emit(Event::Keyboard(result.map_err(|e| e.to_string())));
     }
 
-    /// Lê a flash inteira (duas vezes a parte de dados, que não tem CRC próprio) e os desenhos do
-    /// sistema, e guarda tudo no computador. Só leitura do lado do teclado.
+    /// Reads the entire flash (the data area twice, since it has no CRC of its own) and the system
+    /// graphics, and stores everything on the computer. Read-only on the keyboard side.
     fn backup(&mut self) {
         let what = crate::app::BACKUP.to_string();
         let Conn::Project {
@@ -1196,7 +1200,7 @@ impl Worker {
                 })
                 .map(|i| i.revision)
         });
-        // Pesos de cada parte na barra de progresso.
+        // Weight of each part in the progress bar.
         let data = FLASH_LEN - DATA_START;
         let system = if read_images { SYSTEM.len() } else { 0 };
         let total = FLASH_LEN + data + system;
@@ -1267,8 +1271,8 @@ impl Worker {
         }
     }
 
-    /// Com a v8, os ajustes mandados ficam só na RAM até salvar: salva uns segundos depois da
-    /// última mudança, para não gastar a flash a cada passo de um controle arrastado.
+    /// With v8, the settings sent stay in RAM only until saved: saves a few seconds after the
+    /// last change, so flash is not worn on every step of a dragged control.
     fn schedule_save(&mut self) {
         if self.features2().save() {
             self.save_due = Some(Instant::now() + SAVE_AFTER);
@@ -1299,7 +1303,7 @@ impl Worker {
             Ok(s) => info!(sequence = s.sequence, "ajustes salvos no teclado"),
             Err(e) => warn!(error = %e, "ajustes não salvos no teclado"),
         }
-        // Só a hora: a página monta a frase no idioma da hora em que mostrar.
+        // Just the time: the page builds the sentence in the language in effect when it displays it.
         let text = result
             .map(|_| Local::now().format("%H:%M:%S").to_string())
             .map_err(|e| e.to_string());
@@ -1335,7 +1339,7 @@ impl Worker {
         }
     }
 
-    /// Acerta a hora pelo firmware do projeto v8 (cabo ou 2.4G).
+    /// Sets the time through project firmware v8 (cable or 2.4G).
     fn project_time(&mut self) -> gmk87_proto::Result<Config> {
         let Conn::Project {
             wireless,
@@ -1378,8 +1382,8 @@ impl Worker {
         self.note_project(result)
     }
 
-    /// Grava um firmware. Exige: cabo, v8 com volta genérica, esta imagem ativa e confirmada,
-    /// cópia de segurança com o de fábrica e a flash, e a imagem íntegra.
+    /// Writes a firmware. Requires: cable, v8 with the generic way back, this image active and
+    /// confirmed, a backup containing the factory firmware and the flash, and an intact image.
     fn flash_firmware(&mut self, image: &[u8]) {
         let what = crate::app::FLASH.to_string();
         let fail = |w: &mut Self, e: String| {
@@ -1465,9 +1469,10 @@ impl Worker {
         }
     }
 
-    /// Primeira instalação de um firmware com atualização pelo app (v8): o teclado está no V0105
-    /// de fábrica, pelo cabo. Mesmas travas do `gravador`: imagem íntegra e que não seja o V0111,
-    /// revisão USB e CRC do V0105 conferidos antes de enviar qualquer coisa, nenhuma repetição.
+    /// First installation of a firmware that supports updating from the app (v8): the keyboard is
+    /// on the factory V0105, over the cable. Same safeguards as the `gravador` tool: the image must
+    /// be intact and must not be V0111, the USB revision and the V0105 CRC are checked before
+    /// anything is sent, and nothing is retried.
     fn flash_from_factory(&mut self, image: &[u8]) {
         use gmk87_proto::firmware_update::{
             open_updater, running_crc, send_image, CRC_V0105, CRC_V0111, REVISION_V0105,
@@ -1574,14 +1579,14 @@ impl Worker {
                 erro = e
             ))),
         }
-        // Antes da v8 não há estado dos bancos para ler.
+        // Before v8 there is no bank state to read.
         if matches!(self.conn, Conn::Project { features2, .. } if features2.banks()) {
             let banks = self.read_banks().map_err(|e| e.to_string());
             self.emit(Event::Banks(banks));
         }
     }
 
-    /// Regrava o relógio do teclado (firmware do projeto v7).
+    /// Rewrites the keyboard clock (project firmware v7).
     fn write_clock(&mut self, image: &[u8]) {
         let what = "Relógio do teclado".to_string();
         let Conn::Project {
@@ -1635,8 +1640,8 @@ impl Worker {
         }
     }
 
-    /// LED lateral. No firmware original vai na mesma gravação da config que as luzes (`light`, se
-    /// mudaram também), para gravar a flash uma vez só.
+    /// Side LED. On the stock firmware it goes in the same config write as the lights (`light`, if
+    /// they changed too), so flash is written only once.
     fn drive_side(&mut self, side: SideLight, light: Option<Lighting>) {
         let result = match self.conn {
             Conn::Project {
@@ -1680,7 +1685,7 @@ impl Worker {
         self.emit(Event::Side(result.map_err(|e| e.to_string())));
     }
 
-    /// Aplica a troca pendente quando o intervalo permite.
+    /// Applies the pending switch when the interval allows it.
     fn drive_auto(&mut self) {
         if !self.can_show() {
             return;
@@ -1693,7 +1698,7 @@ impl Worker {
         let layout = self.layout.clone();
         let label = layout.target_label(target);
         if matches!(target, Target::Screen(i) if usize::from(i) >= layout.screens.len()) {
-            // As telas mudaram depois de configurar: não é erro do teclado.
+            // The screens changed after configuring: not a keyboard error.
             debug!(%state, tela = %label, "tela do estado não existe");
             self.emit(Event::Claude(tr!(
                 "{estado}: {tela}. Escolha outra tela na lista acima.",
@@ -1704,7 +1709,7 @@ impl Worker {
         }
         let result = self.show(target);
         if self.is_project() {
-            // Só muda a RAM do teclado, sem desgaste: não precisa de intervalo entre trocas.
+            // Only changes the keyboard's RAM, with no wear: no interval needed between switches.
             if result.is_err() {
                 self.auto.retry(target, state, Instant::now());
             }
@@ -1764,7 +1769,7 @@ impl Worker {
     }
 }
 
-/// Teclas a mandar para ir de um conjunto de trocas a outro: (camada, posição, função).
+/// Keys to send to go from one set of remaps to another: (layer, position, function).
 fn key_changes(old: &[Remap], new: &[Remap]) -> Vec<(u8, u8, u16)> {
     let same = |a: &Remap, b: &Remap| (a.layer, a.position) == (b.layer, b.position);
     let restored = old
@@ -1778,7 +1783,7 @@ fn key_changes(old: &[Remap], new: &[Remap]) -> Vec<(u8, u8, u16)> {
     restored.chain(changed).collect()
 }
 
-/// Mostra uma tela já gravada: lê a config, muda só o necessário e grava.
+/// Shows a screen that is already stored: reads the config, changes only what is needed and writes it.
 fn show_target(
     kb: &mut Keyboard<&mut dyn Transport>,
     layout: &Layout,
@@ -1795,8 +1800,8 @@ fn show_target(
     })
 }
 
-/// Divide as telas no que o envio conhece: a primeira no slot 0 e as outras, em sequência,
-/// no slot 1 (um quadro preto se não houver outras).
+/// Splits the screens into what the upload understands: the first in slot 0 and the others, in
+/// sequence, in slot 1 (a black frame if there are no others).
 fn join_screens(screens: &[Screen]) -> gmk87_proto::Result<(Animation, Animation)> {
     let (first, rest) = screens.split_first().ok_or(Error::NoFrames)?;
     let rest = if rest.is_empty() {
@@ -1812,7 +1817,7 @@ fn join_screens(screens: &[Screen]) -> gmk87_proto::Result<(Animation, Animation
     Ok((first.animation.clone(), rest))
 }
 
-/// Deixa o simulador com um ritmo parecido com o real, para a barra de progresso aparecer.
+/// Gives the simulator a pace similar to the real keyboard, so the progress bar shows up.
 struct SlowTransport<T> {
     inner: T,
     writes: u32,
@@ -1838,7 +1843,7 @@ impl<T: Transport> Transport for SlowTransport<T> {
     }
 }
 
-/// Pelo Bluetooth o teclado pode não mostrar o código do fabricante: procura pelo nome.
+/// Over Bluetooth the keyboard may not show the vendor ID: look it up by name.
 fn gmk87_by_bluetooth() -> bool {
     list_interfaces(ListFilter::All).is_ok_and(|list| {
         list.iter().any(|i| {

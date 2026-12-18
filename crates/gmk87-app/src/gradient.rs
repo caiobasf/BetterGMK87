@@ -1,19 +1,19 @@
-//! Degradê e arco-íris para a cor por tecla: cada tecla recebe a cor do ponto em que está no
-//! teclado. As cores ficam paradas (o teclado guarda uma cor por LED).
+//! Gradient and rainbow for per-key color: each key gets the color of the point where it sits
+//! on the keyboard. The colors are static (the keyboard stores one color per LED).
 
 use gmk87_proto::lighting::Rgb;
 use serde::{Deserialize, Serialize};
 
 use crate::board;
 
-/// Para onde as cores andam.
+/// The direction the colors run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum Direction {
     #[default]
     Horizontal,
     Vertical,
     Diagonal,
-    /// Do centro para as bordas.
+    /// From the center to the edges.
     Center,
 }
 
@@ -35,7 +35,7 @@ impl Direction {
     }
 }
 
-/// Degradês prontos. O arco-íris passa por todas as cores.
+/// Preset gradients. The rainbow passes through all the colors.
 pub const PRESETS: [(&str, &[Rgb]); 6] = [
     ("Arco-íris", &[]),
     ("Pôr do sol", &[[255, 96, 0], [255, 0, 96], [128, 0, 255]]),
@@ -45,16 +45,16 @@ pub const PRESETS: [(&str, &[Rgb]); 6] = [
     ("Doce", &[[255, 80, 200], [160, 120, 255], [80, 220, 255]]),
 ];
 
-/// Ajustes da ferramenta; guardados para a próxima vez.
+/// Tool settings; saved for next time.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Gradient {
-    /// Arco-íris (ignora `stops`).
+    /// Rainbow (ignores `stops`).
     pub rainbow: bool,
-    /// De 2 a [`MAX_STOPS`] cores, na ordem.
+    /// From 2 to [`MAX_STOPS`] colors, in order.
     pub stops: Vec<Rgb>,
     pub direction: Direction,
-    /// Troca o começo pelo fim.
+    /// Swaps start and end.
     pub reverse: bool,
 }
 
@@ -72,11 +72,11 @@ impl Default for Gradient {
 }
 
 impl Gradient {
-    /// Cor no ponto `t` (0 a 1).
+    /// Color at point `t` (0 to 1).
     pub fn at(&self, t: f32) -> Rgb {
         let t = if self.reverse { 1.0 - t } else { t }.clamp(0.0, 1.0);
         if self.rainbow || self.stops.len() < 2 {
-            // Vermelho a violeta, sem voltar ao vermelho: começo e fim ficam diferentes.
+            // Red to violet, without wrapping back to red: start and end stay different.
             return hue(t * 300.0);
         }
         let span = (self.stops.len() - 1) as f32;
@@ -85,7 +85,7 @@ impl Gradient {
         mix(self.stops[i], self.stops[i + 1], x - i as f32)
     }
 
-    /// Cor de cada LED de `leds`, pela posição da tecla dele.
+    /// Color of each LED in `leds`, based on the position of its key.
     pub fn paint(&self, leds: &[u8]) -> Vec<(u8, Rgb)> {
         let points: Vec<(u8, f32)> = board::keys()
             .iter()
@@ -96,7 +96,7 @@ impl Gradient {
                 let v = match self.direction {
                     Direction::Horizontal => x,
                     Direction::Vertical => y,
-                    // As teclas são mais largas que altas: a diagonal pesa as duas igual.
+                    // Keys are wider than tall: the diagonal weighs both equally.
                     Direction::Diagonal => x / board::WIDTH_KEYS + y / board::HEIGHT_KEYS,
                     Direction::Center => {
                         let dx = (x - board::WIDTH_KEYS / 2.0) / board::WIDTH_KEYS;
@@ -126,7 +126,7 @@ fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
     })
 }
 
-/// Cor pura do matiz `h` (graus), que é como os LEDs mostram melhor.
+/// Pure color of hue `h` (degrees), which is how LEDs display best.
 pub fn hue(h: f32) -> Rgb {
     let h = h.rem_euclid(360.0) / 60.0;
     let x = 1.0 - (h % 2.0 - 1.0).abs();
@@ -166,7 +166,7 @@ mod tests {
         let painted = Gradient::default().paint(&all);
         assert_eq!(painted.len(), LEDS);
         let color = |led: u8| painted.iter().find(|(l, _)| *l == led).unwrap().1;
-        // Esc (LED 0) fica na ponta esquerda; a seta para a direita (84), na direita.
+        // Esc (LED 0) sits at the left end; the right arrow (84), at the right.
         assert_eq!(color(0), [255, 0, 0]);
         assert_eq!(color(84), hue(300.0));
     }

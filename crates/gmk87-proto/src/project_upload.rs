@@ -1,7 +1,7 @@
-//! Envio de quadros ao firmware do projeto, pelo cabo ou pelo 2.4G (`firmware/README.md`).
+//! Uploading frames to the project firmware, over the cable or 2.4G (`firmware/README.md`).
 //!
-//! Só os quadros pedidos são regravados; os outros ficam como estão. Cada um é montado na RAM do
-//! teclado, conferido por CRC, gravado, lido de volta e conferido de novo.
+//! Only the requested frames are rewritten; the others stay as they are. Each one is assembled
+//! in the keyboard's RAM, checked by CRC, written, read back and checked again.
 
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -27,26 +27,28 @@ const PALETTE: u8 = 0x19;
 const READ: u8 = 0x1A;
 const SYSTEM_ERASE: u8 = 0x21;
 const SYSTEM_WRITE: u8 = 0x22;
-/// Senha dos pedidos que mexem nos desenhos do sistema (v7).
+/// Password for the requests that touch the system graphics (v7).
 const SYSTEM_KEY: [u8; 3] = *b"SYS";
 
 const BLOCKS: u8 = 16;
 const COLORS_PER_PACKET: usize = 14;
-/// Tentativas de um mesmo pedido sem resposta. Todos podem ser repetidos sem efeito colateral.
+/// Attempts at the same request with no response. All of them can be repeated with no side
+/// effects.
 const ATTEMPTS: u32 = 8;
-/// Apagar um quadro leva ~0,35 s; a folha de dados admite bem mais.
+/// Erasing a frame takes ~0.35 s; the datasheet allows much more.
 const BUSY_LIMIT: Duration = Duration::from_secs(5);
 
-/// Um quadro a gravar.
+/// A frame to write.
 pub struct FrameWrite<'a> {
-    /// Posição entre os 90 do teclado.
+    /// Position among the keyboard's 90.
     pub index: u8,
-    /// Pixels RGB565 (o começo de [`crate::image::encode_frame`]).
+    /// RGB565 pixels (the start of [`crate::image::encode_frame`]).
     pub pixels: &'a [u8],
 }
 
-/// Regrava os quadros, na ordem dada (a melhor é a da animação: cada um é comprimido em relação ao
-/// anterior). `progress` recebe quantos quadros terminaram, com fração.
+/// Rewrites the frames, in the given order (the best is the animation's order: each one is
+/// compressed relative to the previous one). `progress` receives how many frames have finished,
+/// with a fraction.
 pub fn upload_frames(
     port: &mut impl ViaPort,
     frames: &[FrameWrite],
@@ -63,14 +65,14 @@ pub fn upload_frames(
         let mut step = |part: f32| progress(i as f32 + part);
         let mut done = write_frame(port, frame, previous, &mut step);
         if let Err(Error::Checksum(_)) = done {
-            // O quadro anterior na RAM pode não ser o que se pensava (uma tecla Fn de tela o apaga).
+            // The previous frame in RAM may not be what was assumed (a screen Fn key erases it).
             warn!(index = frame.index, "quadro não conferiu; de novo, inteiro");
             done = write_frame(port, frame, None, &mut step);
         }
         previous = Some(frame.pixels);
         done
     });
-    // Mesmo com erro, devolve a animação (sem isto ela volta sozinha em 10 s).
+    // Even on error, hand the animation back (without this it comes back on its own after 10 s).
     let finished = command(port, FINISH, 0, 0);
     result.and(finished.map(|_| ()))
 }
@@ -83,7 +85,7 @@ fn write_frame(
 ) -> Result<()> {
     let started = Instant::now();
     let index = frame.index;
-    // Apaga enquanto os pixels viajam.
+    // Erase while the pixels are in transit.
     when_ready(port, ERASE, index, 0)?;
     let encoded = encode(frame.pixels, previous);
     send_pixels(port, &encoded, |p| step(p * 0.6))?;
@@ -149,15 +151,15 @@ fn check(port: &mut impl ViaPort, index: u8, expected: u32, when: &str) -> Resul
     Ok(())
 }
 
-/// Tamanho de uma página dos desenhos do sistema e quanto dela cabe de uma vez na RAM.
+/// Size of one page of the system graphics and how much of it fits in RAM at once.
 const PAGE: usize = 0x1_0000;
 const PIECE: usize = 4096;
 const IN_RAM: usize = 15 * PIECE;
 
-/// Regrava os desenhos do sistema (páginas 0–3: fundo e relógio) com o firmware do projeto v7.
-/// Para cada página: monta na RAM e confere, apaga, grava em pedaços de 4 KB, relê e confere
-/// (`firmware/README.md`, "Relógio"). Um corte no meio deixa no máximo uma página pela metade, e
-/// repetir conserta. `progress` vai de 0 a 1.
+/// Rewrites the system graphics (pages 0–3: background and clock) with project firmware v7.
+/// For each page: assembles in RAM and verifies, erases, writes in 4 KB pieces, reads back and
+/// verifies (`firmware/README.md`, "Relógio"). An interruption midway leaves at most one page
+/// half-written, and repeating fixes it. `progress` goes from 0 to 1.
 pub fn write_system(
     port: &mut impl ViaPort,
     image: &[u8],
@@ -186,7 +188,7 @@ fn write_page(
     step: &mut impl FnMut(f32),
 ) -> Result<()> {
     let key = SYSTEM_KEY;
-    // Pedaços 0–14 cabem juntos na RAM.
+    // Pieces 0–14 fit together in RAM.
     load_ram(port, &data[..IN_RAM], |f| step(f * 0.45))?;
     check_ram(port, IN_RAM, &data[..IN_RAM], page, "na chegada")?;
     when_ready_with(
@@ -209,7 +211,7 @@ fn write_page(
         )?;
         step(0.45 + 0.3 * f32::from(piece + 1) / 15.0);
     }
-    // Pedaço 15, do começo da RAM.
+    // Piece 15, from the start of RAM.
     let last = &data[IN_RAM..];
     load_ram(port, last, |f| step(0.75 + f * 0.1))?;
     check_ram(port, PIECE, last, page, "na chegada (fim)")?;
@@ -217,7 +219,7 @@ fn write_page(
         port,
         &[COMMAND, SYSTEM_WRITE, page, 15, 0, key[0], key[1], key[2]],
     )?;
-    // Relê da memória e confere.
+    // Read back from memory and verify.
     for (pos, part) in [
         (u16::from(page) * 16, &data[..IN_RAM]),
         (u16::from(page) * 16 + 15, last),
@@ -231,7 +233,7 @@ fn write_page(
     Ok(())
 }
 
-/// Põe `bytes` no começo da RAM do quadro (o resto fica em zero), crus, como pixels.
+/// Puts `bytes` at the start of the frame RAM (the rest stays zero), raw, as pixels.
 fn load_ram(port: &mut impl ViaPort, bytes: &[u8], step: impl FnMut(f32)) -> Result<()> {
     let mut frame = bytes.to_vec();
     frame.resize(FRAME_BYTES, 0);
@@ -248,7 +250,7 @@ fn check_ram(port: &mut impl ViaPort, n: usize, part: &[u8], page: u8, when: &st
     Ok(())
 }
 
-/// CRC32 sem a inversão final, como o firmware calcula.
+/// CRC32 without the final inversion, as the firmware computes it.
 pub fn checksum(data: &[u8]) -> u32 {
     data.iter().fold(u32::MAX, |c, &b| {
         (0..8).fold(c ^ u32::from(b), |c, _| {
@@ -263,7 +265,7 @@ fn command(port: &mut impl ViaPort, sub: u8, a: u8, b: u8) -> Result<[u8; VIA_PA
     accepted(send(port, &p)?)
 }
 
-/// Faz o pedido, esperando enquanto a memória de imagens estiver ocupada.
+/// Makes the request, waiting while the image memory is busy.
 fn when_ready(port: &mut impl ViaPort, sub: u8, a: u8, b: u8) -> Result<[u8; VIA_PACKET]> {
     when_ready_with(port, &[COMMAND, sub, a, b])
 }
@@ -300,7 +302,8 @@ fn accepted(r: [u8; VIA_PACKET]) -> Result<[u8; VIA_PACKET]> {
     }
 }
 
-/// Manda e espera a resposta do mesmo pedido (4 primeiros bytes), repetindo se ela não vier.
+/// Sends and waits for the response to the same request (first 4 bytes), repeating if it does
+/// not come.
 fn send(port: &mut impl ViaPort, packet: &[u8; VIA_PACKET]) -> Result<[u8; VIA_PACKET]> {
     let mut attempt = 1;
     loop {
@@ -319,7 +322,7 @@ mod tests {
     use super::*;
     use crate::frame_codec::{decode_chunk, Pixel, CHUNK};
 
-    /// Firmware do projeto v7 de mentira: só a parte da RAM, da memória do sistema e dos pedidos.
+    /// Fake project firmware v7: only the RAM part, the system memory and the requests.
     struct V7 {
         ram: Vec<u8>,
         memory: Vec<u8>,

@@ -1,8 +1,8 @@
-"""Junta as saídas de `simulador --luzes` no PNG que o app usa na prévia dos efeitos.
+"""Merges the outputs of `simulador --luzes` into the PNG the app uses to preview the effects.
 
-uso: python luzes_png.py COR.bin ARCOIRIS.bin SAIDA.png
-Largura: 85 LEDs. Altura: 19 efeitos x 200 quadros, primeiro com a cor escolhida (vermelho) e depois
-com arco-íris. Os valores vão de 0 a 255 (o firmware usa até 71 no brilho máximo).
+usage: python luzes_png.py COR.bin ARCOIRIS.bin SAIDA.png
+Width: 85 LEDs. Height: 19 effects x 200 frames, first with the chosen color (red) and then
+with rainbow. Values range from 0 to 255 (the firmware goes up to 71 at maximum brightness).
 """
 import struct
 import sys
@@ -14,7 +14,7 @@ assert len(d) == 2 * LEDS * QUADROS * EFEITOS * 3
 d = bytes(min(255, v * 255 // 71) for v in d)
 n, h = LEDS * 3, 2 * QUADROS * EFEITOS
 linhas = bytearray()
-for y in range(h):  # filtro "up": quadros vizinhos são parecidos
+for y in range(h):  # "up" filter: neighboring frames are similar
     a = d[(y - 1) * n:y * n] if y else bytes(n)
     linhas += b"\2" + bytes((x - z) & 255 for x, z in zip(d[y * n:(y + 1) * n], a))
 c = lambda t, b: struct.pack(">I", len(b)) + t + b + struct.pack(">I", zlib.crc32(t + b))

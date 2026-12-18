@@ -1,4 +1,4 @@
-//! Página "Telas": a lista de imagens e GIFs que vai para o teclado, e a biblioteca.
+//! "Screens" page: the list of images and GIFs that goes to the keyboard, and the library.
 
 use std::path::PathBuf;
 
@@ -17,10 +17,10 @@ use crate::slot::Slot;
 use crate::tr;
 
 const PREVIEW: Vec2 = Vec2::new(240.0, 135.0);
-/// Maior delay oferecido no controle.
+/// Largest delay offered by the control.
 const MAX_DELAY_MS: u16 = 1000;
 
-/// Uma tela da lista, antes de enviar.
+/// One screen in the list, before uploading.
 pub struct Draft {
     id: u64,
     name: String,
@@ -61,7 +61,7 @@ impl Draft {
         }
     }
 
-    /// Delay que vai para o teclado quando esta tela aparecer.
+    /// Delay sent to the keyboard when this screen is shown.
     pub fn delay(&self) -> u16 {
         if self.kind != ScreenKind::Image {
             return 1000;
@@ -75,7 +75,7 @@ impl Draft {
         delay.max(MIN_FRAME_DELAY_MS)
     }
 
-    /// Instante da prévia: os relógios ficam parados no quadro da hora atual.
+    /// Preview instant: clocks stay frozen on the frame for the current time.
     fn preview_time(&self, elapsed_ms: u64) -> u64 {
         if self.kind != ScreenKind::Clock {
             return elapsed_ms;
@@ -85,7 +85,7 @@ impl Draft {
         u64::from(step) * u64::from(self.delay())
     }
 
-    /// Quadro que a tela do teclado mostra depois de `elapsed_ms`.
+    /// Frame the keyboard screen shows after `elapsed_ms`.
     pub fn texture(&self, elapsed_ms: u64) -> Option<&egui::TextureHandle> {
         let t = self.preview_time(elapsed_ms);
         self.slot.texture_at(t, self.delay())
@@ -104,7 +104,7 @@ impl Draft {
     }
 }
 
-/// O que o usuário pediu num cartão.
+/// What the user requested on a card.
 enum CardAction {
     Edit,
     Replace,
@@ -114,8 +114,8 @@ enum CardAction {
     Save,
 }
 
-/// Quadros que cada tela pode usar. Relógios e status não podem perder quadros; as imagens
-/// dividem o resto. `None` = sem redução.
+/// Frames each screen may use. Clocks and status cannot lose frames; the images share the
+/// rest. `None` = no reduction.
 fn frame_budgets(screens: &[(ScreenKind, usize)], reduce: bool) -> Vec<Option<usize>> {
     if !reduce {
         return vec![None; screens.len()];
@@ -131,7 +131,7 @@ fn frame_budgets(screens: &[(ScreenKind, usize)], reduce: bool) -> Vec<Option<us
         .filter(|(k, _)| is_image(k))
         .map(|(_, n)| *n)
         .collect();
-    // Com uma tela só, o teclado ainda precisa de um quadro no outro slot.
+    // With a single screen, the keyboard still needs one frame in the other slot.
     let pad = usize::from(screens.len() == 1);
     let room = MAX_TOTAL_FRAMES.saturating_sub(fixed + pad);
     let mut shares = split_frames(&counts, room).into_iter();
@@ -142,7 +142,7 @@ fn frame_budgets(screens: &[(ScreenKind, usize)], reduce: bool) -> Vec<Option<us
 }
 
 impl GmkApp {
-    /// Recebe imagens carregadas, reduz os quadros e devolve o total que seria enviado.
+    /// Receives loaded images, reduces the frames and returns the total that would be uploaded.
     pub fn prepare_drafts(&mut self, ctx: &egui::Context) -> usize {
         for d in &mut self.drafts {
             d.slot.poll();
@@ -163,7 +163,7 @@ impl GmkApp {
         sum + usize::from(self.drafts.len() == 1)
     }
 
-    /// Nova tela no fim da lista. `None` se a lista está cheia (e avisa).
+    /// New screen at the end of the list. `None` if the list is full (and warns).
     pub fn add_draft(&mut self, name: String, kind: ScreenKind) -> Option<&mut Draft> {
         if self.drafts.len() >= MAX_TOTAL_FRAMES {
             self.message = Some(Message {
@@ -199,8 +199,8 @@ impl GmkApp {
         d.slot.load(path, fit, ctx);
     }
 
-    /// Arquivos soltos na janela: trocam a tela sob o cursor, vão para a biblioteca ou entram
-    /// no fim da lista.
+    /// Files dropped on the window: they replace the screen under the cursor, go to the library
+    /// or are appended to the end of the list.
     pub fn handle_drops(&mut self, ctx: &egui::Context) {
         let (dropped, pos) = ctx.input(|i| {
             let files: Vec<PathBuf> = i

@@ -1,9 +1,9 @@
-//! Mede se o teclado responde ao VIA pelo receptor 2.4G e em quanto tempo. **Só leitura**: os únicos
-//! comandos são `0x01` (versão do protocolo VIA) e `0x12` (ler teclas). Para na primeira falta de
-//! resposta, sem repetir.
+//! Measures whether the keyboard answers VIA through the 2.4G receiver, and how long it takes.
+//! **Read-only**: the only commands are `0x01` (VIA protocol version) and `0x12` (read keys).
+//! Stops at the first missing response, without retrying.
 //!
-//! Sem argumento, só mostra as interfaces. `--enviar` mede o tempo; `--teclas` lê as 4 camadas e
-//! as imprime em hex, uma por linha (no mesmo formato do `gmk87 backup`).
+//! With no argument, it only lists the interfaces. `--enviar` measures the timing; `--teclas` reads
+//! the 4 layers and prints them in hex, one per line (same format as `gmk87 backup`).
 
 use std::time::{Duration, Instant};
 
@@ -14,17 +14,17 @@ const GET_PROTOCOL_VERSION: u8 = 0x01;
 const GET_KEYMAP_BUFFER: u8 = 0x12;
 const CAMADAS: usize = 4;
 const BYTES_CAMADA: usize = 240;
-/// Divide `BYTES_CAMADA`: nenhuma leitura atravessa duas camadas.
+/// Divides `BYTES_CAMADA`: no read crosses two layers.
 const TRECHO: usize = 24;
 const MEDIDAS: usize = 50;
 
-/// Envia um comando e espera a resposta que repete o comando e os `args`.
+/// Sends a command and waits for the response that echoes the command and the `args`.
 fn pede(
     dev: &hidapi::HidDevice,
     comando: u8,
     args: &[u8],
 ) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
-    // Byte 0 = report ID (a interface não usa, então 0), depois os 32 bytes do VIA.
+    // Byte 0 = report ID (the interface doesn't use one, so 0), then the 32 VIA bytes.
     let mut pacote = [0u8; 33];
     pacote[1] = comando;
     pacote[2..2 + args.len()].copy_from_slice(args);

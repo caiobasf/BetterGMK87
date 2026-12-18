@@ -1,8 +1,9 @@
-//! Cópia do que foi enviado por último ao teclado, em `%APPDATA%\gmk87-claude\sent`.
+//! Copy of what was last uploaded to the keyboard, in `%APPDATA%\gmk87-claude\sent`.
 //!
-//! O teclado não deixa ler as imagens de volta e todo envio regrava tudo. Daqui vêm os
-//! quadros já convertidos (PNG 240×135) para refazer só uma parte (a tela de status), para
-//! reabrir a lista no editor e para saber onde cada tela começa na memória do teclado.
+//! The keyboard does not allow reading the images back, and every upload rewrites everything.
+//! From here come the already-converted frames (PNG 240×135), used to redo only part of the
+//! upload (the status screen), to reopen the list in the editor and to know where each screen
+//! starts in the keyboard's memory.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -17,12 +18,12 @@ use crate::screens::{Layout, ScreenKind, ScreenMeta};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Meta {
-    /// Quando foi enviado (texto local, só para o usuário ver).
+    /// When it was uploaded (local text, only for the user to see).
     sent_at: String,
     screens: Vec<ScreenMeta>,
 }
 
-/// Uma tela com os quadros.
+/// A screen with its frames.
 #[derive(Debug, Clone)]
 pub struct Screen {
     pub name: String,
@@ -48,7 +49,7 @@ pub fn layout_of(screens: &[Screen]) -> Layout {
     }
 }
 
-/// O que está no teclado, segundo o último envio feito por este app.
+/// What is on the keyboard, according to the last upload made by this app.
 #[derive(Debug, Clone)]
 pub struct Sent {
     pub screens: Vec<Screen>,
@@ -56,7 +57,7 @@ pub struct Sent {
 }
 
 pub fn dir(simulated: bool) -> PathBuf {
-    // O simulador não pode trocar o registro do teclado de verdade.
+    // The simulator must not replace the real keyboard's record.
     crate::claude::app_dir().join(if simulated { "sent-sim" } else { "sent" })
 }
 
@@ -69,8 +70,8 @@ fn read_meta(dir: &Path) -> Option<Meta> {
 }
 
 impl Sent {
-    /// Grava em `dir`, trocando o conteúdo anterior. Primeiro grava numa pasta ao lado e só
-    /// então troca, para nunca deixar um registro pela metade.
+    /// Saves to `dir`, replacing the previous contents. It first writes to a sibling folder and
+    /// only then swaps it in, so a half-written record is never left behind.
     pub fn save(&self, dir: &Path) -> io::Result<()> {
         let tmp = dir.with_extension("tmp");
         let _ = std::fs::remove_dir_all(&tmp);
@@ -94,8 +95,8 @@ impl Sent {
         std::fs::rename(&tmp, dir)
     }
 
-    /// Lê o registro; `None` se não houver (nada enviado por este app ainda) ou estiver
-    /// incompleto.
+    /// Reads the record; `None` if there is none (nothing uploaded by this app yet) or it is
+    /// incomplete.
     pub fn load(dir: &Path) -> Option<Self> {
         let meta = read_meta(dir)?;
         let screens = meta
@@ -125,15 +126,15 @@ impl Sent {
         })
     }
 
-    /// Só a lista de telas, sem carregar imagens.
+    /// Just the list of screens, without loading images.
     pub fn layout(dir: &Path) -> Option<Layout> {
         let screens = read_meta(dir)?.screens;
         (!screens.is_empty()).then_some(Layout { screens })
     }
 }
 
-/// Pixels de todas as telas na ordem em que ficam no teclado. Com uma tela só, completa com um
-/// quadro preto, como no envio pelo cabo.
+/// Pixels of all screens in the order they are laid out on the keyboard. With a single screen,
+/// it pads with one black frame, as in the upload over the cable.
 pub fn frame_data(screens: &[Screen]) -> Vec<Vec<u8>> {
     let mut frames: Vec<Vec<u8>> = screens
         .iter()
@@ -150,8 +151,8 @@ pub fn frame_data(screens: &[Screen]) -> Vec<Vec<u8>> {
     frames
 }
 
-/// O que se sabe de cada um dos 90 quadros do teclado (CRC), para reenviar só os diferentes.
-/// Fica ao lado da pasta do envio, porque ela é trocada inteira.
+/// What is known about each of the keyboard's 90 frames (CRC), so only the different ones are
+/// resent. It sits next to the upload folder, because that folder is replaced as a whole.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Stored(Vec<Option<u32>>);
 
@@ -173,7 +174,7 @@ impl Stored {
         dir.with_extension("quadros.json")
     }
 
-    /// Sem o arquivo (envio feito por uma versão anterior do app), vale a cópia do envio.
+    /// Without the file (upload made by an earlier app version), the upload copy is used.
     pub fn load(dir: &Path) -> Self {
         match std::fs::read_to_string(Self::path(dir)) {
             Ok(text) => serde_json::from_str(&text)
@@ -246,7 +247,7 @@ mod tests {
         assert_eq!(back.screens[0].animation.frames(), both.frames());
         assert_eq!(back.screens[2].animation.frames(), red.frames());
 
-        // Gravar de novo troca tudo (sem quadros velhos sobrando).
+        // Saving again replaces everything (no stale frames left over).
         Sent {
             screens: vec![screen("azul", ScreenKind::Image, &blue)],
             ..sent

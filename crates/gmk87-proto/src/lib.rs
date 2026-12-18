@@ -1,13 +1,13 @@
-//! Protocolo USB HID da tela do teclado Zuoya GMK87.
+//! USB HID protocol for the Zuoya GMK87 keyboard screen.
 //!
-//! Referência completa: `docs/PROTOCOLO.md`. Esta biblioteca não tem GUI; toda a conversa com o
-//! teclado passa pela trait [`Transport`], o que permite testar sequências sem o aparelho
-//! (ver [`mock`]).
+//! Full reference: `docs/PROTOCOLO.md`. This library has no GUI; all communication with the
+//! keyboard goes through the [`Transport`] trait, which makes it possible to test sequences
+//! without the device (see [`mock`]).
 //!
-//! Regras que a API garante:
-//! - só envia as sequências capturadas do app oficial;
-//! - toda escrita de config é ler → modificar → gravar;
-//! - comando sem ACK vira erro, sem reenvio automático.
+//! Rules the API guarantees:
+//! - it only sends sequences captured from the official app;
+//! - every config write is read → modify → write;
+//! - a command without an ACK becomes an error, with no automatic resend.
 
 pub mod chip;
 pub mod config;
@@ -43,16 +43,16 @@ pub use packet::{Command, Packet, Response};
 pub use transport::Transport;
 pub use upload::{Progress, UploadRequest};
 
-/// Largura da tela em pixels.
+/// Screen width in pixels.
 pub const DISPLAY_WIDTH: usize = 240;
-/// Altura da tela em pixels.
+/// Screen height in pixels.
 pub const DISPLAY_HEIGHT: usize = 135;
-/// Máximo de quadros somando os dois slots.
+/// Maximum number of frames across both slots combined.
 ///
-/// A memória de imagens tem 8 MB e os quadros começam em 0x260000: cabem 90 de 64 KB
-/// (`docs/PESQUISA_HARDWARE.md`). O teclado do projeto veio com 89 + 1 gravados.
+/// The image memory is 8 MB and frames start at 0x260000: 90 frames of 64 KB fit
+/// (`docs/PESQUISA_HARDWARE.md`). The project keyboard shipped with 89 + 1 written.
 pub const MAX_TOTAL_FRAMES: usize = 90;
-/// Menor delay entre quadros aceito pelo teclado.
+/// Smallest delay between frames the keyboard accepts.
 pub const MIN_FRAME_DELAY_MS: u16 = 60;
-/// Delay padrão entre quadros.
+/// Default delay between frames.
 pub const DEFAULT_FRAME_DELAY_MS: u16 = 100;

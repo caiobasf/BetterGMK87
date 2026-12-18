@@ -1,23 +1,24 @@
-//! Desenhos do sistema (páginas 0–3 da memória de imagens): fundo do relógio, algarismos, meses,
-//! ícones de conexão e bateria. Cada desenho tem 8 bytes de cabeçalho (x0, y0, x1, y1, big-endian;
-//! tamanho = x1−x0 por y1−y0) e os pixels em RGB565 com o byte alto primeiro
+//! System graphics (pages 0–3 of the image memory): clock background, digits, months,
+//! connection and battery icons. Each graphic has an 8-byte header (x0, y0, x1, y1, big-endian;
+//! size = x1−x0 by y1−y0) and RGB565 pixels with the high byte first
 //! (`docs/PESQUISA_HARDWARE.md`).
 //!
-//! Aqui só se lê e se muda uma cópia na memória do computador. Gravar no teclado é outro assunto.
+//! Here we only read and change a copy in the computer's memory. Writing to the keyboard is a
+//! separate matter.
 
 use crate::error::{Error, Result};
 use crate::{DISPLAY_HEIGHT, DISPLAY_WIDTH};
 
-/// Tamanho das páginas 0–3.
+/// Size of pages 0–3.
 pub const SYSTEM_LEN: usize = 4 * 0x10000;
 const HEADER: usize = 8;
 
 pub type Rgb = [u8; 3];
 
-/// Um desenho dentro da cópia.
+/// A graphic inside the copy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Drawing {
-    /// Onde começa o cabeçalho.
+    /// Where the header starts.
     pub offset: usize,
     pub x: u16,
     pub y: u16,
@@ -35,7 +36,7 @@ impl Drawing {
     }
 }
 
-/// Cópia das páginas 0–3, com a lista de desenhos achada nela.
+/// Copy of pages 0–3, with the list of graphics found in it.
 #[derive(Clone, PartialEq, Eq)]
 pub struct SystemImage {
     bytes: Vec<u8>,
@@ -62,7 +63,7 @@ pub fn from_rgb565(v: u16) -> Rgb {
 }
 
 impl SystemImage {
-    /// Lê a cópia e acha os desenhos seguindo os cabeçalhos, como `ver_desenhos.py`.
+    /// Reads the copy and finds the graphics by following the headers, like `ver_desenhos.py`.
     pub fn parse(bytes: Vec<u8>) -> Result<Self> {
         if bytes.len() != SYSTEM_LEN {
             return Err(Error::InvalidValue(format!(
@@ -112,7 +113,7 @@ impl SystemImage {
         &self.drawings
     }
 
-    /// Desenho que começa em `offset` (o cabeçalho).
+    /// Graphic starting at `offset` (the header).
     pub fn at(&self, offset: usize) -> Option<Drawing> {
         self.drawings.iter().copied().find(|d| d.offset == offset)
     }
@@ -127,7 +128,7 @@ impl SystemImage {
         self.bytes[i..i + 2].copy_from_slice(&rgb565(c).to_be_bytes());
     }
 
-    /// Muda o lugar do desenho na tela (só o cabeçalho; o tamanho fica).
+    /// Changes the graphic's position on the screen (header only; the size stays).
     pub fn move_to(&mut self, offset: usize, x: u16, y: u16) -> Result<()> {
         let i = self
             .drawings
@@ -146,7 +147,7 @@ impl SystemImage {
         Ok(())
     }
 
-    /// Troca as cores de todos os pixels de todos os desenhos.
+    /// Replaces the colors of all pixels of all graphics.
     pub fn map_colors(&mut self, mut f: impl FnMut(&Drawing, Rgb) -> Rgb) {
         for d in self.drawings.clone() {
             for y in 0..d.height {
@@ -161,7 +162,7 @@ impl SystemImage {
         }
     }
 
-    /// Copia os pixels de `img` (do tamanho do desenho) para ele.
+    /// Copies the pixels of `img` (the graphic's size) into it.
     pub fn replace(&mut self, offset: usize, pixels: &[Rgb]) -> Result<()> {
         let d = self
             .at(offset)

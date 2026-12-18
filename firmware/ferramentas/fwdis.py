@@ -1,4 +1,4 @@
-"""Desmonta o firmware (RV32IMC + instruções Andes desconhecidas como .word) em texto."""
+"""Disassembles the firmware (RV32IMC; unknown Andes instructions are emitted as .word) to text."""
 import struct
 import sys
 sys.path.insert(0, sys.argv[1])
@@ -15,7 +15,7 @@ def sx(v, b):
 
 
 def andes(w):
-    """Instruções Andes V5 mais usadas: custom-0 (gp) e custom-1 (gp load/store), custom-2 (bit/imm branch)."""
+    """Most-used Andes V5 instructions: custom-0 (gp) and custom-1 (gp load/store), custom-2 (bit/imm branch)."""
     op, f3, rd, rs1 = w & 0x7F, w >> 12 & 7, w >> 7 & 31, w >> 15 & 31
     if op == 0x0B:
         f2 = w >> 12 & 3

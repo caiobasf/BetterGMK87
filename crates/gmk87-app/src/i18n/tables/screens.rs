@@ -1,7 +1,7 @@
-//! Traduções: telas, relógios, atalhos e a página do Claude Code.
+//! Translations: screens, clocks, hotkeys and the Claude Code page.
 
 pub const TABLE: &[(&str, &str, &str)] = &[
-    // --- Página Telas (lista, cartões, biblioteca) ---
+    // --- Screens page (list, cards, library) ---
     (
         "O teclado guarda no máximo {max} quadros.",
         "The keyboard holds at most {max} frames.",
@@ -124,7 +124,7 @@ pub const TABLE: &[(&str, &str, &str)] = &[
         "完整图片（有黑边）",
     ),
     ("Esticar", "Stretch", "拉伸"),
-    // --- Telas, atalhos, biblioteca (rótulos em screens.rs, shortcuts.rs, library.rs) ---
+    // --- Screens, hotkeys, library (labels in screens.rs, shortcuts.rs, library.rs) ---
     ("Tela {n}", "Screen {n}", "屏幕 {n}"),
     (
         "Tela {n} (não gravada)",
@@ -152,7 +152,7 @@ pub const TABLE: &[(&str, &str, &str)] = &[
         "couldn't read the library: {error}",
         "无法读取素材库：{error}",
     ),
-    // --- Relógios ---
+    // --- Clocks ---
     ("Relógios do app", "App clocks", "应用时钟"),
     (
         "Telas gravadas pelo app que mostram a hora aproximada, trocadas sozinhas com o app aberto. O relógio do teclado, acima, é o único que marca os minutos.",
@@ -181,7 +181,7 @@ pub const TABLE: &[(&str, &str, &str)] = &[
         "添加到屏幕",
     ),
     ("Relógio {style}", "Clock {style}", "时钟 {style}"),
-    // --- Relógio do teclado ---
+    // --- Keyboard clock ---
     ("Relógio do teclado", "Keyboard clock", "键盘时钟"),
     (
         "o relógio que marca os minutos, com outra paleta e outros algarismos",
@@ -276,7 +276,7 @@ pub const TABLE: &[(&str, &str, &str)] = &[
         "通过 2.4 GHz 大约需要 1 分钟（用数据线更快）。这段时间请不要关闭键盘；如果中断了，重新写入即可。出厂图案的副本保存在电脑上，可随时恢复原样。",
     ),
     ("Cancelar", "Cancel", "取消"),
-    // Nomes das paletas e dos algarismos (via t_dyn / t).
+    // Names of the palettes and digit styles (via t_dyn / t).
     ("Original", "Original", "原始"),
     ("Grafite", "Graphite", "石墨"),
     ("Âmbar", "Amber", "琥珀"),
@@ -294,12 +294,12 @@ pub const TABLE: &[(&str, &str, &str)] = &[
         "doesn't look like a copy of the GMK87 drawings (the digits are missing)",
         "看起来不是 GMK87 的图案副本（缺少数字）",
     ),
-    // Estilos dos relógios do app.
+    // Styles of the app's clocks.
     ("Ponteiro escuro", "Dark hand", "深色指针"),
     ("Ponteiro claro", "Light hand", "浅色指针"),
     ("Por extenso", "Words (in Portuguese)", "文字（葡萄牙语）"),
     ("Anel", "Ring", "圆环"),
-    // --- Atalhos ---
+    // --- Hotkeys ---
     (
         "O atalho deixa de funcionar nos outros programas enquanto este app estiver aberto. \"Tela N\" é a posição na lista que está no teclado.",
         "The shortcut stops working in other programs while this app is open. \"Screen N\" is the position in the list that is on the keyboard.",
@@ -500,7 +500,7 @@ pub const TABLE: &[(&str, &str, &str)] = &[
         "Couldn't write the animations: {error}",
         "无法写入动画：{error}",
     ),
-    // --- Editor de imagem ---
+    // --- Image editor ---
     (
         "O relógio do próprio teclado: não gasta quadros das telas.",
         "The keyboard's own clock: it uses none of the screens' frames.",
@@ -554,7 +554,7 @@ pub const TABLE: &[(&str, &str, &str)] = &[
         "缩放、位置、旋转和 GIF 片段",
     ),
     ("ajustada no editor", "adjusted in the editor", "已在编辑器中调整"),
-    // --- Extras: teste de teclas, typing test e minigames ---
+    // --- Extras: key test, typing test and minigames ---
     ("Extras", "Extras", "额外功能"),
     (
         "Confira se cada tecla do teclado funciona.",

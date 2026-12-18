@@ -1,26 +1,26 @@
-//! Envio e leitura de imagens pelo VIA (`04 10` a `04 1B`), no cabo ou no 2.4G. Formato em
-//! `firmware/README.md`; o compressor é `crates/gmk87-proto/src/frame_codec.rs`.
+//! Image upload and readback over VIA (`04 10` to `04 1B`), over cable or 2.4G. Format in
+//! `firmware/README.md`; the compressor is `crates/gmk87-proto/src/frame_codec.rs`.
 //!
-//! O computador conduz: o teclado monta o quadro na RAM, confere, e o grava em pedaços curtos. Só
-//! grava nos 90 quadros do usuário (páginas 0x26–0x7F), um de cada vez. Enquanto isso a animação fica
-//! parada; ela volta no fim, ou sozinha depois de 10 s sem pedidos.
+//! The computer drives: the keyboard assembles the frame in RAM, verifies it, and writes it in short
+//! chunks. It only writes to the user's 90 frames (pages 0x26–0x7F), one at a time. Meanwhile the
+//! animation stays paused; it resumes at the end, or on its own after 10 s without requests.
 //!
-//! Resposta: bytes 0–3 iguais aos do pedido; byte 4 = 0 feito, 1 recusado, 2 memória ocupada.
-//! Todo pedido pode ser repetido.
+//! Response: bytes 0–3 equal to the request's; byte 4 = 0 done, 1 refused, 2 memory busy.
+//! Every request can be repeated.
 //!
-//! `04 1A` e `04 1B` só leem: trazem um trecho de qualquer lugar da memória de imagens (inclusive os
-//! desenhos do sistema) para a RAM e o entregam em pedaços de 27 bytes.
+//! `04 1A` and `04 1B` only read: they bring a stretch from anywhere in the image memory (including
+//! the system graphics) into RAM and hand it out in 27-byte chunks.
 //!
-//! `04 1C` a `04 1E` são as luzes: cor por tecla, ajuste e leitura. Só mudam a RAM.
+//! `04 1C` to `04 1E` are the lighting: per-key color, adjust and read. They only change RAM.
 //!
-//! Versão 7:
-//! - `04 1F`/`04 20`: LED lateral (3 LEDs RGB embaixo do Page Down, números 85–87), ajuste e leitura.
-//!   Só mudam a RAM (bytes 28, 29, 31 e 32 da config).
-//! - `04 21`/`04 22`: apagam e gravam os desenhos do sistema (relógio, ícones; páginas 0–3), um
-//!   pedaço de 4 KB de cada vez, a partir da RAM. Exigem `'S' 'Y' 'S'` nos bytes 5–7.
-//! - `04 12` aceita, nos bytes 2–3, quantos bytes do começo da RAM somar (0 = os 64 800).
-//! - `guarda_desenho`: o relógio só desenha um item se o cabeçalho couber na tela. Com uma gravação
-//!   interrompida, um cabeçalho estragado deixaria a tela presa.
+//! Version 7:
+//! - `04 1F`/`04 20`: side LED (3 RGB LEDs under Page Down, numbers 85–87), adjust and read.
+//!   They only change RAM (config bytes 28, 29, 31 and 32).
+//! - `04 21`/`04 22`: erase and write the system graphics (clock, icons; pages 0–3), one
+//!   4 KB chunk at a time, from RAM. They require `'S' 'Y' 'S'` in bytes 5–7.
+//! - `04 12` accepts, in bytes 2–3, how many bytes from the start of RAM to sum (0 = all 64,800).
+//! - `guarda_desenho`: the clock only draws an item if its header fits on the screen. With an
+//!   interrupted write, a corrupted header would leave the screen stuck.
 #![feature(no_core, lang_items, rustc_attrs)]
 #![allow(internal_features)]
 #![no_core]
@@ -41,17 +41,17 @@ global_asm!(
     r#"
 .option norelax
 .text
-# RAM entre o fim das variáveis do firmware (0x926e8) e a pilha, que desce de 0xa0000
-.equ ESTADO, 0x93000        # +0 pausada, +4 hora do último pedido (volta.rs zera ao ligar)
-.equ PALETA, 0x93100        # 256 cores
-.equ QUADRO_RAM, 0x8251c    # gp + 7452: o quadro que a animação usa
-.equ COMANDO, 0x8189c       # gp + 4252: buffer de comandos da memória de imagens
+# RAM between the end of the firmware's variables (0x926e8) and the stack, which grows down from 0xa0000
+.equ ESTADO, 0x93000        # +0 paused, +4 time of the last request (volta.rs zeroes at power-on)
+.equ PALETA, 0x93100        # 256 colors
+.equ QUADRO_RAM, 0x8251c    # gp + 7452: the frame the animation uses
+.equ COMANDO, 0x8189c       # gp + 4252: command buffer of the image memory
 .equ PIXELS, 32400
 .equ BYTES, 64800
 .equ RELOGIO, 0x80140200    # 16 MHz
-.equ DMA, 1452              # gp: 0 livre, 0xFE/0xFD em uso, 0xFF leitura terminou
+.equ DMA, 1452              # gp: 0 free, 0xFE/0xFD in use, 0xFF read finished
 
-# ---- no começo da rotina que anima a tela (0x2000772c, roda em RAM) ----
+# ---- at the start of the routine that animates the screen (0x2000772c, runs in RAM) ----
 gancho_anima:
     li   t0, ESTADO
     lw   t1, 0(t0)
@@ -62,21 +62,21 @@ gancho_anima:
     sub  t2, t2, t1
     li   t1, 160000000      # 10 s
     bltu t2, t1, 2f
-    sw   zero, 0(t0)        # o envio sumiu: a tela volta
+    sw   zero, 0(t0)        # the upload vanished: the screen resumes
     addi sp, sp, -16
     sw   ra, 12(sp)
     li   t0, 0x2001d1fc
     jalr ra, 0(t0)
     lw   ra, 12(sp)
     addi sp, sp, 16
-1:  lbu  a5, 1381(gp)       # as instruções que o gancho substituiu
+1:  lbu  a5, 1381(gp)       # the instructions the hook replaced
     bnez a5, 2f
     addi sp, sp, -32
     li   t0, 0x7684
     jr   t0
 2:  ret
 
-# ---- pedidos 04 10 a 04 1B: s1 = pacote; s2-s4 e ra já salvos pelo tratador ----
+# ---- requests 04 10 to 04 1B: s1 = packet; s2-s4 and ra already saved by the handler ----
 imagem_via:
     lbu  s2, 1(s1)
     li   s3, ESTADO
@@ -96,7 +96,7 @@ imagem_via:
     li   t0, 0x20
     beq  s2, t0, lateral_le
     lw   t0, 0(s3)
-    beqz t0, recusa         # só durante um envio
+    beqz t0, recusa         # only during an upload
     li   t0, 0x21
     beq  s2, t0, apaga_sis
     li   t0, 0x22
@@ -151,7 +151,7 @@ ocupada:
     beqz a0, espere
     j    feito
 
-# ---- paleta: 2 = primeira cor, 3 = quantas (1-14), 4.. = cores ----
+# ---- paleta: 2 = first color, 3 = how many (1-14), 4.. = colors ----
 paleta:
     lbu  t0, 2(s1)
     lbu  t1, 3(s1)
@@ -174,8 +174,8 @@ paleta:
     bnez t1, 1b
     j    feito
 
-# ---- pixels: 2-3 = primeiro pixel, 4-31 = operações; 0x18 usa a paleta ----
-# a0 = leitura, a1 = fim do pacote, a2 = pixel, a3 = total, a4 = destino, a5 = bytes por pixel
+# ---- pixels: 2-3 = first pixel, 4-31 = operations; 0x18 uses the palette ----
+# a0 = read pointer, a1 = end of packet, a2 = pixel, a3 = total, a4 = destination, a5 = bytes per pixel
 pixels:
     lbu  a2, 2(s1)
     lbu  t0, 3(s1)
@@ -209,7 +209,7 @@ pixels:
     or   t1, t1, t2
     addi a0, a0, 2
     beqz t1, recusa
-2:  sub  t2, a3, a2         # t1 pixels têm de caber no quadro
+2:  sub  t2, a3, a2         # t1 pixels must fit in the frame
     bltu t2, t1, recusa
     add  a2, a2, t1
     beqz t0, literais
@@ -217,7 +217,7 @@ pixels:
     beq  t0, t2, mantem
     li   t2, 2
     beq  t0, t2, repete
-    # copiar de trás
+    # copy from behind
     addi t2, a0, 2
     bltu a1, t2, recusa
     lbu  t2, 0(a0)
@@ -226,7 +226,7 @@ pixels:
     or   t2, t2, t3
     addi a0, a0, 2
     beqz t2, recusa
-    sub  t3, a2, t1         # não pode ir antes do começo
+    sub  t3, a2, t1         # cannot go before the start
     bltu t3, t2, recusa
     slli t2, t2, 1
     sub  t2, a4, t2
@@ -260,7 +260,7 @@ repete:
     addi t1, t1, -1
     bnez t1, 5b
     j    1b
-cor:                        # t3 = próximo pixel; volta por t6; usa t4
+cor:                        # t3 = next pixel; returns via t6; uses t4
     lbu  t3, 0(a0)
     addi a0, a0, 1
     li   t4, 1
@@ -276,8 +276,8 @@ cor:                        # t3 = próximo pixel; volta por t6; usa t4
     lhu  t3, 0(t3)
     jr   t6
 
-# ---- soma: CRC32 (sem inversão no fim) do quadro na RAM, nos bytes 5-8 ----
-# 2-3 = quantos bytes do começo somar (0 = todos)
+# ---- soma: CRC32 (without final inversion) of the frame in RAM, in bytes 5-8 ----
+# 2-3 = how many bytes from the start to sum (0 = all)
 soma:
     lbu  t1, 2(s1)
     lbu  t0, 3(s1)
@@ -319,7 +319,7 @@ soma:
     sb   a0, 8(s1)
     j    feito
 
-# ---- página do quadro do byte 2 -> s4 (só 0-89); não volta se for inválido ----
+# ---- frame page from byte 2 -> s4 (0-89 only); does not return if invalid ----
 pagina:
     lbu  s4, 2(s1)
     li   t0, 90
@@ -334,7 +334,7 @@ pagina_livre:
     beqz a0, espere
     ret
 
-# ---- página do sistema (0-3) do byte 2 -> s4, com 'S' 'Y' 'S' nos bytes 5-7 ----
+# ---- system page (0-3) from byte 2 -> s4, with 'S' 'Y' 'S' in bytes 5-7 ----
 pagina_sis:
     lbu  t0, 5(s1)
     li   t1, 'S'
@@ -350,17 +350,17 @@ pagina_sis:
     bgeu s4, t0, recusa
     j    pagina_livre
 
-apaga_sis:                  # 04 21 página 0 0 'S' 'Y' 'S'
+apaga_sis:                  # 04 21 page 0 0 'S' 'Y' 'S'
     jal  ra, pagina_sis
     j    apaga_s4
 
-grava_sis:                  # 04 22 página pedaço(0-15) origem(0-14) 'S' 'Y' 'S': 4 KB da RAM
+grava_sis:                  # 04 22 page chunk(0-15) source(0-14) 'S' 'Y' 'S': 4 KB from RAM
     jal  ra, pagina_sis
     lbu  t0, 3(s1)
     li   t1, 16
     bgeu t0, t1, recusa
     lbu  t2, 4(s1)
-    li   t1, 15             # 15 x 4 KB cabem nos 64 800 bytes
+    li   t1, 15             # 15 x 4 KB fit in the 64,800 bytes
     bgeu t2, t1, recusa
     slli t0, t0, 12
     slli a0, s4, 16
@@ -372,16 +372,16 @@ grava_sis:                  # 04 22 página pedaço(0-15) origem(0-14) 'S' 'Y' '
     jal  ra, grava_ext
     j    feito
 
-apaga:                      # só começa; quem chama pergunta com 04 14
+apaga:                      # only starts it; the caller polls with 04 14
     jal  ra, pagina
 apaga_s4:
-    li   t0, 0x20014a64     # permite gravar
+    li   t0, 0x20014a64     # enables writing
     jalr ra, 0(t0)
     li   a0, 2
     li   a1, 0x140
-    li   t0, 0x200149d8     # seleciona a memória
+    li   t0, 0x200149d8     # selects the memory
     jalr ra, 0(t0)
-    li   t1, COMANDO        # 0xD8 = apagar 64 KB, e o endereço
+    li   t1, COMANDO        # 0xD8 = erase 64 KB, plus the address
     li   t0, 0xD8
     sb   t0, 0(t1)
     sb   s4, 1(t1)
@@ -393,7 +393,7 @@ apaga_s4:
     jalr ra, 0(t0)
     j    feito
 
-grava:                      # 3 = pedaço de 4 KB (0-15)
+grava:                      # 3 = 4 KB chunk (0-15)
     jal  ra, pagina
     lbu  t0, 3(s1)
     li   t1, 16
@@ -410,7 +410,7 @@ grava:                      # 3 = pedaço de 4 KB (0-15)
     jal  ra, grava_ext
     j    feito
 
-rele:                       # traz o quadro gravado para a RAM; pronto quando 04 14 disser
+rele:                       # brings the written frame back into RAM; ready when 04 14 says so
     jal  ra, pagina
     slli a0, s4, 16
     li   a1, BYTES
@@ -418,13 +418,13 @@ rele:                       # traz o quadro gravado para a RAM; pronto quando 04
     jalr ra, 0(t0)
     j    feito
 
-# ---- le_externa: 2-3 = posição em unidades de 4 KB; traz 64800 bytes; pronto quando 04 14 disser ----
+# ---- le_externa: 2-3 = position in 4 KB units; brings 64800 bytes; ready when 04 14 says so ----
 le_externa:
     lbu  s4, 2(s1)
     lbu  t0, 3(s1)
     slli t0, t0, 8
     or   s4, s4, t0
-    li   t0, 0x7F1          # o trecho tem de caber nos 8 MB
+    li   t0, 0x7F1          # the stretch must fit in the 8 MB
     bgeu s4, t0, recusa
     jal  ra, livre
     beqz a0, espere
@@ -434,7 +434,7 @@ le_externa:
     jalr ra, 0(t0)
     j    feito
 
-# ---- entrega: 2-3 = pedaço (0-2399) de 27 bytes do quadro na RAM, nos bytes 5-31 ----
+# ---- entrega: 2-3 = 27-byte chunk (0-2399) of the frame in RAM, into bytes 5-31 ----
 entrega:
     lbu  t0, 2(s1)
     lbu  t1, 3(s1)
@@ -442,7 +442,7 @@ entrega:
     or   t0, t0, t1
     li   t1, BYTES / 27
     bgeu t0, t1, recusa
-    lbu  t1, DMA(gp)        # leitura ainda em andamento
+    lbu  t1, DMA(gp)        # read still in progress
     bnez t1, espere
     li   t1, 27
     mul  t0, t0, t1
@@ -457,8 +457,8 @@ entrega:
     bnez t1, 1b
     j    feito
 
-# ---- luz_tecla: 2 = primeiro LED, 3 = quantos (1-9), 5.. = RGB de cada um ----
-.equ COR_TECLA, -596        # gp: 3 bytes por LED, usada pelo efeito 0x55
+# ---- luz_tecla: 2 = first LED, 3 = how many (1-9), 5.. = RGB of each ----
+.equ COR_TECLA, -596        # gp: 3 bytes per LED, used by effect 0x55
 .equ CONFIG, -736           # gp
 .equ LEDS, 85
 luz_tecla:
@@ -484,10 +484,10 @@ luz_tecla:
     bnez t1, 1b
     j    feito
 
-# ---- luz_ajusta: 5 efeito, 6 brilho, 7 intervalo, 8 arco-íris, 9 cor (tabela), 10 branco ----
+# ---- luz_ajusta: 5 effect, 6 brightness, 7 interval, 8 rainbow, 9 color (table), 10 white ----
 luz_ajusta:
     lbu  t0, 5(s1)
-    li   t1, 0x55           # cor por tecla
+    li   t1, 0x55           # per-key color
     beq  t0, t1, 1f
     li   t1, 19
     bgeu t0, t1, recusa
@@ -509,7 +509,7 @@ luz_ajusta:
     sb   t0, 9(t4)
     li   t1, 3
     mul  t0, t0, t1
-    li   t1, 0x200211a4     # as 256 cores do firmware, como no VIA 07
+    li   t1, 0x200211a4     # the firmware's 256 colors, as in VIA 07
     add  t0, t0, t1
     lbu  t1, 0(t0)
     sb   t1, 6(t4)
@@ -519,7 +519,7 @@ luz_ajusta:
     sb   t1, 8(t4)
     lbu  t0, 10(s1)
     sb   t0, 0x2f(t4)
-    li   t0, 0x2000cf70     # recomeça o efeito
+    li   t0, 0x2000cf70     # restarts the effect
     jalr ra, 0(t0)
     j    feito
 
@@ -539,7 +539,7 @@ luz_le:
     sb   t0, 10(s1)
     j    feito
 
-# ---- LED lateral: 5 modo (0-6), 6 brilho (0-9), 7 arco-íris (0/1), 8 cor (índice da tabela) ----
+# ---- side LED: 5 mode (0-6), 6 brightness (0-9), 7 rainbow (0/1), 8 color (table index) ----
 lateral_ajusta:
     lbu  t0, 5(s1)
     li   t1, 7
@@ -553,11 +553,11 @@ lateral_ajusta:
     addi t4, gp, CONFIG
     sb   t0, 28(t4)
     sb   t1, 29(t4)
-    neg  t2, t2             # 1 -> 0xFF, como o Fn+Page Down grava
+    neg  t2, t2             # 1 -> 0xFF, as Fn+Page Down stores it
     sb   t2, 31(t4)
     lbu  t0, 8(s1)
     sb   t0, 32(t4)
-    li   t0, 0x2000cf2c     # recomeça a animação do LED lateral (o mesmo que o Fn faz)
+    li   t0, 0x2000cf2c     # restarts the side LED animation (the same thing Fn does)
     jalr ra, 0(t0)
     j    feito
 
@@ -574,22 +574,22 @@ lateral_le:
     sb   t0, 8(s1)
     j    feito
 
-# ---- no desenho de cada item do relógio (0x20007670, roda em RAM) ----
-# Substitui "addi a4, gp, 7460" + "jal 0x20007514". a0-a3 = x0, y0, x1, y1 já com o deslocamento.
-# Só desenha se 0 <= x0 < x1 <= 240 e 0 <= y0 < y1 <= 135; senão não desenha nada.
+# ---- in the drawing of each clock item (0x20007670, runs in RAM) ----
+# Replaces "addi a4, gp, 7460" + "jal 0x20007514". a0-a3 = x0, y0, x1, y1 already offset.
+# Only draws if 0 <= x0 < x1 <= 240 and 0 <= y0 < y1 <= 135; otherwise draws nothing.
 guarda_desenho:
-    li   a4, QUADRO_RAM + 8  # gp + 7460: os pixels, depois do cabeçalho
+    li   a4, QUADRO_RAM + 8  # gp + 7460: the pixels, after the header
     bgeu a0, a2, 1f
     bgeu a1, a3, 1f
     li   t0, 240
     bltu t0, a2, 1f
     li   t0, 135
     bltu t0, a3, 1f
-    li   t0, 0x7464         # 0x20007514 (leva o retângulo ao LCD), em RAM
+    li   t0, 0x7464         # 0x20007514 (sends the rectangle to the LCD), in RAM
     jr   t0
 1:  ret
 
-# ---- livre -> a0 = 1 se não há transferência em andamento e a memória está pronta ----
+# ---- livre -> a0 = 1 if no transfer is in progress and the memory is ready ----
 livre:
     addi sp, sp, -16
     sw   ra, 12(sp)
@@ -598,11 +598,11 @@ livre:
     li   t1, 0xFF
     li   a0, 0
     bne  t0, t1, 2f
-    addi a0, gp, 836        # fim de leitura: o que a animação faria (0x200077c0)
+    addi a0, gp, 836        # read finished: what the animation would do (0x200077c0)
     li   t0, 0x2000fd5c
     jalr ra, 0(t0)
     sb   zero, DMA(gp)
-1:  li   t0, 0x20014a88     # estado da memória: bit 0 = ocupada
+1:  li   t0, 0x20014a88     # memory status: bit 0 = busy
     jalr ra, 0(t0)
     andi a0, a0, 1
     xori a0, a0, 1
@@ -610,8 +610,8 @@ livre:
     addi sp, sp, 16
     ret
 
-# ---- grava_ext(a0 = endereço, a1 = tamanho, a2 = origem) ----
-# A rotina do firmware (0x200161b4) só grava do buffer dela. Este é o começo dela, com outra origem.
+# ---- grava_ext(a0 = address, a1 = size, a2 = source) ----
+# The firmware routine (0x200161b4) only writes from its own buffer. This is its beginning, with another source.
 grava_ext:
     addi sp, sp, -0x40
     sw   s0, 0x38(sp)

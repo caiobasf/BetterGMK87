@@ -1,5 +1,5 @@
-//! Compara, byte a byte, o que a biblioteca envia com capturas reais do teclado.
-//! As fixtures vêm de `gmk87-sniffed-reports/*.pcapng` (codedgar/gmk87-node, MIT).
+//! Compares, byte by byte, what the library sends against real keyboard captures.
+//! The fixtures come from `gmk87-sniffed-reports/*.pcapng` (codedgar/gmk87-node, MIT).
 
 use std::time::Duration;
 
@@ -19,7 +19,7 @@ fn keyboard(fixture: &str) -> Keyboard<ScriptedTransport> {
         .with_commit_delay(Duration::ZERO)
 }
 
-/// `timeSync.pcapng`: lê o estado e grava a hora (terça, 28/10/2025 14:24:57).
+/// `timeSync.pcapng`: reads the state and writes the time (Tuesday, 28/10/2025 14:24:57).
 #[test]
 fn time_sync_matches_capture() {
     let mut kb = keyboard(include_str!("fixtures/time_sync.txt"));
@@ -30,7 +30,7 @@ fn time_sync_matches_capture() {
     assert_eq!(written.datetime_display(), "28/10/2025 14:24:57");
 }
 
-/// Leitura com bloco de informações e config decodificados corretamente.
+/// Read with the info block and config decoded correctly.
 #[test]
 fn read_state_decodes_capture() {
     let mut kb = keyboard(include_str!("fixtures/time_sync.txt"));
@@ -40,14 +40,14 @@ fn read_state_decodes_capture() {
     assert_eq!(state.info.vendor_id(), 0x320f);
     assert_eq!(state.info.product_id(), 0x5055);
     assert_eq!(&state.info.as_bytes()[..4], &[0xaa, 0x55, 0x00, 0x00]);
-    // O teclado devolve 0xFF no ano.
+    // The keyboard returns 0xFF for the year.
     assert_eq!(state.config.datetime_display(), "28/10/20?? 16:22:21");
     assert_eq!(state.config.display_mode(), Some(DisplayMode::Clock));
     assert_eq!(kb.transport().remaining(), 3, "só a gravação deve sobrar");
 }
 
-/// `disconnect-connect-changetimeframe-upload.pcapng`: o app lê uma vez e grava duas
-/// (primeiro só a hora; depois delay de 60 ms e hora nova).
+/// `disconnect-connect-changetimeframe-upload.pcapng`: the app reads once and writes twice
+/// (first only the time; then a 60 ms delay and a new time).
 #[test]
 fn consecutive_config_writes_match_capture() {
     let mut kb = keyboard(include_str!("fixtures/config_writes.txt"));
@@ -66,12 +66,12 @@ fn consecutive_config_writes_match_capture() {
     assert_eq!(kb.transport().remaining(), 0, "sobrou pacote da captura");
 }
 
-/// Um pacote diferente do capturado precisa ser detectado (garante que o replay compara mesmo).
+/// A packet different from the captured one must be detected (ensures the replay really compares).
 #[test]
 fn replay_rejects_divergent_packet() {
     let mut kb = keyboard(include_str!("fixtures/time_sync.txt"));
 
-    // Hora diferente da capturada → o pacote 0x06 muda.
+    // Time different from the captured one → the 0x06 packet changes.
     let err = kb.sync_time(dt(2025, 10, 28, 14, 24, 58)).unwrap_err();
 
     assert!(

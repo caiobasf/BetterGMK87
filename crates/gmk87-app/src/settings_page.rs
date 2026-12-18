@@ -1,5 +1,5 @@
-//! Página "Configurações": a ficha do teclado (com a volta ao padrão) e a do app (tema e sobre).
-//! As duas cabem na janela, sem rolar.
+//! "Settings" page: the keyboard's info card (with reset to defaults) and the app's (theme and
+//! about). Both fit in the window without scrolling.
 
 use eframe::egui::{self, pos2, vec2, Align2, CornerRadius, RichText, Sense, Stroke};
 use gmk87_proto::device::{PRODUCT_ID, RECEIVER_PRODUCT_ID, VENDOR_ID};
@@ -13,10 +13,10 @@ use crate::theme::{self, Accent, ThemeMode};
 use crate::tr;
 use crate::worker::{Conn, Request};
 
-/// Onde fica o código do projeto.
-const REPOSITORY: &str = "https://github.com/caiobasf/KeyboardScreen";
+/// Where the project code lives.
+const REPOSITORY: &str = "https://github.com/caiobasf/BetterGMK87";
 
-/// Cartão grande das páginas de configuração.
+/// Large card for the settings pages.
 fn sheet() -> egui::Frame {
     egui::Frame::new()
         .fill(theme::panel())
@@ -24,8 +24,8 @@ fn sheet() -> egui::Frame {
         .inner_margin(egui::Margin::symmetric(24, 20))
 }
 
-/// Duas colunas lado a lado, a da esquerda com `share` da largura. O app vai para as duas, uma
-/// de cada vez.
+/// Two columns side by side, the left one taking a `share` of the width. The app is passed to
+/// both, one at a time.
 fn columns(
     app: &mut GmkApp,
     ui: &mut egui::Ui,
@@ -55,7 +55,7 @@ fn open(target: &std::path::Path) {
 }
 
 impl GmkApp {
-    /// O aparelho em uso, na última lista de aparelhos.
+    /// The device in use, from the last device list.
     fn keyboard_summary(&self) -> Option<&DeviceSummary> {
         let list = self.devices.as_ref()?.as_ref().ok()?;
         let wireless = matches!(self.conn, Conn::Project { wireless: true, .. });
@@ -74,7 +74,7 @@ impl GmkApp {
         list.iter().find(|d| d.id == want)
     }
 
-    /// Nome do firmware no teclado, para ler.
+    /// Name of the firmware on the keyboard, for display.
     pub fn firmware_label(&self) -> String {
         if let Some(v) = HISTORY.iter().find(|v| self.is_running(v)) {
             return v.name.to_string();
@@ -108,7 +108,7 @@ impl GmkApp {
             return;
         }
         let simulated = self.conn == Conn::Simulated;
-        // No simulado não há aparelho de verdade para descrever.
+        // The simulator has no real device to describe.
         let summary = (!simulated)
             .then(|| self.keyboard_summary().cloned())
             .flatten();
@@ -258,7 +258,7 @@ impl GmkApp {
         );
     }
 
-    /// Confirma a volta ao padrão.
+    /// Confirms the reset to defaults.
     pub fn reset_dialog(&mut self, ctx: &egui::Context) {
         if !self.reset_confirm {
             return;
@@ -289,8 +289,8 @@ impl GmkApp {
         {
             Some(true) => {
                 self.reset_confirm = false;
-                // Como "Restaurar todas" nas teclas: sem trocas guardadas, cada tecla volta à
-                // função original. As luzes e o LED lateral vão ao padrão e são aplicados.
+                // Like "Restaurar todas" on the keys page: with no stored remaps, each key returns to
+                // its original function. Lighting and the side LED go to defaults and are applied.
                 let mut fresh = KeyboardSettings::default();
                 fresh.lights_set = true;
                 fresh.side.set = true;
@@ -398,7 +398,7 @@ impl GmkApp {
     }
 }
 
-/// Cartão de escolha do tema: uma janelinha desenhada nas cores dele.
+/// Theme picker card: a small window drawn in the theme's colors.
 fn theme_tile(ui: &mut egui::Ui, mode: ThemeMode, selected: bool) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(vec2(128.0, 104.0), Sense::click());
     let p = ui.painter();
@@ -452,7 +452,7 @@ fn theme_tile(ui: &mut egui::Ui, mode: ThemeMode, selected: bool) -> egui::Respo
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// Bolinha de cor de destaque, com o nome embaixo.
+/// Accent color dot, with its name below.
 fn accent_dot(ui: &mut egui::Ui, accent: Accent, selected: bool) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(vec2(62.0, 58.0), Sense::click());
     let p = ui.painter();

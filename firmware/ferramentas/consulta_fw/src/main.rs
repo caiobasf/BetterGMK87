@@ -1,7 +1,8 @@
-//! Pergunta ao teclado a versão e o CRC32 do firmware. **Só leitura**: envia um único pacote, o
-//! mesmo do menu "Get Fw Version" do atualizador oficial, e nunca repete sem resposta.
+//! Asks the keyboard for its firmware version and CRC32. **Read-only**: sends a single packet, the
+//! same one as the "Get Fw Version" menu of the official updater, and never retries without a
+//! response.
 //!
-//! Sem `--enviar`, só mostra a interface encontrada.
+//! Without `--enviar`, it only shows the interface it found.
 
 use std::time::{Duration, Instant};
 

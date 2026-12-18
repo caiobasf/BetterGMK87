@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-/// Erros da biblioteca. As mensagens são mostradas ao usuário, por isso estão em português.
+/// Library errors. The messages are shown to the user, so they are in Portuguese.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error(

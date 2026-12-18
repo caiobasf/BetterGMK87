@@ -1,11 +1,11 @@
-//! Biblioteca local de imagens em `%APPDATA%\gmk87-claude\library`.
+//! Local image library in `%APPDATA%\gmk87-claude\library`.
 
 use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::tr;
 
-/// Extensões que o app sabe abrir.
+/// Extensions the app can open.
 pub const EXTENSIONS: &[&str] = &["gif", "png", "jpg", "jpeg", "bmp"];
 
 pub fn is_supported(path: &Path) -> bool {
@@ -79,7 +79,7 @@ impl Library {
         self.entries = entries;
     }
 
-    /// Copia um arquivo para a biblioteca, sem sobrescrever: `nome (2).gif` se já existir.
+    /// Copies a file into the library without overwriting: `name (2).gif` if it already exists.
     pub fn add(&mut self, source: &Path) -> io::Result<PathBuf> {
         std::fs::create_dir_all(&self.dir)?;
         let stem = source
@@ -101,7 +101,7 @@ impl Library {
         Ok(target)
     }
 
-    /// Abre a pasta no Explorer (cria se não existir).
+    /// Opens the folder in Explorer (creates it if it does not exist).
     pub fn open_folder(&self) -> io::Result<()> {
         std::fs::create_dir_all(&self.dir)?;
         std::process::Command::new("explorer")

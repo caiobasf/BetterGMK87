@@ -1,5 +1,6 @@
-//! v8: volta genérica com os firmwares reais no outro banco, atualização A/B (a imagem do projeto
-//! grava a seguinte pelo `FFEF`, sem passar pelo V0105) e gravação de um firmware de fábrica.
+//! v8: generic rollback with the real firmwares in the other bank, A/B update (the project image
+//! flashes the next one through `FFEF`, without going through the V0105) and flashing a factory
+//! firmware.
 
 use gravador::pacotes;
 
@@ -13,12 +14,12 @@ fn le(caminho: &std::path::Path) -> Result<Vec<u8>, String> {
     std::fs::read(caminho).map_err(|e| format!("{}: {e}", caminho.display()))
 }
 
-/// CRC32 guardado no fim da imagem.
+/// CRC32 stored at the end of the image.
 fn crc_de(img: &[u8]) -> [u8; 4] {
     img[img.len() - 4..].try_into().unwrap()
 }
 
-/// Volta, confirmar e voltar com cada firmware real no outro banco, nos dois bancos.
+/// Rollback, confirm and roll back with each real firmware in the other bank, in both banks.
 fn reais(nova: &[u8], antigos: &[(&str, Vec<u8>)]) -> Result<(), String> {
     for (nome, antigo) in antigos {
         for novo_em in [0, BANCO] {
@@ -29,12 +30,12 @@ fn reais(nova: &[u8], antigos: &[(&str, Vec<u8>)]) -> Result<(), String> {
                 prefere: novo_em,
             };
             let onde = |e: String| format!("{nome}, nova em {novo_em:#x}: {e}");
-            // Ao ligar a nova: o antigo volta a ser o ativo, inteiro; a nova se desativa.
+            // On booting the new one: the old one becomes active again, intact; the new one deactivates.
             let (f, _) = c.liga(c.recem_atualizado(), None).map_err(onde)?;
             assert!(c.antigo_perfeito(&f), "{nome}: antigo não ficou inteiro");
             assert_eq!(f.mem[novo_em + MARCA], 0, "{nome}: nova continuou ativa");
             assert_eq!(c.banco_de_boot(&f), Some(c.antigo_em()));
-            // Confirmar: a nova fica, o antigo é guardado (só a marca zerada).
+            // Confirm: the new one stays, the old one is kept (only its marker zeroed).
             let (f, r) = c.pede(c.recem_atualizado(), &CONFIRMAR, None).map_err(onde)?;
             assert_eq!(r, Some(0), "{nome}: confirmar");
             assert_eq!(c.liga_inteiro(&f).map_err(onde)?, novo_em);
@@ -43,7 +44,7 @@ fn reais(nova: &[u8], antigos: &[(&str, Vec<u8>)]) -> Result<(), String> {
             assert!(f.mem[c.antigo_em()..][..antigo.len()] == guardado[..]);
             let (f, _) = c.liga(f, None).map_err(onde)?;
             assert_eq!(f.operacoes, 0, "{nome}: gravou ao religar confirmada");
-            // Voltar: o antigo, inteiro, volta a ser o ativo.
+            // Roll back: the old one, intact, becomes active again.
             let (f, r) = c.pede(f, &VOLTAR, None).map_err(onde)?;
             assert_eq!(r, Some(0), "{nome}: voltar");
             assert!(c.antigo_perfeito(&f) && c.banco_de_boot(&f) == Some(c.antigo_em()));
@@ -57,7 +58,7 @@ fn reais(nova: &[u8], antigos: &[(&str, Vec<u8>)]) -> Result<(), String> {
     Ok(())
 }
 
-/// Liga a imagem do cenário e manda um pedido VIA; devolve a flash e a resposta inteira.
+/// Boots the scenario image and sends a VIA request; returns the flash and the full response.
 fn pergunta(c: &Cenario, f: Flash, q: &[u8]) -> Result<(Flash, Vec<u8>), String> {
     let mut f = Flash::nova(f.mem);
     f.permitido = c.permitido();
@@ -72,14 +73,14 @@ fn pergunta(c: &Cenario, f: Flash, q: &[u8]) -> Result<(Flash, Vec<u8>), String>
     Ok((f, r))
 }
 
-/// `04 27`: estado, banco, CRC desta e do outro.
+/// `04 27`: state, bank, CRC of this one and of the other.
 fn estado(c: &Cenario, f: Flash) -> Result<(Flash, u8, u8, [u8; 4], [u8; 4]), String> {
     let (f, r) = pergunta(c, f, &[4, 0x27])?;
     assert_eq!((r[0], r[1], r[4]), (4, 0x27, 0));
     Ok((f, r[5], r[6], r[7..11].try_into().unwrap(), r[11..15].try_into().unwrap()))
 }
 
-/// Estado com `a` ativa e confirmada em `x` e `velho` guardado (marca zero) no outro banco.
+/// State with `a` active and confirmed in `x`, and `velho` kept (zero marker) in the other bank.
 fn instalada(a: &[u8], velho: &[u8], x: usize) -> Flash {
     let y = BANCO - x;
     let mut m = vec![0xFF; 0x10_0000];
@@ -90,12 +91,12 @@ fn instalada(a: &[u8], velho: &[u8], x: usize) -> Flash {
     m[y..][..velho.len()].copy_from_slice(velho);
     m[y + MARCA] = 0;
     let mut f = Flash::nova(m);
-    // Atualizar escreve só no outro banco e na marca deste; a volta da nova, no 1º setor deste.
+    // Updating writes only to the other bank and to this one's marker; the new one's rollback, in this one's 1st sector.
     f.permitido = vec![y..y + 0x4_0000, x..x + 0x1000];
     f
 }
 
-/// Liga a imagem de `banco` (sem pedido nenhum) e devolve a flash.
+/// Boots the image in `banco` (with no request at all) and returns the flash.
 fn liga_em(f: Flash, img: &[u8], outro: &[u8], banco: usize) -> Result<Flash, String> {
     let c = Cenario {
         nova: img.to_vec(),
@@ -106,8 +107,8 @@ fn liga_em(f: Flash, img: &[u8], outro: &[u8], banco: usize) -> Result<Flash, St
     Ok(c.liga(f, None)?.0)
 }
 
-/// Depois de um corte: liga quantas vezes for preciso, sempre no banco ativo, e devolve onde ficou.
-/// Em qualquer momento, o banco ativo tem de ter um firmware inteiro.
+/// After a power cut: boots as many times as needed, always from the active bank, and returns where
+/// it ended up. At any moment, the active bank must hold a complete firmware.
 fn resolve(
     mut f: Flash,
     a: &[u8],
@@ -134,19 +135,19 @@ fn resolve(
         if banco == x || confirmada {
             return Ok((banco, f));
         }
-        // A nova, ainda em teste: liga e devolve o lugar ao antigo.
+        // The new one, still on trial: boots and hands the place back to the old one.
         f = liga_em(f, img, outro, y)?;
     }
     Err("não parou num firmware".into())
 }
 
-/// A (confirmada em `x`) grava B pelo `FFEF`; B liga, devolve o lugar a A; confirmar e voltar.
+/// A (confirmed in `x`) flashes B through `FFEF`; B boots, hands the place back to A; confirm and roll back.
 fn atualizacao(a: &[u8], b: &[u8], velho: &[u8], x: usize) -> Result<(), String> {
     let y = BANCO - x;
     let pb = pacotes(b);
     let mut s = 0xAB ^ x as u64;
 
-    // Caminho normal.
+    // Normal path.
     let mut f = instalada(a, velho, x);
     assert_eq!(atualiza(&mut f, x, &pb)?, Fim::Codigo(0));
     assert!(f.mem[y..][..b.len()] == *b, "B não foi gravada inteira");
@@ -165,7 +166,7 @@ fn atualizacao(a: &[u8], b: &[u8], velho: &[u8], x: usize) -> Result<(), String>
         novo_em: y,
         prefere: y,
     };
-    // 04 27 em cada fase: B em teste (desativada, A ativa e íntegra), B confirmada, e A.
+    // 04 27 in each phase: B on trial (deactivated, A active and intact), B confirmed, and A.
     let (crc_a, crc_b) = (crc_de(a), crc_de(b));
     let banco_y = (y >> 16) as u8;
     let (f, e, bn, c1, c2) = estado(&cb, novo())?;
@@ -176,32 +177,32 @@ fn atualizacao(a: &[u8], b: &[u8], velho: &[u8], x: usize) -> Result<(), String>
     let ca = Cenario { nova: a.to_vec(), antigo: b.to_vec(), novo_em: x, prefere: x };
     let (_, e, bn, c1, c2) = estado(&ca, instalada(a, &vec![0xFF; 0x3000], x))?;
     assert_eq!((e, bn, c1, c2), (0b0011, (x >> 16) as u8, crc_a, [0; 4]), "04 27 sem nada no outro banco");
-    // B liga em teste e devolve o lugar a A; religar dá A, que não grava nada.
+    // B boots on trial and hands the place back to A; rebooting gives A, which writes nothing.
     let f = liga_em(novo(), b, a, y)?;
     assert!(cb.antigo_perfeito(&f) && f.mem[y + MARCA] == 0);
     let f = liga_em(f, a, b, x)?;
     assert_eq!(f.operacoes, 0, "A gravou ao ligar");
     assert!(cb.antigo_perfeito(&f));
-    // B em teste não aceita outra atualização (apagaria A, a única volta).
+    // B on trial does not accept another update (it would erase A, the only way back).
     let mut f = liga_em(novo(), b, a, y)?;
     f.permitido = vec![y..y + 0x4_0000, x..x + 0x1000];
     atualiza(&mut f, y, &pacotes(velho))?;
     assert!(cb.antigo_perfeito(&f) && cb.banco_de_boot(&f) == Some(x));
-    // Confirmar B: fica B; A guardada; religar B não grava.
+    // Confirm B: B stays; A is kept; rebooting B writes nothing.
     let (f, r) = cb.pede(novo(), &CONFIRMAR, None)?;
     assert_eq!(r, Some(0));
     assert_eq!(cb.liga_inteiro(&f)?, y);
     assert!(f.mem[x..][..a.len()] == a_guardada[..]);
     let f = liga_em(f, b, a, y)?;
     assert_eq!(f.operacoes, 0, "B gravou ao ligar depois de confirmada");
-    // Voltar de B confirmada: A de novo, que já estava confirmada e não grava nada.
+    // Roll back from confirmed B: A again, which was already confirmed and writes nothing.
     let (f, r) = cb.pede(f, &VOLTAR, None)?;
     assert_eq!(r, Some(0));
     assert!(cb.antigo_perfeito(&f) && cb.banco_de_boot(&f) == Some(x));
     let f = liga_em(f, a, b, x)?;
     assert_eq!(f.operacoes, 0);
 
-    // Cortes na atualização: começo, fim e pontos ao acaso; os dois bancos preferidos.
+    // Power cuts during the update: start, end and random points; both banks as preferred.
     let mut total = instalada(a, velho, x);
     atualiza(&mut total, x, &pb)?;
     let total = total.operacoes;
@@ -224,7 +225,7 @@ fn atualizacao(a: &[u8], b: &[u8], velho: &[u8], x: usize) -> Result<(), String>
             }
         }
     }
-    // Cortes em B ligando pela 1ª vez (a volta para A).
+    // Cuts while B boots for the 1st time (the rollback to A).
     let ops_volta = liga_em(novo(), b, a, y)?.operacoes;
     let (mut cortes_volta, mut sem_defesa) = (0, 0);
     for op in 0..ops_volta {
@@ -236,7 +237,7 @@ fn atualizacao(a: &[u8], b: &[u8], velho: &[u8], x: usize) -> Result<(), String>
                 let meio = f.meio_apagado;
                 let (banco, f) = match resolve(f, a, b, x, prefere) {
                     Ok(v) => v,
-                    // O caso sem defesa de sempre: a marca de A leu 0x4B no meio do apagamento.
+                    // The usual undefended case: A's marker read 0x4B in the middle of the erase.
                     Err(e) if e.contains("incompleto") && meio == Some(x) => {
                         sem_defesa += 1;
                         cortes_volta += 1;
@@ -250,7 +251,7 @@ fn atualizacao(a: &[u8], b: &[u8], velho: &[u8], x: usize) -> Result<(), String>
             }
         }
     }
-    // Cortes ao confirmar B: sempre um firmware inteiro ativo; e A ou B confirmada no fim.
+    // Cuts while confirming B: always a complete firmware active; and A or B confirmed at the end.
     let ops_confirma = cb.pede(novo(), &CONFIRMAR, None)?.0.operacoes;
     let mut cortes_confirma = 0;
     for op in 0..ops_confirma {
@@ -262,7 +263,7 @@ fn atualizacao(a: &[u8], b: &[u8], velho: &[u8], x: usize) -> Result<(), String>
                 let onde = |e| format!("confirmar, operação {op} {fase:?}: {e}");
                 let banco = c.liga_inteiro(&f).map_err(onde)?;
                 if banco == y {
-                    // B ligou: confirmada (fica) ou ainda em teste (volta sozinha para A).
+                    // B booted: confirmed (stays) or still on trial (returns to A on its own).
                     let (fim, _) = resolve(f, a, b, x, prefere).map_err(onde)?;
                     assert!(fim == x || fim == y);
                 }
@@ -276,7 +277,7 @@ fn atualizacao(a: &[u8], b: &[u8], velho: &[u8], x: usize) -> Result<(), String>
     Ok(())
 }
 
-/// Da v8 confirmada, gravar um firmware de fábrica (ou uma versão do projeto anterior à v8).
+/// From a confirmed v8, flash a factory firmware (or a project version older than v8).
 fn de_volta_a_fabrica(a: &[u8], b: &[u8], outro: &[(&str, Vec<u8>)], x: usize) -> Result<(), String> {
     let y = BANCO - x;
     for (nome, img) in outro {
@@ -289,7 +290,7 @@ fn de_volta_a_fabrica(a: &[u8], b: &[u8], outro: &[(&str, Vec<u8>)], x: usize) -
     Ok(())
 }
 
-/// A v7 gravada a partir da v8: a volta dela só conhece o V0105, então não grava nada (fica sem volta).
+/// The v7 flashed from v8: its rollback only knows the V0105, so it writes nothing (no way back).
 fn v7_depois_da_v8(a: &[u8], v7: &[u8]) -> Result<(), String> {
     let c = Cenario {
         nova: v7.to_vec(),

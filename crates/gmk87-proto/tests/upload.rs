@@ -1,4 +1,4 @@
-//! Envio de imagens comparado com capturas reais.
+//! Image upload compared against real captures.
 
 use std::time::Duration;
 
@@ -18,7 +18,7 @@ fn now() -> NaiveDateTime {
         .unwrap()
 }
 
-/// Bytes de imagem enviados na captura, na ordem.
+/// Image bytes sent in the capture, in order.
 fn captured_image_data() -> Vec<u8> {
     let mut data = Vec::new();
     for ex in parse_fixture(UPLOAD).unwrap() {
@@ -29,14 +29,14 @@ fn captured_image_data() -> Vec<u8> {
     data
 }
 
-/// `gmk87sniffed.pcapng`: envio de 2 quadros pelo app oficial, pacote por pacote.
+/// `gmk87sniffed.pcapng`: a 2-frame upload by the official app, packet by packet.
 #[test]
 fn upload_session_matches_capture() {
     let data = captured_image_data();
     assert_eq!(data.len(), 2 * FRAME_BYTES);
 
-    // No último pacote (32 bytes de imagem), o app oficial manda lixo de memória depois dos
-    // dados; nós mandamos zeros. Só ali o esperado é normalizado (zeros + checksum refeito).
+    // In the last packet (32 image bytes), the official app sends memory garbage after the
+    // data; we send zeros. Only there is the expected value normalized (zeros + checksum redone).
     let mut script = parse_fixture(UPLOAD).unwrap();
     let mut normalized = 0;
     for ex in &mut script {
@@ -70,8 +70,8 @@ fn upload_session_matches_capture() {
     );
 }
 
-/// Na captura, o quadro 0 é todo branco e o quadro 1 todo preto. O preenchimento depois dos
-/// pixels é lixo de memória do app oficial; nós mandamos zeros.
+/// In the capture, frame 0 is all white and frame 1 all black. The padding after the
+/// pixels is memory garbage from the official app; we send zeros.
 #[test]
 fn solid_frames_encode_like_capture() {
     let data = captured_image_data();
@@ -84,8 +84,8 @@ fn solid_frames_encode_like_capture() {
     );
 }
 
-/// Imagem do `PicGen` (ikkentim/gmk87-usb-reverse): cada pixel guarda a própria coordenada.
-/// Os pacotes esperados vêm do `sniffed-reports.txt`.
+/// `PicGen` image (ikkentim/gmk87-usb-reverse): each pixel stores its own coordinate.
+/// The expected packets come from `sniffed-reports.txt`.
 #[test]
 fn coordinate_image_matches_sniffed_packets() {
     let img = RgbImage::from_fn(240, 135, |x, y| {
@@ -143,14 +143,14 @@ fn full_upload_sequence_on_simulator() {
 
     let sim = kb.transport();
     let cmds = sim.commands();
-    // leitura (25) + 01 01 06 02 23 + 21×2341 + 02
+    // read (25) + 01 01 06 02 23 + 21×2341 + 02
     assert_eq!(cmds.len(), 25 + 5 + 2341 + 1);
     assert_eq!(&cmds[25..30], &[0x01, 0x01, 0x06, 0x02, 0x23]);
     assert!(cmds[30..30 + 2341].iter().all(|&c| c == 0x21));
     assert_eq!(cmds.last(), Some(&0x02));
     assert_eq!(cmds.iter().filter(|&&c| c == 0x23).count(), 1);
 
-    // Posições contínuas, 56 bytes por pacote, último com 32.
+    // Contiguous positions, 56 bytes per packet, the last with 32.
     let data: Vec<_> = sim.history.iter().filter(|h| h.0 == 0x21).collect();
     for (i, &&(_, pos, len)) in data.iter().enumerate() {
         assert_eq!(pos as usize, i * 56);
@@ -162,7 +162,7 @@ fn full_upload_sequence_on_simulator() {
     assert_eq!(config.frame_delay_ms(), 150);
     assert_eq!(config.display_mode(), Some(DisplayMode::Slot0));
     assert_eq!(&sim.config, config.as_bytes(), "config gravada no teclado");
-    // Iluminação preservada.
+    // Lighting preserved.
     assert_eq!(&sim.config[..33], &CAPTURED_CONFIG[..33]);
 }
 

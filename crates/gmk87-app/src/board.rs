@@ -1,6 +1,6 @@
-//! O teclado desenhado, como o GMK87 de verdade: gabinete com borda larga, as teclas em rebaixos
-//! por grupo, a tela e o botão giratório numa peça de alumínio só e o LED lateral embaixo do Page
-//! Down. Medidas tiradas de fotos (1u ≈ 95 px). Em preto ou branco.
+//! The drawn keyboard, styled after the real GMK87: a case with a wide border, keys in recessed
+//! wells per group, the screen and rotary knob on a single aluminium plate, and the side LED
+//! below Page Down. Measurements taken from photos (1u ≈ 95 px). Black or white.
 
 use eframe::egui::{
     self, pos2, vec2, Align2, Color32, CornerRadius, Pos2, Rect, Sense, Shadow, Stroke, StrokeKind,
@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::theme;
 
-/// Tecla desenhada. `position` é a do firmware (15 por linha).
+/// A drawn key. `position` is the firmware's (15 per row).
 pub struct Key {
     pub position: u8,
     pub led: Option<u8>,
@@ -21,13 +21,13 @@ pub struct Key {
 }
 
 impl Key {
-    /// Centro da tecla, em teclas a partir do canto de cima à esquerda.
+    /// Key center, in key units from the top-left corner.
     pub fn center(&self) -> (f32, f32) {
         (self.x + self.w / 2.0, self.y + 0.5)
     }
 }
 
-/// Cor do teclado desenhado.
+/// Color of the drawn keyboard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum BoardColor {
     #[default]
@@ -35,7 +35,7 @@ pub enum BoardColor {
     White,
 }
 
-/// Cores de cada parte do teclado.
+/// Colors of each part of the keyboard.
 struct Palette {
     case: Color32,
     case_edge: Color32,
@@ -45,7 +45,7 @@ struct Palette {
     cap_top: Color32,
     cap_hover: Color32,
     legend: Color32,
-    /// Quanto a luz tinge a tecla (no branco, a tecla já é clara).
+    /// How much the light tints the key (on white, the key is already light).
     tint: f32,
     knob: Color32,
     knob_face: Color32,
@@ -87,20 +87,20 @@ impl BoardColor {
     }
 }
 
-/// Botão giratório (a função de apertar).
+/// Rotary knob (its press function).
 pub const KNOB: u8 = 14;
-/// Fn: o computador nunca recebe essa tecla.
+/// Fn: the computer never receives this key.
 pub const FN: u8 = 85;
-/// Largura e altura das teclas, em teclas.
+/// Width and height of the keyboard, in key units.
 pub const WIDTH_KEYS: f32 = SIZE.x;
 pub const HEIGHT_KEYS: f32 = SIZE.y;
-/// Tamanho em teclas, sem o gabinete.
+/// Size in key units, without the case.
 const SIZE: Vec2 = vec2(18.25, 6.25);
-/// Borda do gabinete: laterais, em cima e embaixo.
+/// Case border: sides, top and bottom.
 const SIDE: f32 = 0.42;
 const TOP: f32 = 0.72;
 const BOTTOM: f32 = 0.5;
-/// Rebaixos onde ficam as teclas: (x, y, largura, altura).
+/// Recessed wells where the keys sit: (x, y, width, height).
 const WELLS: [(f32, f32, f32, f32); 9] = [
     (0.0, 0.0, 1.0, 1.0),
     (1.25, 0.0, 4.0, 1.0),
@@ -112,23 +112,23 @@ const WELLS: [(f32, f32, f32, f32); 9] = [
     (16.25, 4.25, 1.0, 1.0),
     (15.25, 5.25, 3.0, 1.0),
 ];
-/// Peça de alumínio da tela e do botão.
+/// Aluminium plate holding the screen and the knob.
 const PLATE: (f32, f32, f32, f32) = (15.25, 0.0, 3.0, 1.0);
-/// Alumínio cinza, pouco prateado.
+/// Gray aluminium, only slightly silvery.
 const ALU_LIGHT: Color32 = Color32::from_rgb(138, 140, 144);
 const ALU_DARK: Color32 = Color32::from_rgb(104, 106, 110);
 const ALU_EDGE: Color32 = Color32::from_rgb(84, 86, 90);
 const SIDE_LED_OFF: Color32 = Color32::from_rgb(104, 110, 118);
-/// Quanto a tecla afunda ao ser apertada, em teclas, e quanto tempo leva.
+/// How far a key sinks when pressed, in key units, and how long it takes.
 const PRESS_DEPTH: f32 = 0.09;
 const PRESS_TIME: f32 = 0.07;
 
-/// Posição, LED e largura de cada tecla, uma fileira por vez.
+/// Position, LED and width of each key, one row at a time.
 pub fn keys() -> &'static [Key] {
     static KEYS: std::sync::OnceLock<Vec<Key>> = std::sync::OnceLock::new();
     KEYS.get_or_init(|| {
         let mut out = Vec::new();
-        // (x, y, largura, primeira posição, primeiro LED, quantas)
+        // (x, y, width, first position, first LED, count)
         let mut run = |x: f32, y: f32, w: f32, position: u8, led: u8, n: u8| {
             for i in 0..n {
                 out.push(Key {
@@ -179,29 +179,29 @@ pub fn keys() -> &'static [Key] {
 pub struct View<'a> {
     pub lights: &'a [Color32; LEDS],
     pub labels: &'a dyn Fn(u8) -> String,
-    /// Posições marcadas com contorno.
+    /// Positions marked with an outline.
     pub selected: Option<u8>,
-    /// Posições com um ponto (função trocada).
+    /// Positions with a dot (remapped function).
     pub changed: &'a dyn Fn(u8) -> bool,
-    /// Teclas apertadas agora no teclado de verdade (afundam no desenho).
+    /// Keys currently pressed on the real keyboard (they sink in the drawing).
     pub held: &'a dyn Fn(u8) -> bool,
     pub screen: Option<&'a TextureHandle>,
-    /// O que desenhar se não houver imagem: hora do relógio original.
+    /// What to draw when there is no image: the stock clock's time.
     pub clock: String,
-    /// Cor do LED lateral, embaixo do Page Down (`None`: apagado e sem clique).
+    /// Side LED color, below Page Down (`None`: off and not clickable).
     pub side: Option<Color32>,
     pub color: BoardColor,
-    /// Quanto o botão giratório já girou, em radianos.
+    /// How far the rotary knob has turned, in radians.
     pub knob_turn: f32,
 }
 
 #[derive(Default)]
 pub struct Touch {
-    /// Clicou no LED lateral.
+    /// The side LED was clicked.
     pub side: bool,
-    /// Tecla clicada agora.
+    /// Key clicked right now.
     pub clicked: Option<u8>,
-    /// Tecla sob o cursor com o botão apertado (para pintar arrastando).
+    /// Key under the cursor with the button held (for paint-dragging).
     pub pressed: Option<u8>,
     pub screen: bool,
 }
@@ -211,12 +211,12 @@ fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
     Color32::from_rgb(f(a.r(), b.r()), f(a.g(), b.g()), f(a.b(), b.b()))
 }
 
-/// Quanto a luz aparece, pelo canal mais forte.
+/// How visible the light is, by its strongest channel.
 fn level(c: Color32) -> f32 {
     f32::from(c.r().max(c.g()).max(c.b())) / 255.0
 }
 
-/// Tamanho total em teclas, com o gabinete.
+/// Total size in key units, including the case.
 fn total() -> Vec2 {
     vec2(SIZE.x + 2.0 * SIDE, SIZE.y + TOP + BOTTOM)
 }
@@ -225,7 +225,7 @@ pub fn height_for(width: f32) -> f32 {
     width / total().x * total().y
 }
 
-/// Retângulo com degradê de cima para baixo (sem cantos redondos).
+/// Rectangle with a top-to-bottom gradient (no rounded corners).
 fn vertical_gradient(painter: &egui::Painter, rect: Rect, top: Color32, bottom: Color32) {
     let mut mesh = egui::Mesh::default();
     mesh.colored_vertex(rect.left_top(), top);
@@ -249,7 +249,7 @@ pub fn show(ui: &mut egui::Ui, width: f32, view: &View<'_>) -> Touch {
         Rect::from_min_size(origin + vec2(x, y) * unit, vec2(w, h) * unit)
     };
 
-    // Gabinete: sombra no chão, corpo fosco e um fio de luz na borda de cima.
+    // Case: floor shadow, matte body and a thin highlight on the top edge.
     let floor = Shadow {
         offset: [0, (0.12 * unit) as i8],
         blur: (0.5 * unit) as u8,
@@ -270,7 +270,7 @@ pub fn show(ui: &mut egui::Ui, width: f32, view: &View<'_>) -> Touch {
     );
     painter.rect_filled(shine, 0.0, pal.shine);
 
-    // Rebaixos das teclas (um pouco maiores que as teclas).
+    // Key wells (slightly larger than the keys).
     let pad = 0.05;
     for (x, y, w, h) in WELLS {
         let well = at(x - pad, y - pad, w + 2.0 * pad, h + 2.0 * pad);
@@ -282,7 +282,7 @@ pub fn show(ui: &mut egui::Ui, width: f32, view: &View<'_>) -> Touch {
     let mut touch = Touch::default();
     let gap = 0.045 * unit;
 
-    // A luz vaza em volta das teclas: primeiro todas as luzes, depois as teclas por cima.
+    // Light bleeds around the keys: first all the lights, then the keys on top.
     for key in keys() {
         let light = key
             .led
@@ -311,13 +311,13 @@ pub fn show(ui: &mut egui::Ui, width: f32, view: &View<'_>) -> Touch {
             hovered = Some(key.position);
         }
         let held = (view.held)(key.position);
-        // Afunda e volta suave, no ritmo de uma tecla de verdade.
+        // Sinks and returns smoothly, at the pace of a real key.
         let id = response.id.with(("tecla", key.position));
         let t = ui
             .ctx()
             .animate_bool_with_time(id, held || (over && down), PRESS_TIME);
         let cap = rest.translate(vec2(0.0, PRESS_DEPTH * unit * t));
-        // Sombra embaixo da tecla: some quando ela afunda.
+        // Shadow under the key: it fades as the key sinks.
         let lift = Shadow {
             offset: [0, ((0.06 * (1.0 - t)) * unit) as i8],
             blur: (0.08 * unit) as u8,
@@ -332,14 +332,14 @@ pub fn show(ui: &mut egui::Ui, width: f32, view: &View<'_>) -> Touch {
             radius(0.16),
             darken(mix(pal.cap_side, light, 0.3 * l)),
         );
-        // Superfície de cima, macia: um pouco menor, puxada para cima.
+        // Soft top surface: slightly smaller, pulled upward.
         let top = Rect::from_min_max(
             cap.min + vec2(0.07 * unit, 0.05 * unit),
             cap.max - vec2(0.07 * unit, 0.11 * unit),
         );
         let face = darken(mix(top_color, light, 0.12 * l));
         painter.rect_filled(top, radius(0.13), face);
-        // Brilho suave na metade de cima da superfície.
+        // Soft gloss on the upper half of the surface.
         let gloss = Rect::from_min_max(top.min, pos2(top.right(), top.center().y));
         painter.rect_filled(
             gloss.shrink2(vec2(0.04 * unit, 0.02 * unit)),
@@ -362,7 +362,7 @@ pub fn show(ui: &mut egui::Ui, width: f32, view: &View<'_>) -> Touch {
         }
     }
 
-    // LED lateral: a pílula cinza embaixo do Page Down.
+    // Side LED: the gray pill below Page Down.
     let mut side_over = false;
     let bar = at(17.33, 3.46, 0.92, 0.18);
     let pill = CornerRadius::same((bar.height() / 2.0) as u8);
@@ -394,7 +394,7 @@ pub fn show(ui: &mut egui::Ui, width: f32, view: &View<'_>) -> Touch {
         }
     }
 
-    // Peça de alumínio cinza, escovado de leve, com a tela e o botão.
+    // Gray aluminium plate, lightly brushed, with the screen and the knob.
     let (px, py, pw, ph) = PLATE;
     let plate = at(px - pad, py - pad, pw + 2.0 * pad, ph + 2.0 * pad);
     {
@@ -423,7 +423,7 @@ pub fn show(ui: &mut egui::Ui, width: f32, view: &View<'_>) -> Touch {
         StrokeKind::Inside,
     );
 
-    // Tela 240×135, com a moldura preta.
+    // 240×135 screen, with its black bezel.
     let window = at(15.45, 0.07, 1.6, 0.86);
     painter.rect_filled(
         window.expand(0.03 * unit),
@@ -454,7 +454,7 @@ pub fn show(ui: &mut egui::Ui, width: f32, view: &View<'_>) -> Touch {
         );
     }
 
-    // Botão giratório: serrilhado, com um brilho em cima e a marca que gira com ele.
+    // Rotary knob: knurled, with a highlight on top and the mark that turns with it.
     let c = origin + vec2(17.8, 0.5) * unit;
     let r = 0.4 * unit;
     let over = pointer.is_some_and(|p| p.distance(c) < r);
@@ -499,7 +499,7 @@ pub fn show(ui: &mut egui::Ui, width: f32, view: &View<'_>) -> Touch {
         rk * 0.22,
         Color32::from_white_alpha(26),
     );
-    // A marca: um traço do centro para a borda, no ângulo do botão (para cima em repouso).
+    // The mark: a stroke from the center to the edge, at the knob's angle (pointing up at rest).
     let mark = view.knob_turn - std::f32::consts::FRAC_PI_2;
     let d = vec2(mark.cos(), mark.sin());
     painter.line_segment(
@@ -528,7 +528,7 @@ pub fn show(ui: &mut egui::Ui, width: f32, view: &View<'_>) -> Touch {
     touch
 }
 
-/// Símbolo de cima nas teclas de número e sinais, como nas teclas de verdade.
+/// Upper symbol on number and punctuation keys, as on real keycaps.
 fn shifted(text: &str) -> Option<&'static str> {
     Some(match text {
         "`" => "~",
@@ -556,13 +556,13 @@ fn shifted(text: &str) -> Option<&'static str> {
     })
 }
 
-/// A legenda da tecla, no estilo das teclas de verdade: sinais em par, setas e ícones desenhados.
+/// The key legend, styled like real keycaps: paired symbols, arrows and drawn icons.
 fn legend_text(painter: &egui::Painter, top: Rect, unit: f32, text: &str, color: Color32) {
     let c = top.center();
     let stroke = Stroke::new((0.035 * unit).max(1.2), color);
     match text {
         "" => {
-            // Barra de espaço: o tracinho no alto.
+            // Space bar: the small dash at the top.
             let y = top.top() + 0.16 * unit;
             painter.line_segment(
                 [pos2(c.x - 0.3 * unit, y), pos2(c.x + 0.3 * unit, y)],
@@ -571,7 +571,7 @@ fn legend_text(painter: &egui::Painter, top: Rect, unit: f32, text: &str, color:
         }
         "←" | "→" | "↑" | "↓" => arrow(painter, c, 0.15 * unit, text, color),
         "Backspace" => {
-            // Seta comprida para a esquerda.
+            // Long left arrow.
             let (a, b) = (c - vec2(0.3 * unit, 0.0), c + vec2(0.3 * unit, 0.0));
             painter.line_segment([a, b], stroke);
             painter.line_segment([a, a + vec2(0.1, -0.07) * unit], stroke);
@@ -586,7 +586,7 @@ fn legend_text(painter: &egui::Painter, top: Rect, unit: f32, text: &str, color:
                 font,
                 color,
             );
-            // Seta de retorno antes da palavra.
+            // Return arrow before the word.
             let tip = c + vec2(-0.48 * unit, 0.03 * unit);
             let corner = tip + vec2(0.2 * unit, 0.0);
             painter.line_segment([tip, corner], stroke);
@@ -606,7 +606,7 @@ fn legend_text(painter: &egui::Painter, top: Rect, unit: f32, text: &str, color:
             shift_icon(painter, c + vec2(-0.32 * unit, 0.0), 0.09 * unit, stroke);
         }
         "Menu" => {
-            // Ícone de menu: um papel com linhas.
+            // Menu icon: a sheet of paper with lines.
             let r = Rect::from_center_size(c, vec2(0.18, 0.22) * unit);
             painter.rect_stroke(r, 1.0, stroke, StrokeKind::Inside);
             for k in 1..=3 {
@@ -643,7 +643,7 @@ fn legend_text(painter: &egui::Painter, top: Rect, unit: f32, text: &str, color:
     }
 }
 
-/// Seta do Shift: o contorno de uma seta para cima.
+/// Shift arrow: the outline of an up arrow.
 fn shift_icon(painter: &egui::Painter, c: Pos2, r: f32, stroke: Stroke) {
     let pts = vec![
         c + vec2(0.0, -r),
@@ -658,7 +658,7 @@ fn shift_icon(painter: &egui::Painter, c: Pos2, r: f32, stroke: Stroke) {
     painter.add(egui::Shape::line(pts, stroke));
 }
 
-/// Seta desenhada: a letra da interface não tem esses sinais.
+/// Drawn arrow: the interface font has no such glyphs.
 fn arrow(painter: &egui::Painter, c: Pos2, r: f32, which: &str, color: Color32) {
     let d = match which {
         "←" => vec2(-1.0, 0.0),
@@ -674,7 +674,7 @@ fn arrow(painter: &egui::Painter, c: Pos2, r: f32, which: &str, color: Color32) 
     painter.line_segment([tip, c - side * 0.9], stroke);
 }
 
-/// Miniatura só com as luzes, para os cartões de efeito.
+/// Thumbnail with only the lights, for the effect cards.
 pub fn miniature(painter: &egui::Painter, rect: Rect, lights: &[Color32; LEDS]) {
     let unit = rect.width() / SIZE.x;
     for key in keys() {

@@ -12,5 +12,5 @@ gravador = { path = "../gravador" }
 debug-assertions = true
 overflow-checks = false
 
-# Fora do workspace do app: é ferramenta da frente de firmware.
+# Outside the app workspace: this is a tool for the firmware side of the project.
 [workspace]

@@ -1,39 +1,40 @@
-//! Rotina de volta ao firmware antigo + leitura da flash pelo VIA, para a imagem V0111.
-//! Montada por `../monta.py`; só serve para o V0111 de CRC32 0xB8904DD7.
+//! Rollback routine to the old firmware + flash read over VIA, for the V0111 image.
+//! Built by `../monta.py`; only works with the V0111 of CRC32 0xB8904DD7.
 //!
-//! `volta`: roda a cada vez que o teclado liga, logo depois do `sys_init`. Reativa o firmware antigo
-//! no outro banco e desativa este, que continua rodando até desligar. Ordem (energia pode faltar
-//! em qualquer ponto):
-//!   1. confere o CRC do antigo inteiro; se o 1º setor dele não servir, usa a cópia reserva;
-//!   2. grava a reserva do 1º setor (já com a marca 0x4B) e confere;
-//!   3. apaga e regrava o 1º setor do antigo com a marca em branco, confere o CRC e só então grava
-//!      a marca, sozinha (nunca há marca válida com conteúdo pela metade);
-//!   4. zera a marca deste firmware.
-//! Antes, desliga a trava de gravação da flash se ela estiver ligada (o firmware a liga ao iniciar).
-//! Se algo não conferir, não mexe na própria marca e o teclado segue ligando com esta imagem.
+//! `volta`: runs every time the keyboard powers on, right after `sys_init`. It reactivates the old
+//! firmware in the other bank and deactivates this one, which keeps running until power-off. Order
+//! (power may fail at any point):
+//!   1. checks the CRC of the whole old image; if its 1st sector is unusable, uses the spare copy;
+//!   2. writes the spare of the 1st sector (already with the 0x4B marker) and verifies it;
+//!   3. erases and rewrites the old image's 1st sector with a blank marker, verifies the CRC, and only
+//!      then writes the marker, by itself (there is never a valid marker over half-written content);
+//!   4. zeroes this firmware's marker.
+//! Beforehand, it releases the flash write lock if it is engaged (the firmware engages it at startup).
+//! If anything fails verification, it leaves its own marker alone and the keyboard keeps booting this image.
 //!
-//! Esta volta automática vale até a imagem ser **confirmada** (VIA `04 02 'S' 'I' 'M'`): aí ela se
-//! reativa, desativa o antigo sem apagá-lo e passa a ficar ao religar. `04 03 'V' 'O' 'L'` faz a volta
-//! na hora em que for pedida. Nos dois, sempre há um firmware inteiro e ativo.
+//! This automatic rollback applies until the image is **confirmed** (VIA `04 02 'S' 'I' 'M'`): then it
+//! reactivates itself, deactivates the old one without erasing it, and stays as the boot image. `04 03
+//! 'V' 'O' 'L'` performs the rollback immediately when requested. In both, there is always one intact,
+//! active firmware.
 //!
-//! Desde a v8 a volta é genérica: vale qualquer firmware íntegro no outro banco (tamanho em 0x18 entre
-//! 0x2000 e 0x30000, CRC32 nos 4 últimos bytes, com a marca contada como 0x4B), de fábrica (V0104,
-//! V0105, V0111…) ou do projeto. Se o outro banco não tiver nada íntegro, não há volta possível: esta
-//! imagem continua ativa (nunca se desativa sem um firmware inteiro no outro banco) e se dá por
-//! confirmada, para não refazer a conferência a cada vez que liga. A v7 e as anteriores (`../v7/`)
-//! só aceitavam o V0105 de CRC32 0x7A1BC5FC.
+//! Since v8 the rollback is generic: any intact firmware in the other bank qualifies (size at 0x18
+//! between 0x2000 and 0x30000, CRC32 in the last 4 bytes, with the marker counted as 0x4B), stock
+//! (V0104, V0105, V0111…) or project. If the other bank holds nothing intact, no rollback is possible:
+//! this image stays active (it never deactivates itself without an intact firmware in the other bank)
+//! and considers itself confirmed, to avoid redoing the check on every power-on. v7 and earlier
+//! (`../v7/`) only accepted the V0105 with CRC32 0x7A1BC5FC.
 //!
-//! A v8 também guarda os ajustes (config, cor por tecla, camadas, macros) em dois setores próprios,
-//! `0xC0000` e `0xC1000`, que nenhum firmware conhecido usa (V0105 e V0111: config, teclas e macros em
-//! 0x82000–0x8BFFF; pareamentos e dados do rádio em 0xFA000–0xFFFFF). Ver `salva` e `carrega_salvo`.
-//! Pedidos VIA `04 23`–`04 26` (`ajustes_via`) e macros/teclas lidas da RAM (`macro_le` etc.).
+//! v8 also stores the settings (config, per-key color, layers, macros) in two sectors of its own,
+//! `0xC0000` and `0xC1000`, which no known firmware uses (V0105 and V0111: config, keys and macros at
+//! 0x82000–0x8BFFF; pairings and radio data at 0xFA000–0xFFFFF). See `salva` and `carrega_salvo`.
+//! VIA requests `04 23`–`04 26` (`ajustes_via`) and macros/keys read from RAM (`macro_le` etc.).
 //!
-//! v9: `04 28` lê a bateria, as mesmas duas variáveis que a rotina do ícone de bateria do V0111 usa
-//! (0x2001CA60): o nível em % em `gp+1068` e a carga em `gp+1502` (0 descarregando, 1 carregando,
-//! 2 cheia).
+//! v9: `04 28` reads the battery, using the same two variables as the V0111's battery-icon routine
+//! (0x2001CA60): the level in % at `gp+1068` and the charge state at `gp+1502` (0 discharging,
+//! 1 charging, 2 full).
 //!
-//! `le_flash`: comando VIA 0x03 (livre no V0111). Pedido: 03, endereço (3 bytes, alto primeiro),
-//! tamanho 1–27. Resposta: os mesmos 5 bytes e os dados. Só lê.
+//! `le_flash`: VIA command 0x03 (free in the V0111). Request: 03, address (3 bytes, high byte first),
+//! size 1–27. Response: the same 5 bytes and the data. Read-only.
 #![feature(no_core, lang_items, rustc_attrs)]
 #![allow(internal_features)]
 #![no_core]
@@ -54,32 +55,32 @@ global_asm!(
     r#"
 .option norelax
 .text
-.equ MARCA, 0x20            # posição da marca de ativo
+.equ MARCA, 0x20            # position of the active marker
 .equ ATIVO, 0x4B
-.equ RESERVA, 0x30000       # dentro do nosso banco, depois da imagem
-.equ CONFIRMA, 0x31000      # CRC desta imagem gravado aqui = confirmada
-.equ CONFIG, -736           # config em uso, relativa ao gp
-.equ QUADRO, 0x1000         # 1º setor na pilha
+.equ RESERVA, 0x30000       # inside our bank, after the image
+.equ CONFIRMA, 0x31000      # this image's CRC written here = confirmed
+.equ CONFIG, -736           # config in use, relative to gp
+.equ QUADRO, 0x1000         # 1st sector on the stack
 
-# ---- gancho: substitui "lb s5, 1402(gp)" + "jal relogio" no main ----
+# ---- hook: replaces "lb s5, 1402(gp)" + "jal relogio" in main ----
 volta_gancho:
     addi sp, sp, -16
     sw   ra, 12(sp)
     lb   s5, 1402(gp)
-    li   t0, 0x93000        # ESTADO de imagem.rs: nenhum envio em andamento
+    li   t0, 0x93000        # ESTADO of imagem.rs: no upload in progress
     sw   zero, 0(t0)
     jal  ra, confirmada
     bnez a0, 1f
     jal  ra, volta
 1:
-    li   t0, 0x51b4         # relogio (0x20005264, roda em RAM)
+    li   t0, 0x51b4         # relogio (0x20005264, runs in RAM)
     jalr ra, 0(t0)
     lw   ra, 12(sp)
     addi sp, sp, 16
     ret
 
 # ---- volta() ----
-# s0 = nosso banco, s1 = banco antigo, s2 = origem do 1º setor, s3 = buffer, s4 = página
+# s0 = our bank, s1 = old bank, s2 = source of the 1st sector, s3 = buffer, s4 = page
 volta:
     addi sp, sp, -32
     sw   ra, 28(sp)
@@ -94,12 +95,12 @@ volta:
 
     jal  ra, destrava
     j    tem_antigo
-# ---- destrava a flash; usa s4 ----
+# ---- unlocks the flash; uses s4 ----
 destrava:
     addi sp, sp, -16
     sw   ra, 12(sp)
-    li   a0, 0x05           # trava: bits BP do 1º registrador ou CMP do 2º
-    li   t0, 0x2000abec     # lê registrador de estado
+    li   a0, 0x05           # lock: BP bits of the 1st register or CMP of the 2nd
+    li   t0, 0x2000abec     # reads a status register
     jalr ra, 0(t0)
     andi s4, a0, 0x7C
     li   a0, 0x35
@@ -108,18 +109,18 @@ destrava:
     andi a0, a0, 0x40
     or   s4, s4, a0
     beqz s4, destravada
-    li   t0, 0x2000ac1c     # modelo da flash, que a rotina de destravar consulta
+    li   t0, 0x2000ac1c     # flash model, which the unlock routine consults
     jalr ra, 0(t0)
     sw   a0, 0x17c(zero)
-    li   t0, 0x1868         # destrava (0x20001918, roda em RAM)
+    li   t0, 0x1868         # unlock (0x20001918, runs in RAM)
     jalr ra, 0(t0)
 destravada:
     lw   ra, 12(sp)
     addi sp, sp, 16
     ret
-# ---- s0 = nosso banco, s1 = o outro ----
+# ---- s0 = our bank, s1 = the other one ----
 bancos:
-    li   t0, 0x80140104     # remapeamento: 0 = rodando do banco 0
+    li   t0, 0x80140104     # remapping: 0 = running from bank 0
     lhu  t1, 0(t0)
     li   s1, 0x40000
     li   s0, 0
@@ -140,21 +141,21 @@ tem_antigo:
     mv   a0, s2
     mv   a1, s1
     jal  ra, confere
-    beqz a0, sem_antigo     # não há antigo para voltar
-    mv   a0, s2             # a reserva já tem a marca certa
+    beqz a0, sem_antigo     # there is no old image to roll back to
+    mv   a0, s2             # the spare already has the right marker
     mv   a1, s3
     li   a2, 0x1000
     jal  ra, le
     j    regrava
 
 antigo_ok:
-    mv   a0, s1             # 1º setor inteiro, com a marca como está na flash
+    mv   a0, s1             # whole 1st sector, with the marker as it is in flash
     mv   a1, s3
     li   a2, 0x1000
     jal  ra, le
     lbu  t0, MARCA(s3)
     li   t1, ATIVO
-    beq  t0, t1, desativa   # já reativado numa vez anterior
+    beq  t0, t1, desativa   # already reactivated on an earlier boot
     sb   t1, MARCA(s3)
     li   t0, RESERVA
     add  s2, s0, t0
@@ -180,7 +181,7 @@ regrava:
     beqz a0, fim
 
     j    desativa
-sem_antigo:                 # nada íntegro no outro banco: esta imagem fica (está ativa) e se confirma
+sem_antigo:                 # nothing intact in the other bank: this image stays (it is active) and confirms itself
     jal  ra, marca_confirmada
     j    fim
 
@@ -202,7 +203,7 @@ fim:
     addi sp, sp, 32
     ret
 
-# ---- confirmada -> a0 = 1 se o CRC desta imagem está em CONFIRMA; a1 = esse CRC ----
+# ---- confirmada -> a0 = 1 if this image's CRC is in CONFIRMA; a1 = that CRC ----
 confirmada:
     addi sp, sp, -32
     sw   ra, 28(sp)
@@ -214,13 +215,13 @@ confirmada:
     mv   a1, sp
     li   a2, 4
     jal  ra, le
-    addi a0, s0, 0x18       # tamanho da imagem
+    addi a0, s0, 0x18       # image size
     addi a1, sp, 4
     li   a2, 4
     jal  ra, le
     lw   a0, 4(sp)
     add  a0, a0, s0
-    addi a0, a0, -4         # CRC no fim dela
+    addi a0, a0, -4         # CRC at its end
     addi a1, sp, 4
     li   a2, 4
     jal  ra, le
@@ -234,7 +235,7 @@ confirmada:
     addi sp, sp, 32
     ret
 
-# ---- confirma() -> a0 = 1 se deu certo. Só durante o teste: o antigo ativo e conferido ----
+# ---- confirma() -> a0 = 1 on success. Only during the trial: the old image active and verified ----
 confirma:
     addi sp, sp, -32
     sw   ra, 28(sp)
@@ -248,7 +249,7 @@ confirma:
     mv   s3, sp
     jal  ra, bancos
     jal  ra, destrava
-    # o antigo tem de estar inteiro e com a marca: é ele que liga se faltar energia aqui
+    # the old image must be intact and carry the marker: it is what boots if power fails here
     mv   a0, s1
     mv   a1, s1
     jal  ra, confere
@@ -260,10 +261,10 @@ confirma:
     lbu  t0, 0(s3)
     li   t1, ATIVO
     bne  t0, t1, so_marca
-    # registro de confirmação
+    # confirmation record
     jal  ra, marca_confirmada
     beqz a0, 9f
-    # nosso 1º setor, com a marca em branco; confere; marca
+    # our 1st sector, with a blank marker; verify; mark
     mv   a0, s0
     mv   a1, s3
     li   a2, 0x1000
@@ -276,7 +277,7 @@ confirma:
     mv   a0, s0
     jal  ra, ativa
     beqz a0, 9f
-    # agora os dois valem; desativa o antigo, sem apagar
+    # now both are valid; deactivate the old one, without erasing
     sb   zero, 0(s3)
     addi a0, s1, MARCA
     mv   a1, s3
@@ -284,7 +285,7 @@ confirma:
     jal  ra, programa
     li   a0, 1
     j    9f
-so_marca:                   # sem antigo ativo para garantir: basta esta imagem estar ativa
+so_marca:                   # no active old image to guarantee: it is enough for this image to be active
     addi a0, s0, MARCA
     mv   a1, s3
     li   a2, 1
@@ -306,7 +307,7 @@ so_marca:                   # sem antigo ativo para garantir: basta esta imagem 
     addi sp, sp, 32
     ret
 
-# ---- marca_confirmada: grava o CRC desta imagem em CONFIRMA -> a0 = confirmada() ----
+# ---- marca_confirmada: writes this image's CRC to CONFIRMA -> a0 = confirmada() ----
 marca_confirmada:
     addi sp, sp, -16
     sw   ra, 12(sp)
@@ -338,7 +339,7 @@ marca_confirmada:
     addi sp, sp, 16
     ret
 
-# ---- compara(a0 = setor) -> a0 = 1 se é igual ao buffer s3, fora a marca ----
+# ---- compara(a0 = sector) -> a0 = 1 if equal to buffer s3, marker aside ----
 compara:
     addi sp, sp, -288
     sw   ra, 284(sp)
@@ -372,7 +373,7 @@ compara:
     addi sp, sp, 288
     ret
 
-# ---- VIA 04 02 e 04 03: s1 = pacote; a palavra evita acionar sem querer ----
+# ---- VIA 04 02 and 04 03: s1 = packet; the keyword prevents triggering by accident ----
 pede_confirma:
     li   t1, 0x4D4953       # 'S' 'I' 'M'
     jal  ra, palavra
@@ -389,7 +390,7 @@ pede_volta:
 1:  sb   a0, 2(s1)
     li   t0, 0x2001b9f0
     jr   t0
-palavra:                    # a0 = 0 se os bytes 2-4 são t1
+palavra:                    # a0 = 0 if bytes 2-4 equal t1
     lbu  a0, 2(s1)
     lbu  t0, 3(s1)
     slli t0, t0, 8
@@ -400,7 +401,7 @@ palavra:                    # a0 = 0 se os bytes 2-4 são t1
     xor  a0, a0, t1
     snez a0, a0
     ret
-voltou:                     # a0 = 0 se esta imagem ficou desativada
+voltou:                     # a0 = 0 if this image ended up deactivated
     addi sp, sp, -32
     sw   ra, 28(sp)
     sw   s0, 24(sp)
@@ -418,14 +419,14 @@ voltou:                     # a0 = 0 se esta imagem ficou desativada
     addi sp, sp, 32
     ret
 
-# ---- grava_setor(a0 = endereço), dados em s3; a marca fica em branco (0xFF) ----
+# ---- grava_setor(a0 = address), data in s3; the marker is left blank (0xFF) ----
 grava_setor:
     addi sp, sp, -16
     sw   ra, 12(sp)
     sw   s0, 8(sp)
     mv   s0, a0
     mv   a1, a0
-    li   a0, 0x20           # apagar setor de 4 KB
+    li   a0, 0x20           # erase 4 KB sector
     li   a2, 1
     li   a3, 0
     li   a4, 0
@@ -447,7 +448,7 @@ grava_setor:
     addi sp, sp, 16
     ret
 
-# ---- ativa(a0 = base do setor) grava a marca -> a0 = 1 se ficou 0x4B ----
+# ---- ativa(a0 = sector base) writes the marker -> a0 = 1 if it ended up 0x4B ----
 ativa:
     addi sp, sp, -16
     sw   ra, 12(sp)
@@ -467,8 +468,8 @@ ativa:
     addi sp, sp, 16
     ret
 
-# ---- confere(a0 = onde está o 1º setor, a1 = banco) -> a0 = 1 se o CRC32 é o esperado ----
-# A marca conta como 0x4B, como no firmware. s0 setor, s1 banco, s2 posição, s3 fim, s4 crc
+# ---- confere(a0 = where the 1st sector is, a1 = bank) -> a0 = 1 if the CRC32 is the expected one ----
+# The marker counts as 0x4B, as in the firmware. s0 sector, s1 bank, s2 position, s3 end, s4 crc
 confere:
     addi sp, sp, -304
     sw   ra, 300(sp)
@@ -479,7 +480,7 @@ confere:
     sw   s4, 280(sp)
     mv   s0, a0
     mv   s1, a1
-    addi a0, a0, 0x18       # tamanho da imagem, CRC incluído
+    addi a0, a0, 0x18       # image size, CRC included
     mv   a1, sp
     li   a2, 4
     jal  ra, le
@@ -494,7 +495,7 @@ confere:
     li   a2, 4
     jal  ra, le
     lw   t0, 0(sp)
-    sw   t0, 272(sp)        # o CRC guardado na própria imagem
+    sw   t0, 272(sp)        # the CRC stored in the image itself
     li   s2, 0
     li   s4, -1
 2:
@@ -510,7 +511,7 @@ confere:
     li   t0, ATIVO
     sb   t0, MARCA(sp)
 4:
-    sub  t0, s3, s2         # bytes desta página
+    sub  t0, s3, s2         # bytes in this page
     li   t1, 256
     bleu t0, t1, 5f
     mv   t0, t1
@@ -553,9 +554,9 @@ nao:
     addi sp, sp, 304
     ret
 
-# ---- primitivas, pelas rotinas do próprio firmware que já rodam em RAM ----
-# Não usam as de cima (0x2000ace0/0x2000ad44): essas podem esperar o rádio.
-le:                         # (endereço, destino, tamanho)
+# ---- primitives, via the firmware's own routines that already run in RAM ----
+# They do not use the ones above (0x2000ace0/0x2000ad44): those may wait on the radio.
+le:                         # (address, destination, size)
     mv   a5, a2
     mv   a4, a1
     li   a3, 1
@@ -564,7 +565,7 @@ le:                         # (endereço, destino, tamanho)
     li   a0, 0x3B
     li   t0, 0x1294
     j    chama
-programa:                   # (endereço, origem, tamanho), sem cruzar página
+programa:                   # (address, source, size), without crossing a page
     mv   a4, a2
     mv   a3, a1
     li   a2, 1
@@ -582,10 +583,10 @@ chama:
     addi sp, sp, 16
     ret
 
-# ---- portas na entrada de "apagar setor" e "gravar página" do firmware ----
-# Só deixam passar atualização de firmware (abaixo de 0x80000) e só se esta imagem ainda é a ativa,
-# ou seja, se não houve volta. Assim a config nunca muda, o antigo reativado não pode ser apagado e,
-# sem volta possível, ainda dá para instalar outro firmware pelo cabo.
+# ---- gates at the entry of the firmware's "erase sector" and "write page" ----
+# They only let firmware updates through (below 0x80000), and only if this image is still the active
+# one, i.e. if no rollback happened. This way the config never changes, the reactivated old image
+# cannot be erased and, when no rollback is possible, another firmware can still be installed over cable.
 porta_apaga:
     addi sp, sp, -32
     sw   ra, 28(sp)
@@ -593,7 +594,7 @@ porta_apaga:
     lw   ra, 28(sp)
     addi sp, sp, 32
     beqz t0, 1f
-    addi sp, sp, -16        # as duas instruções que a porta substituiu
+    addi sp, sp, -16        # the two instructions the gate replaced
     sw   s0, 8(sp)
     li   t0, 0x2000ad48
     jr   t0
@@ -611,7 +612,7 @@ porta_grava:
     jr   t0
 1:  ret
 
-# ---- pode: a0 = endereço -> t0 = 1 se passa; preserva a0-a2; usa 0-23(sp) de quem chama ----
+# ---- pode: a0 = address -> t0 = 1 if allowed; preserves a0-a2; uses 0-23(sp) of the caller ----
 pode:
     sw   ra, 0(sp)
     sw   a0, 4(sp)
@@ -626,7 +627,7 @@ pode:
     li   a0, 0x40000 + MARCA
 2:  addi a1, sp, 16
     li   a2, 1
-    jal  ra, le             # pela flash, não pelo endereço mapeado, que pode estar em cache
+    jal  ra, le             # through the flash, not the mapped address, which may be cached
     lbu  t0, 16(sp)
     addi t0, t0, -ATIVO
     seqz t0, t0
@@ -638,32 +639,32 @@ pode:
     lw   ra, 0(sp)
     ret
 
-# ---- no lugar de ler a config: padrões na RAM ----
-# Entra depois do laço que põe nos padrões os códigos de Fn e dos atalhos do protocolo VIA em uso
-# (sem ele a tecla Fn não funciona) e copia os padrões para as tabelas em uso. Depois aproveita a última
-# config que o V0105 salvou: luzes, fileira F e tela. Só lê a flash.
+# ---- in place of reading the config: defaults in RAM ----
+# Entered after the loop that sets the defaults for the Fn codes and the VIA-protocol shortcuts in use
+# (without it the Fn key does not work) and copies the defaults into the tables in use. Then it reuses the
+# last config the V0105 saved: lighting, F row and screen. It only reads flash.
 padroes:
-    addi a0, gp, -2048      # camadas 0, 2 e 3
+    addi a0, gp, -2048      # layers 0, 2 and 3
     addi a1, gp, -196
     jal  ra, camada
     addi a1, gp, 284
     jal  ra, camada
     addi a1, gp, 524
     jal  ra, camada
-    addi a0, gp, -1808      # camada 1 (Fn)
+    addi a0, gp, -1808      # layer 1 (Fn)
     addi a1, gp, 44
     jal  ra, camada
-    addi a0, gp, -1152      # luz por tecla
+    addi a0, gp, -1152      # per-key lighting
     addi a1, gp, -596
     li   a2, 384
     jal  ra, copia
-    li   t0, 0xFF           # F1-F12 sozinhas = multimídia, como o usuário usava; com Fn = F1-F12
+    li   t0, 0xFF           # F1-F12 alone = media keys, as the user used them; with Fn = F1-F12
     sb   t0, CONFIG+27(gp)
     jal  ra, config_antiga
     jal  ra, carrega_salvo
-    li   t0, 0x200102b0     # fim da rotina original, que devolve os registradores
+    li   t0, 0x200102b0     # end of the original routine, which restores the registers
     jr   t0
-# ---- config_antiga: registros de 48 bytes em 0x83000, o último vale; livres começam com FFFFFFFF ----
+# ---- config_antiga: 48-byte records at 0x83000, the last one counts; free ones start with FFFFFFFF ----
 config_antiga:
     addi sp, sp, -80
     sw   ra, 76(sp)
@@ -683,37 +684,37 @@ config_antiga:
     j    1b
 2:  addi s0, s0, -48
     li   t0, 0x83000
-    bltu s0, t0, 9f         # nenhum
+    bltu s0, t0, 9f         # none
     mv   a0, s0
     mv   a1, sp
     li   a2, 48
     jal  ra, le
-    # só vale se os campos conhecidos fizerem sentido
+    # only counts if the known fields make sense
     lbu  t0, 0(sp)
     bnez t0, 9f
-    lbu  t0, 1(sp)          # efeito
+    lbu  t0, 1(sp)          # effect
     li   t1, 19
     bgeu t0, t1, 9f
     li   t1, 10
-    lbu  t0, 2(sp)          # brilho e velocidade, 0-9
+    lbu  t0, 2(sp)          # brightness and speed, 0-9
     bgeu t0, t1, 9f
     lbu  t0, 3(sp)
     bgeu t0, t1, 9f
-    lbu  t0, 27(sp)         # fileira F: 0 ou FF
+    lbu  t0, 27(sp)         # F row: 0 or FF
     beqz t0, 3f
     li   t1, 0xFF
     bne  t0, t1, 9f
-3:  lbu  t0, 33(sp)         # modo da tela
+3:  lbu  t0, 33(sp)         # screen mode
     li   t1, 3
     bgeu t0, t1, 9f
-    lbu  t0, 34(sp)         # contagens: 1 ou mais, até 90 no total
+    lbu  t0, 34(sp)         # counts: 1 or more, up to 90 in total
     lbu  t1, 46(sp)
     beqz t0, 9f
     beqz t1, 9f
     add  t0, t0, t1
     li   t1, 90
     bltu t1, t0, 9f
-    lbu  t0, 43(sp)         # atraso
+    lbu  t0, 43(sp)         # delay
     lbu  t1, 44(sp)
     slli t1, t1, 8
     or   t0, t0, t1
@@ -736,7 +737,7 @@ config_antiga:
     ret
 camada:
     li   a2, 240
-copia:                      # preserva a0
+copia:                      # preserves a0
     mv   t1, a0
 1:  lbu  t0, 0(t1)
     sb   t0, 0(a1)
@@ -746,7 +747,7 @@ copia:                      # preserva a0
     bnez a2, 1b
     ret
 
-# ---- comando VIA 0x03; s1 = pacote, ra já salvo pelo tratador ----
+# ---- VIA command 0x03; s1 = packet, ra already saved by the handler ----
 le_flash:
     lbu  a0, 1(s1)
     lbu  t0, 2(s1)
@@ -764,27 +765,27 @@ le_flash:
     bltu t1, t0, recusa
     addi a1, s1, 5
     jal  ra, le
-    li   t0, 0x2001b9f0     # fim comum: envia a resposta
+    li   t0, 0x2001b9f0     # common exit: sends the response
     jr   t0
 recusa:
-    li   t0, 0x2001bdc4     # "comando não tratado"
+    li   t0, 0x2001bdc4     # "command not handled"
     jr   t0
 
-# ==== Ajustes salvos (v8) ====
-# Dois setores alternados. Registro: 'G' '8' '7' 'S', versão 1, 0, tamanho (2), sequência (4), CRC32 (4),
-# e os dados (os trechos da tabela, em ordem). CRC sobre os bytes 4-11 e os dados, sem inversão no fim.
-# O cabeçalho é gravado por último: corte no meio = setor sem cabeçalho = ignorado.
+# ==== Saved settings (v8) ====
+# Two alternating sectors. Record: 'G' '8' '7' 'S', version 1, 0, size (2), sequence (4), CRC32 (4),
+# and the data (the table's chunks, in order). CRC over bytes 4-11 and the data, without final inversion.
+# The header is written last: a cut in the middle = sector without a header = ignored.
 .equ SALVO_A, 0xC0000
 .equ SALVO_B, 0xC1000
 .equ DADOS, 1920
 .equ MAGICO, 0x53373847     # 'G' '8' '7' 'S'
-.equ FORMATO, 0x07800001    # versão 1, 0, tamanho 1920
-.equ ESTADO_ENVIO, 0x93000  # imagem.rs: envio de imagens em andamento
+.equ FORMATO, 0x07800001    # version 1, 0, size 1920
+.equ ESTADO_ENVIO, 0x93000  # imagem.rs: image upload in progress
 .equ MACROS, 0x80E94        # gp + 1684, 512 bytes
-.equ TECLAS, 0x8073C        # gp - 196, 4 camadas de 240 bytes
+.equ TECLAS, 0x8073C        # gp - 196, 4 layers of 240 bytes
 .equ RAM_CONFIG, 0x80520    # gp - 736
 
-# ---- crc_ram(a0 = início, a1 = tamanho, a2 = crc) -> a0 ----
+# ---- crc_ram(a0 = start, a1 = size, a2 = crc) -> a0 ----
 crc_ram:
     la   t4, tabela
     add  a1, a1, a0
@@ -808,7 +809,7 @@ crc_ram:
 2:  mv   a0, a2
     ret
 
-# ---- crc_flash(a0 = endereço, a1 = tamanho, a2 = crc) -> a0 ----
+# ---- crc_flash(a0 = address, a1 = size, a2 = crc) -> a0 ----
 crc_flash:
     addi sp, sp, -288
     sw   ra, 284(sp)
@@ -844,7 +845,7 @@ crc_flash:
     addi sp, sp, 288
     ret
 
-# ---- valida(a0 = setor) -> a0 = 1 se o registro é íntegro, a1 = sequência ----
+# ---- valida(a0 = sector) -> a0 = 1 if the record is intact, a1 = sequence ----
 valida:
     addi sp, sp, -32
     sw   ra, 28(sp)
@@ -879,7 +880,7 @@ valida:
     addi sp, sp, 32
     ret
 
-# ---- acha_salvo -> a0 = setor do registro íntegro mais novo (0 = nenhum), a1 = sequência ----
+# ---- acha_salvo -> a0 = sector of the newest intact record (0 = none), a1 = sequence ----
 acha_salvo:
     addi sp, sp, -16
     sw   ra, 12(sp)
@@ -907,7 +908,7 @@ acha_salvo:
     addi sp, sp, 16
     ret
 
-# ---- grava_trecho(a0 = destino, a1 = origem na RAM, a2 = tamanho), sem cruzar página ----
+# ---- grava_trecho(a0 = destination, a1 = source in RAM, a2 = size), without crossing a page ----
 grava_trecho:
     addi sp, sp, -32
     sw   ra, 28(sp)
@@ -940,7 +941,7 @@ grava_trecho:
     addi sp, sp, 32
     ret
 
-# ---- igual_salvo(a0 = setor) -> a0 = 1 se os dados salvos ali são iguais aos da RAM agora ----
+# ---- igual_salvo(a0 = sector) -> a0 = 1 if the data saved there equals the current RAM data ----
 igual_salvo:
     addi sp, sp, -352
     sw   ra, 284(sp)
@@ -948,16 +949,16 @@ igual_salvo:
     sw   s1, 276(sp)
     sw   s2, 272(sp)
     sw   s3, 268(sp)
-    addi s0, a0, 16         # posição na flash
-    addi a0, sp, 288        # a config como se salva: só os campos de ajuste
+    addi s0, a0, 16         # position in flash
+    addi a0, sp, 288        # the config as it is saved: only the adjustable fields
     jal  ra, config_mascarada
     la   s1, trechos
-1:  lw   s2, 0(s1)          # posição na RAM
+1:  lw   s2, 0(s1)          # position in RAM
     beqz s2, 7f
     li   t0, RAM_CONFIG
     bne  s2, t0, 6f
     addi s2, sp, 288
-6:  lw   s3, 4(s1)          # bytes que faltam deste trecho
+6:  lw   s3, 4(s1)          # bytes remaining in this chunk
     addi s1, s1, 8
 2:  beqz s3, 1b
     li   a2, 256
@@ -990,9 +991,9 @@ igual_salvo:
     addi sp, sp, 352
     ret
 
-# ---- config_mascarada(a0 = destino de 64 bytes): a config da RAM só com os campos de ajuste ----
-# (os que carrega_salvo pode aplicar); os outros vão como 0. Assim hora, protocolo VIA e bytes
-# desconhecidos nem entram no registro, e "igual ao salvo" não depende deles.
+# ---- config_mascarada(a0 = 64-byte destination): the RAM config with only the adjustable fields ----
+# (the ones carrega_salvo may apply); the others go as 0. This way time, the VIA protocol and unknown
+# bytes never enter the record, and "equal to saved" does not depend on them.
 config_mascarada:
     addi t3, gp, CONFIG
     li   t4, 0
@@ -1013,9 +1014,9 @@ config_mascarada:
     bltu t4, t1, 1b
     ret
 
-# ---- salva -> a0 = 0 feito / 3 não conferiu; a1 = sequência; a2 = 1 se já estava salvo ----
-# Se a RAM é igual ao registro mais novo, não grava nada (poupa a flash). Senão grava no outro setor;
-# o mais novo continua valendo até este conferir. Ordem: apaga, dados, cabeçalho por último.
+# ---- salva -> a0 = 0 done / 3 failed verification; a1 = sequence; a2 = 1 if already saved ----
+# If RAM equals the newest record, nothing is written (saves flash wear). Otherwise it writes to the other
+# sector; the newest keeps counting until this one verifies. Order: erase, data, header last.
 salva:
     addi sp, sp, -112
     sw   ra, 44(sp)
@@ -1024,11 +1025,11 @@ salva:
     sw   s2, 32(sp)
     sw   s3, 28(sp)
     sw   s4, 24(sp)
-    addi a0, sp, 48         # sp+48..111: a config como se salva
+    addi a0, sp, 48         # sp+48..111: the config as it is saved
     jal  ra, config_mascarada
     jal  ra, acha_salvo
-    mv   s0, a0             # setor do mais novo, 0 = nenhum
-    mv   s1, a1             # sequência dele
+    mv   s0, a0             # sector of the newest, 0 = none
+    mv   s1, a1             # its sequence
     beqz s0, 1f
     mv   a0, s0
     jal  ra, igual_salvo
@@ -1040,12 +1041,12 @@ salva:
 1:  jal  ra, destrava       # usa s4
     li   t0, SALVO_A
     beq  s0, t0, 2f
-    li   s0, SALVO_A        # o mais novo é o B, ou não há: grava no A
+    li   s0, SALVO_A        # the newest is B, or there is none: write to A
     j    3f
 2:  li   s0, SALVO_B
 3:  addi s1, s1, 1
     mv   a1, s0
-    li   a0, 0x20           # apagar o setor
+    li   a0, 0x20           # erase the sector
     li   a2, 1
     li   a3, 0
     li   a4, 0
@@ -1063,7 +1064,7 @@ salva:
     addi t0, s0, 16
     sw   t0, 20(sp)
     la   s3, trechos
-4:  lw   s4, 0(s3)          # origem na RAM (a config vem da cópia mascarada)
+4:  lw   s4, 0(s3)          # source in RAM (the config comes from the masked copy)
     beqz s4, 5f
     li   t0, RAM_CONFIG
     bne  s4, t0, 6f
@@ -1082,7 +1083,7 @@ salva:
     addi s3, s3, 8
     j    4b
 5:  sw   s2, 12(sp)
-    mv   a0, s0             # cabeçalho por último
+    mv   a0, s0             # header last
     mv   a1, sp
     li   a2, 16
     jal  ra, programa
@@ -1105,10 +1106,10 @@ salva:
     addi sp, sp, 112
     ret
 
-# ---- ao ligar (no fim de padroes): aplica o registro salvo, se houver ----
-# Config: só os campos conhecidos e com valor válido (aplica_config); o resto da config salva (hora,
-# protocolo VIA no byte 49, bytes desconhecidos) nunca volta para a RAM. Os outros trechos vão inteiros:
-# o CRC garante que são os que foram salvos. Sem registro íntegro, tudo fica como nas versões anteriores.
+# ---- at power-on (at the end of padroes): applies the saved record, if any ----
+# Config: only known fields with a valid value (aplica_config); the rest of the saved config (time,
+# VIA protocol at byte 49, unknown bytes) never goes back to RAM. The other chunks go in whole:
+# the CRC guarantees they are what was saved. With no intact record, everything stays as in earlier versions.
 carrega_salvo:
     addi sp, sp, -96
     sw   ra, 92(sp)
@@ -1133,7 +1134,7 @@ carrega_salvo:
     jal  ra, le
     addi s1, s1, 8
     j    1b
-5:  li   a0, 0x8A000        # nada salvo: as macros que estão na flash (o 1º registro, como antes)
+5:  li   a0, 0x8A000        # nothing saved: the macros that are in flash (the 1st record, as before)
     li   a1, MACROS
     li   a2, 512
     jal  ra, le
@@ -1143,13 +1144,13 @@ carrega_salvo:
     addi sp, sp, 96
     ret
 
-# ---- aplica_config(a0 = os 64 bytes salvos): campo a campo, só o que for válido ----
+# ---- aplica_config(a0 = the 64 saved bytes): field by field, only what is valid ----
 aplica_config:
     addi t3, gp, CONFIG
     la   t2, limites
-1:  lbu  t0, 0(t2)          # posição; 0 = fim
+1:  lbu  t0, 0(t2)          # position; 0 = end
     beqz t0, 3f
-    lbu  t1, 1(t2)          # maior valor aceito
+    lbu  t1, 1(t2)          # highest accepted value
     addi t2, t2, 2
     add  t4, a0, t0
     lbu  t4, 0(t4)
@@ -1157,18 +1158,18 @@ aplica_config:
     add  t5, t3, t0
     sb   t4, 0(t5)
     j    1b
-3:  lbu  t4, 1(a0)          # efeito: 0-18 ou 0x55 (cor por tecla)
+3:  lbu  t4, 1(a0)          # effect: 0-18 or 0x55 (per-key color)
     li   t1, 19
     bltu t4, t1, 4f
     li   t1, 0x55
     bne  t4, t1, 5f
 4:  sb   t4, 1(t3)
-5:  lbu  t4, 27(a0)         # fileira F: 0 ou FF
+5:  lbu  t4, 27(a0)         # F row: 0 or FF
     beqz t4, 6f
     li   t1, 0xFF
     bne  t4, t1, 7f
 6:  sb   t4, 27(t3)
-7:  lbu  t4, 33(a0)         # tela: modo, contagens e atraso, só juntos
+7:  lbu  t4, 33(a0)         # screen: mode, counts and delay, only together
     li   t1, 3
     bgeu t4, t1, 9f
     lbu  t0, 34(a0)
@@ -1193,7 +1194,7 @@ aplica_config:
     sb   t5, 44(t3)
 9:  ret
 
-# ---- VIA 04 23 a 04 26 (tela.rs manda para cá); s1 = pacote, s2-s4 e ra já salvos ----
+# ---- VIA 04 23 to 04 26 (tela.rs forwards here); s1 = packet, s2-s4 and ra already saved ----
 ajustes_via:
     lbu  t0, 1(s1)
     li   t1, 0x23
@@ -1208,7 +1209,7 @@ ajustes_via:
     beq  t0, t1, pede_firmware
     li   t1, 0x28
     beq  t0, t1, pede_bateria
-    li   t0, 0x2001bdc4     # "comando não tratado"
+    li   t0, 0x2001bdc4     # "command not handled"
     jr   t0
 aj_recusa:
     li   a0, 1
@@ -1217,7 +1218,7 @@ aj_resp:
     li   t0, 0x2001b9f0
     jr   t0
 
-# 04 28 -> 5 bateria em % (0-100), 6 carga: 0 descarregando, 1 carregando, 2 cheia. Só lê.
+# 04 28 -> 5 battery in % (0-100), 6 charge: 0 discharging, 1 charging, 2 full. Read-only.
 pede_bateria:
     lbu  t0, 1068(gp)
     sb   t0, 5(s1)
@@ -1244,8 +1245,8 @@ pede_salva:                 # 04 23 'S' 'A' 'V'
     sb   a1, 8(s1)
     j    aj_resp
 
-pede_estado:                # 04 24 -> 5 = 0 nada / 1 setor A / 2 setor B, 6-9 sequência, 10 formato,
-    jal  ra, acha_salvo     #   11-12 tamanho dos dados, 13 = 1 se a RAM é igual ao salvo
+pede_estado:                # 04 24 -> 5 = 0 none / 1 sector A / 2 sector B, 6-9 sequence, 10 format,
+    jal  ra, acha_salvo     #   11-12 data size, 13 = 1 if RAM equals the saved data
     mv   s2, a0
     li   t0, 0
     beqz a0, 1f
@@ -1275,15 +1276,15 @@ pede_estado:                # 04 24 -> 5 = 0 nada / 1 setor A / 2 setor B, 6-9 s
     li   a0, 0
     j    aj_resp
 
-pede_apaga:                 # 04 25 'A' 'P' 'G': apaga os dois setores; ao religar, os padrões
+pede_apaga:                 # 04 25 'A' 'P' 'G': erases both sectors; on power-up, the defaults
     li   t1, 0x475041
     jal  ra, palavra
     bnez a0, aj_recusa
     li   t0, ESTADO_ENVIO
     lw   t0, 0(t0)
     bnez t0, aj_recusa
-    jal  ra, destrava       # usa s4 (o tratador o devolve)
-    jal  ra, acha_salvo     # o mais velho primeiro: um corte no meio deixa o mais novo, nunca o velho
+    jal  ra, destrava       # uses s4 (the handler restores it)
+    jal  ra, acha_salvo     # oldest first: a cut in the middle leaves the newest, never the old one
     li   s2, SALVO_A
     li   s3, SALVO_B
     bne  a0, s2, 1f
@@ -1304,12 +1305,13 @@ pede_apaga:                 # 04 25 'A' 'P' 'G': apaga os dois setores; ao relig
     li   a0, 0
     j    aj_resp
 
-# 04 27 -> 5 estado: bit 0 esta imagem ativa, bit 1 confirmada, bit 2 outro banco com firmware íntegro,
-#   bit 3 outro banco ativo; 6 banco desta (0 ou 4 = 0x40000); 7-10 CRC32 desta; 11-14 CRC32 do outro
-#   (0 se não íntegro). Só lê. Atualizar só faz efeito com o bit 0; e só é seguro com o bit 1 ou sem o 2.
+# 04 27 -> 5 state: bit 0 this image active, bit 1 confirmed, bit 2 other bank has intact firmware,
+#   bit 3 other bank active; 6 bank of this image (0 or 4 = 0x40000); 7-10 CRC32 of this one; 11-14 CRC32
+#   of the other (0 if not intact). Read-only. Updating only takes effect with bit 0; and is only safe with
+#   bit 1 or without bit 2.
 pede_firmware:
     addi sp, sp, -16
-    mv   s3, s1             # pacote (bancos muda s0 e s1)
+    mv   s3, s1             # packet (bancos changes s0 and s1)
     li   s4, 0
     jal  ra, bancos
     srli t0, s0, 16
@@ -1359,7 +1361,7 @@ pede_firmware:
     addi sp, sp, 16
     li   a0, 0
     j    aj_resp
-poe32:                      # a1 -> 4 bytes em a0, o baixo primeiro
+poe32:                      # a1 -> 4 bytes at a0, low byte first
     sb   a1, 0(a0)
     srli a1, a1, 8
     sb   a1, 1(a0)
@@ -1369,7 +1371,7 @@ poe32:                      # a1 -> 4 bytes em a0, o baixo primeiro
     sb   a1, 3(a0)
     ret
 
-pede_hora:                  # 04 26 seg min hora dia_semana dia mês ano (BCD, como na config 35-41)
+pede_hora:                  # 04 26 sec min hour weekday day month year (BCD, as in config 35-41)
     la   t2, hora_min
     la   t3, hora_max
     li   t4, 0
@@ -1396,17 +1398,17 @@ pede_hora:                  # 04 26 seg min hora dia_semana dia mês ano (BCD, c
     addi t4, t4, 1
     li   t5, 7
     bltu t4, t5, 2b
-    li   t0, 0x20011cb8     # grava a hora da config no relógio do chip, como o firmware faz
+    li   t0, 0x20011cb8     # writes the config's time into the chip's clock, as the firmware does
     jalr ra, 0(t0)
     li   a0, 0
     j    aj_resp
 
-# ---- VIA 0x0E, 0x0F, 0x10 (macros) e 0x12 (teclas) pela RAM, que é o que vale e o que se salva ----
-# Pedido: 1-2 posição (byte alto primeiro), 3 tamanho (até 28), dados a partir do byte 4.
+# ---- VIA 0x0E, 0x0F, 0x10 (macros) and 0x12 (keys) through RAM, which is what counts and what gets saved ----
+# Request: 1-2 position (high byte first), 3 size (up to 28), data from byte 4.
 via_fim:
     li   t0, 0x2001b9f0
     jr   t0
-posicao:                    # a4 = limite -> a0 posição, a1 tamanho; fora do limite, só responde
+posicao:                    # a4 = limit -> a0 position, a1 size; out of limit, just responds
     lbu  a0, 1(s1)
     lbu  t0, 2(s1)
     slli a0, a0, 8
@@ -1461,22 +1463,22 @@ hora_min:
     .byte 0, 0, 0, 0, 1, 1, 0
 hora_max:
     .byte 0x59, 0x59, 0x23, 6, 0x31, 0x12, 0x99
-assinatura:                 # marca no arquivo: imagem com volta genérica (para quem for gravar conferir)
+assinatura:                 # marker in the file: image with generic rollback (for whoever flashes to check)
     .ascii "GMK87-AB1"
 .balign 4
-trechos:                    # o que se salva: endereço na RAM e tamanho
-    .word RAM_CONFIG, 64    # config (gp - 736), só os campos de ajuste (config_mascarada)
-    .word 0x805AC, 384      # cor por tecla (gp - 596)
-    .word TECLAS, 960       # 4 camadas
+trechos:                    # what gets saved: RAM address and size
+    .word RAM_CONFIG, 64    # config (gp - 736), only the adjustable fields (config_mascarada)
+    .word 0x805AC, 384      # per-key color (gp - 596)
+    .word TECLAS, 960       # 4 layers
     .word MACROS, 512       # macros
     .word 0, 0
 
-campos:                     # luzes (1-8), fileira F (27), LED grande (28, 29, 31, 32), tela; 0 = fim
+campos:                     # lighting (1-8), F row (27), big LED (28, 29, 31, 32), screen; 0 = end
     .byte 1, 2, 3, 4, 5, 6, 7, 8, 27, 28, 29, 31, 32, 33, 34, 43, 44, 46, 0
 .balign 4
-mascara:                    # campos de ajuste da config: 1-9, 27-29, 31-34, 43, 44, 46, 47
+mascara:                    # adjustable config fields: 1-9, 27-29, 31-34, 43, 44, 46, 47
     .word 0xB80003FE, 0x0000D807
-limites:                    # aplica_config: posição e maior valor aceito; 0 = fim
+limites:                    # aplica_config: position and highest accepted value; 0 = end
     .byte 2, 9, 3, 9, 4, 255, 5, 255, 6, 255, 7, 255, 8, 255, 9, 255
     .byte 28, 6, 29, 9, 31, 255, 32, 255, 47, 255, 0
 .balign 4

@@ -1,9 +1,9 @@
-//! Página "Extras": teste de teclas, typing test e minigames.
+//! "Extras" page: key test, typing test and minigames.
 //!
-//! Teste de teclas: com a página aberta, cada tecla apertada aparece afundada no desenho. Com
-//! "Testar teclado", as teclas já testadas ficam verdes no desenho e, com o firmware do projeto
-//! que acende tecla por tecla (v6 em diante), também no teclado. Testadas todas, o desenho e o
-//! teclado fazem um arco-íris e as luzes voltam a ser as de antes.
+//! Key test: with the page open, each pressed key shows as sunken in the drawing. With
+//! "Testar teclado" (test keyboard), keys already tested turn green in the drawing and, with the
+//! project firmware that lights keys one by one (v6 onward), on the keyboard too. Once all are
+//! tested, the drawing and the keyboard play a rainbow and the lights return to what they were.
 
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
@@ -16,7 +16,7 @@ use crate::i18n::t;
 use crate::worker::Conn;
 use crate::{board, keycodes, keyhook, theme, tr};
 
-/// Abas da página "Extras".
+/// Tabs of the "Extras" page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExtrasTab {
     KeyTest,
@@ -24,38 +24,38 @@ pub enum ExtrasTab {
     Games,
 }
 
-/// Quanto dura o arco-íris do fim do teste.
+/// How long the end-of-test rainbow lasts.
 const CELEBRATION: Duration = Duration::from_secs(5);
-/// Efeito "Onda", em arco-íris, para o fim do teste no teclado.
+/// "Onda" (wave) effect, in rainbow, for the end of the test on the keyboard.
 const WAVE: u8 = 1;
-/// Cor das teclas ainda não testadas e das testadas, no teclado.
+/// Color of untested and tested keys, on the keyboard.
 const UNTESTED: [u8; 3] = [40, 40, 40];
 const TESTED: [u8; 3] = [0, 255, 40];
 
-/// Códigos do botão giratório: apertar, girar para a direita e para a esquerda.
+/// Rotary knob codes: press, turn right and turn left.
 const KNOB_PRESS: u16 = 0xA8;
 const KNOB_UP: u16 = 0xA9;
 const KNOB_DOWN: u16 = 0xAA;
 
 #[derive(Default)]
 pub struct KeyTest {
-    /// Gancho do teclado ligado (e o erro, se não ligou).
+    /// Keyboard hook installed (and the error, if it failed to install).
     hooked: bool,
     pub hook_error: Option<String>,
-    /// Teclas apertadas agora (posições).
+    /// Keys pressed right now (positions).
     pub held: BTreeSet<u8>,
-    /// Giro do botão: para onde vai e onde está no desenho (radianos).
+    /// Knob rotation: where it is heading and where it is in the drawing (radians).
     knob_target: f32,
     pub knob_angle: f32,
     last_frame: Option<Instant>,
-    /// Última tecla e quantas foram apertadas na página.
+    /// Last key and how many were pressed on the page.
     last: Option<u16>,
     presses: u32,
-    /// Modo de teste: quando começou e o que já foi testado.
+    /// Test mode: when it started and what has been tested so far.
     started: Option<Instant>,
     tested: BTreeSet<u8>,
     knob: [bool; 3],
-    /// Fim do teste: quando começou o arco-íris e quanto tempo o teste levou.
+    /// End of the test: when the rainbow started and how long the test took.
     finished: Option<(Instant, Duration)>,
 }
 
@@ -65,8 +65,8 @@ impl KeyTest {
     }
 }
 
-/// Teclas que o teste cobre: todas as desenhadas menos o Fn (o computador não o recebe) e o
-/// botão giratório, que tem os três movimentos à parte.
+/// Keys the test covers: all the drawn ones except Fn (the computer never receives it) and the
+/// rotary knob, whose three motions are handled separately.
 fn testable() -> impl Iterator<Item = u8> {
     board::keys()
         .iter()
@@ -74,7 +74,7 @@ fn testable() -> impl Iterator<Item = u8> {
         .filter(|&p| p != board::FN && p != board::KNOB)
 }
 
-/// Arco-íris andando da esquerda para a direita.
+/// Rainbow moving from left to right.
 fn rainbow(x: f32, t: f32) -> Color32 {
     let h = (x / board::WIDTH_KEYS - t * 0.6).rem_euclid(1.0);
     let c = egui::ecolor::Hsva::new(h, 1.0, 1.0, 1.0);
@@ -82,9 +82,10 @@ fn rainbow(x: f32, t: f32) -> Color32 {
 }
 
 impl GmkApp {
-    /// Liga o gancho do teclado só com a aba de teste aberta; ao sair, desliga e devolve as luzes.
+    /// Installs the keyboard hook only while the test tab is open; on leaving, removes it and
+    /// restores the lights.
     pub fn sync_key_hook(&mut self, ctx: &egui::Context) {
-        // Toda página com o teclado desenhado mostra as teclas apertadas e o botão girando.
+        // Every page with the drawn keyboard shows the pressed keys and the knob turning.
         let want = matches!(self.page, crate::app::Page::Lights | crate::app::Page::Keys)
             || (self.page == crate::app::Page::Extras && self.extras_tab == ExtrasTab::KeyTest);
         if want && !self.key_test.hooked {
@@ -109,7 +110,7 @@ impl GmkApp {
         }
     }
 
-    /// O botão do desenho gira suave até o ângulo do de verdade.
+    /// The drawn knob turns smoothly to the real knob's angle.
     fn turn_knob(&mut self, ctx: &egui::Context) {
         let now = Instant::now();
         let dt = self
@@ -127,7 +128,7 @@ impl GmkApp {
         }
     }
 
-    /// Preto ou branco, para o teclado desenhado.
+    /// Black or white, for the drawn keyboard.
     pub fn board_color_picker(&mut self, ui: &mut egui::Ui) {
         use crate::board::BoardColor;
         let layout = egui::Layout::right_to_left(egui::Align::Center);
@@ -144,8 +145,8 @@ impl GmkApp {
         });
     }
 
-    /// As teclas apertadas viram posições do desenho, pela função que cada tecla tem agora (uma
-    /// tecla trocada aparece no lugar certo).
+    /// Pressed keys become drawing positions, by the function each key has now (a remapped
+    /// key shows up in the right place).
     fn position_of(&self, hid: u16) -> Option<u8> {
         board::keys()
             .iter()
@@ -158,7 +159,7 @@ impl GmkApp {
             match e.hid {
                 KNOB_UP | KNOB_DOWN if e.down => {
                     let i = if e.hid == KNOB_UP { 1 } else { 2 };
-                    // Um passo do botão: 15 graus.
+                    // One knob step: 15 degrees.
                     let step = 15f32.to_radians();
                     self.key_test.knob_target += if e.hid == KNOB_UP { step } else { -step };
                     if self.key_test.testing() {
@@ -172,7 +173,7 @@ impl GmkApp {
                 _ => {}
             }
             let position = self.position_of(e.hid).or_else(|| {
-                // Mudo do botão giratório, mesmo que outra tecla tenha a função.
+                // Rotary knob press, even if another key has the function.
                 (e.hid == KNOB_PRESS).then_some(board::KNOB)
             });
             let Some(position) = position else {
@@ -208,13 +209,13 @@ impl GmkApp {
         }
     }
 
-    /// O teclado acende tecla por tecla com esta conexão?
+    /// Can the keyboard light key by key over this connection?
     fn per_key_live(&self) -> bool {
         matches!(self.conn, Conn::Project { lights: true, .. } | Conn::Simulated)
     }
 
     fn start_key_test(&mut self) {
-        // As luzes do teclado passam a ser do app, para poder voltar a elas no fim.
+        // The keyboard lights become the app's, so they can be restored at the end.
         self.settings.keyboard.lights_set = true;
         self.key_test.started = Some(Instant::now());
         self.key_test.finished = None;
@@ -234,7 +235,7 @@ impl GmkApp {
         self.keyboard_dirty = true;
     }
 
-    /// Luzes que o teclado deve ter durante o teste (`None`: as do usuário).
+    /// Lights the keyboard should have during the test (`None`: the user's own).
     fn test_lights(&self) -> Option<crate::keyboard_settings::KeyboardSettings> {
         let mut s = self.settings.keyboard.clone();
         s.lights_set = true;
@@ -272,11 +273,11 @@ impl GmkApp {
     }
 
     fn key_test_page(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        // Luzes do teste no teclado: manda só quando mudam.
+        // Test lights on the keyboard: sent only when they change.
         let want = self.test_lights();
         if want != self.keyboard_override {
             if want.is_none() && self.key_test.finished.is_some() {
-                // Fim do arco-íris: volta ao normal.
+                // End of the rainbow: back to normal.
                 self.key_test.started = None;
             }
             self.keyboard_override = want;
@@ -309,7 +310,7 @@ impl GmkApp {
         self.board_color_picker(ui);
         ui.add_space(4.0);
 
-        // O desenho: teclas testadas em verde; no fim, arco-íris.
+        // The drawing: tested keys in green; at the end, a rainbow.
         let now = ctx.input(|i| i.time) as f32;
         let celebrating = self
             .key_test
@@ -362,7 +363,7 @@ impl GmkApp {
         }
         ui.add_space(12.0);
 
-        // Andamento e a última tecla.
+        // Progress and the last key.
         theme::card().show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {

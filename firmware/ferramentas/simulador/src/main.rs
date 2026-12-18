@@ -1,18 +1,20 @@
-//! Testa a imagem com volta automática sem teclado.
+//! Tests the image with automatic rollback, without a keyboard.
 //!
-//! uso: simulador ORIGINAL_V0111.bin IMAGEM.bin
-//!      simulador --atualizacao ORIGINAL_V0111.bin IMAGEM.bin
+//! usage: simulador ORIGINAL_V0111.bin IMAGEM.bin
+//!        simulador --atualizacao ORIGINAL_V0111.bin IMAGEM.bin
 //!
-//!      simulador --imagens IMAGEM.bin      (só o envio de imagens)
-//!      simulador --ab V0111.bin IMAGEM.bin (só atualização A/B, volta genérica e ajustes salvos)
-//!      simulador --ajustes IMAGEM.bin      (só ajustes salvos, hora, macros e teclas)
+//!        simulador --imagens IMAGEM.bin      (image upload only)
+//!        simulador --ab V0111.bin IMAGEM.bin (A/B update only, generic rollback and saved settings)
+//!        simulador --ajustes IMAGEM.bin      (saved settings only, time, macros and keys)
 //!
-//! `--atualizacao` usa o V0111 original no papel do firmware que está no teclado e grava a imagem.
+//! `--atualizacao` uses the stock V0111 in the role of the firmware running on the keyboard and
+//! flashes the image.
 //!
-//! Executa o código real da imagem, do primeiro byte até o gancho terminar (só o `sys_init`, que
-//! mexe no relógio do chip, é pulado). Nos cortes, o firmware "antigo" é falso (com o CRC32 que se
-//! quiser); os reais (V0105, V0111, v7) são lidos de `firmware/oficial` e `firmware/projeto`, ao lado
-//! do V0111 passado. A partir da v8, qualquer firmware íntegro no outro banco serve para a volta.
+//! Runs the image's real code, from the first byte until the hook finishes (only `sys_init`, which
+//! touches the chip's clock, is skipped). In the power-cut tests, the "old" firmware is fake (with
+//! whatever CRC32 is wanted); the real ones (V0105, V0111, v7) are read from `firmware/oficial` and
+//! `firmware/projeto`, next to the V0111 passed in. From v8 on, any intact firmware in the other
+//! bank works for the rollback.
 
 mod ab;
 mod ajustes;
@@ -37,7 +39,7 @@ const RESERVA: usize = 0x3_0000;
 const CONFIRMA: usize = 0x3_1000;
 const SYS_INIT: u32 = 0x548C;
 const RELOGIO: u32 = 0x51B4;
-/// Pausa de N × 10 µs, usada pelas rotinas de flash de cima.
+/// Delay of N × 10 µs, used by the flash routines above.
 const ESPERA: u32 = 0x1774;
 const MARCA: usize = 0x20;
 
@@ -49,18 +51,18 @@ fn crc(d: &[u8], inicio: u32) -> u32 {
     })
 }
 
-/// Firmware falso com tamanho e CRC32 do V0105.
+/// Fake firmware with the V0105's size and CRC32.
 fn antigo_falso(tam: usize, semente: u64) -> Vec<u8> {
     antigo_falso_crc(tam, semente, CRC_V0105)
 }
 
-/// Firmware falso com tamanho e CRC32 escolhidos.
+/// Fake firmware with a chosen size and CRC32.
 fn antigo_falso_crc(tam: usize, semente: u64, alvo: u32) -> Vec<u8> {
     let mut s = semente;
     let mut d: Vec<u8> = (0..tam - 8).map(|_| sorteia(&mut s) as u8).collect();
     d[0x18..0x1C].copy_from_slice(&(tam as u32).to_le_bytes());
     d[0x20..0x24].copy_from_slice(b"KNLT");
-    // 4 bytes que levam o CRC ao valor pedido (desfaz 32 passos a partir dele).
+    // 4 bytes that bring the CRC to the requested value (undoes 32 steps starting from it).
     let volta = (0..32).fold(alvo, |c, _| {
         if c >> 31 == 1 {
             (c ^ 0xEDB8_8320) << 1 | 1
@@ -75,7 +77,7 @@ fn antigo_falso_crc(tam: usize, semente: u64, alvo: u32) -> Vec<u8> {
     d
 }
 
-/// A mesma imagem com outro CRC32: troca a marca "GMK87-AB1" por "GMK87-AB2" (o código não a lê).
+/// The same image with a different CRC32: swaps the "GMK87-AB1" tag for "GMK87-AB2" (the code doesn't read it).
 pub fn outra_versao(img: &[u8]) -> Vec<u8> {
     let mut d = img.to_vec();
     let p = d
@@ -93,9 +95,9 @@ pub fn outra_versao(img: &[u8]) -> Vec<u8> {
 struct Cenario {
     nova: Vec<u8>,
     antigo: Vec<u8>,
-    /// Posição da imagem nova.
+    /// Position of the new image.
     novo_em: usize,
-    /// Banco que o chip olha primeiro se os dois estiverem ativos (não confirmado: testa os dois).
+    /// Bank the chip looks at first if both are active (unconfirmed: tests both).
     prefere: usize,
 }
 
@@ -104,11 +106,11 @@ impl Cenario {
         BANCO - self.novo_em
     }
 
-    /// Estado logo depois da atualização: nova ativa, antiga com a marca zerada.
+    /// State right after the update: new one active, old one with its marker zeroed.
     fn recem_atualizado(&self) -> Flash {
         let mut m = vec![0xFF; 0x10_0000];
         let mut s = 99;
-        m[0x8_0000..].fill_with(|| sorteia(&mut s) as u8); // config: não pode ser tocada
+        m[0x8_0000..].fill_with(|| sorteia(&mut s) as u8); // config: must not be touched
         m[self.novo_em..][..self.nova.len()].copy_from_slice(&self.nova);
         m[self.antigo_em()..][..self.antigo.len()].copy_from_slice(&self.antigo);
         m[self.antigo_em() + MARCA] = 0;
@@ -121,7 +123,7 @@ impl Cenario {
         let (n, a) = (self.novo_em, self.antigo_em());
         vec![
             n + RESERVA..n + RESERVA + 0x1000,
-            n + CONFIRMA..n + CONFIRMA + 0x1000, // v8: só sem firmware íntegro no outro banco
+            n + CONFIRMA..n + CONFIRMA + 0x1000, // v8: only without an intact firmware in the other bank
             a..a + 0x1000,
             n + MARCA..n + MARCA + 1,
         ]
@@ -137,7 +139,7 @@ impl Cenario {
         f.mem[self.antigo_em()..][..self.antigo.len()] == self.antigo
     }
 
-    /// Liga o teclado uma vez na imagem nova.
+    /// Powers the keyboard on once into the new image.
     fn liga(&self, f: Flash, corte: Option<(usize, Fase, u64)>) -> Result<(Flash, bool), String> {
         let estado = f.estado;
         let mut f = Flash::nova(f.mem);
@@ -152,9 +154,9 @@ impl Cenario {
         }
     }
 
-    /// Devolve `false` no único caso sem defesa: o apagamento do 1º setor do antigo parou no exato
-    /// instante em que a marca (que sobe de 0x00 a 0xFF) valia 0x4B, e o chip prefere aquele banco.
-    /// Depois de um corte: ligar de novo quantas vezes precisar tem de acabar no antigo, inteiro.
+    /// Returns `false` in the only undefended case: the erase of the old one's 1st sector stopped at
+    /// the exact instant when the marker (which rises from 0x00 to 0xFF) was 0x4B, and the chip prefers that bank.
+    /// After a cut: powering on again as many times as needed must end on the old one, intact.
     fn recupera(&self, mut f: Flash) -> Result<bool, String> {
         for _ in 0..3 {
             let b = self
@@ -173,13 +175,13 @@ impl Cenario {
     }
 }
 
-/// Manda um pacote ao tratador VIA da imagem, como o rádio 2.4G entrega, e devolve a resposta.
+/// Sends a packet to the image's VIA handler, the way the 2.4G radio delivers it, and returns the response.
 pub fn via(cpu: &mut Cpu, pedido: &[u8]) -> Result<Vec<u8>, Parada> {
     for i in 0..32 {
         cpu.grava8(0x9_2244 + i as u32, pedido.get(i).copied().unwrap_or(0))?;
     }
-    cpu.grava8(0x8_0C0F, 1)?; // modo 2.4G
-    cpu.grava8(0x8_0DC2, 1)?; // pacote recebido
+    cpu.grava8(0x8_0C0F, 1)?; // 2.4G mode
+    cpu.grava8(0x8_0DC2, 1)?; // packet received
     cpu.pc = 0x2001_B88C;
     cpu.x[1] = 0x1_FFF0;
     let antes = (cpu.x[2], cpu.x[8], cpu.x[9], cpu.x[18..28].to_vec());
@@ -202,7 +204,7 @@ impl PortaVia for PortaSimulada<'_, '_> {
     }
 }
 
-/// A imagem aproveita a última config salva pelo V0105 e ignora o que não fizer sentido.
+/// The image reuses the last config saved by the V0105 and ignores whatever doesn't make sense.
 fn config_antiga(cpu: &mut Cpu) -> Result<(), Parada> {
     const CONFIG: u32 = 0x8_0520;
     const CAMPOS: [usize; 18] = [
@@ -227,7 +229,7 @@ fn config_antiga(cpu: &mut Cpu) -> Result<(), Parada> {
         );
         (0..64).map(|i| cpu.le8(CONFIG + i)).collect()
     };
-    // Registro real do teclado do projeto (2026-12-16).
+    // Real record from the project keyboard (2026-12-16).
     let mut real = [0u8; 48];
     for (i, v) in [
         (1, 3),
@@ -284,16 +286,16 @@ fn config_antiga(cpu: &mut Cpu) -> Result<(), Parada> {
     Ok(())
 }
 
-/// Lê um trecho da flash pelo comando 0x03.
+/// Reads a region of flash through command 0x03.
 fn le_via(cpu: &mut Cpu, endereco: u32, n: u8) -> Result<Vec<u8>, Parada> {
     let e = endereco.to_be_bytes();
     via(cpu, &[3, e[1], e[2], e[3], n])
 }
 
-/// Corta a energia em cada operação da volta e confere que o teclado sempre acaba no antigo.
+/// Cuts power at each operation of the rollback and checks that the keyboard always ends up on the old one.
 fn cortes(nova: &[u8], novo_em: usize, prefere: usize) -> Result<(), String> {
     let mut semente = 0x1234_5678_9ABC_DEF1 ^ (novo_em + prefere / 2) as u64;
-    // Um CRC que não é o do V0105: desde a v8 a volta aceita qualquer firmware íntegro.
+    // A CRC that isn't the V0105's: since v8 the rollback accepts any intact firmware.
     let c = Cenario {
         nova: nova.to_vec(),
         antigo: antigo_falso_crc(0x2_1A34, 7 + novo_em as u64, 0x0BAD_C0DE),
@@ -302,18 +304,18 @@ fn cortes(nova: &[u8], novo_em: usize, prefere: usize) -> Result<(), String> {
     };
     let (f, _) = c.liga(c.recem_atualizado(), None)?;
     assert!(c.antigo_perfeito(&f) && f.mem[novo_em + MARCA] == 0);
-    // Daqui em diante, um antigo pequeno: o CRC domina o tempo e o caminho é o mesmo.
+    // From here on, a small old firmware: the CRC dominates the runtime and the path is the same.
     let c = Cenario {
         antigo: antigo_falso_crc(0x3A34, 7 + novo_em as u64, 0x5EED_1234),
         ..c
     };
-    // Sem corte.
+    // No cut.
     let (f, _) = c.liga(c.recem_atualizado(), None)?;
     let total = f.operacoes;
     assert!(c.antigo_perfeito(&f) && f.mem[novo_em + MARCA] == 0);
     assert_eq!(c.banco_de_boot(&f), Some(c.antigo_em()));
     assert!(f.mem[0x8_0000..] == c.recem_atualizado().mem[0x8_0000..]);
-    // Um corte em cada ponto.
+    // One cut at each point.
     let (mut casos, mut sem_defesa) = (0, 0);
     for op in 0..total {
         for fase in [Fase::Antes, Fase::Durante, Fase::Depois] {
@@ -329,7 +331,7 @@ fn cortes(nova: &[u8], novo_em: usize, prefere: usize) -> Result<(), String> {
             }
         }
     }
-    // Vários cortes seguidos, ao acaso.
+    // Several consecutive cuts, at random.
     for caso in 0..100 {
         let mut f = c.recem_atualizado();
         for _ in 0..4 {
@@ -470,7 +472,7 @@ fn main() -> Result<(), String> {
     confirma::sem_antigo(&nova)?;
     ab::tudo(&arg(1)?, &original, &nova)?;
     ajustes::testa(&nova)?;
-    // Flash travada, como o firmware a deixa depois de ligar.
+    // Flash locked, as the firmware leaves it after boot.
     for estado in [[0x30, 0], [0x7C, 0x42], [0, 0x40]] {
         let c = Cenario {
             nova: nova.clone(),
@@ -490,7 +492,7 @@ fn main() -> Result<(), String> {
     println!("flash travada: destrava e volta");
 
 
-    // Copiar o antigo inteiro pelo VIA, depois da volta.
+    // Copy the entire old firmware through VIA, after the rollback.
     let c = Cenario {
         antigo: antigo_falso(0x2_1A34, 5),
         novo_em: BANCO,
@@ -504,14 +506,14 @@ fn main() -> Result<(), String> {
         Parada::Erro(e) => e,
     };
     cpu.roda(RELOGIO, &[SYS_INIT]).map_err(texto)?;
-    // Depois do gancho, nenhuma rotina do firmware pode mudar a flash do chip.
+    // After the hook, no firmware routine may change the chip's flash.
     let antes = (cpu.flash.mem.clone(), cpu.flash.operacoes);
     for (rotina, args) in [
-        (0x2000_AD44, [0x8_3000, 0, 0]),         // apagar setor
-        (0x2000_ACE0, [0x8_3000, 64, 0x8_0520]), // gravar página
-        (0x2000_F938, [0x8_2000, 64, 0x8_0560]), // gravar config
-        (0x2000_FF6C, [0x40, 0x8_3000, 0x40]),   // acrescentar registro
-        (0x2001_008C, [0, 0, 0]),                // carregar config / restaurar padrões
+        (0x2000_AD44, [0x8_3000, 0, 0]),         // erase sector
+        (0x2000_ACE0, [0x8_3000, 64, 0x8_0520]), // write page
+        (0x2000_F938, [0x8_2000, 64, 0x8_0560]), // write config
+        (0x2000_FF6C, [0x40, 0x8_3000, 0x40]),   // append record
+        (0x2001_008C, [0, 0, 0]),                // load config / restore defaults
     ] {
         cpu.x[10..13].copy_from_slice(&args);
         cpu.x[13] = 0x8_0520;
@@ -521,7 +523,7 @@ fn main() -> Result<(), String> {
     }
     assert!((&cpu.flash.mem, cpu.flash.operacoes) == (&antes.0, antes.1));
     println!("rotinas de gravação do firmware: bloqueadas, config intacta");
-    // Teclas depois da rotina de config: padrões com os códigos do protocolo VIA em uso.
+    // Keys after the config routine: defaults with the VIA protocol codes in use.
     let tecla = |cpu: &mut Cpu, base: u32, i: u32| -> Result<[u8; 2], Parada> {
         Ok([cpu.le8(base + 2 * i)?, cpu.le8(base + 2 * i + 1)?])
     };
@@ -562,13 +564,13 @@ fn main() -> Result<(), String> {
     imagem::testa(&mut cpu)?;
     lateral::testa(&mut cpu)?;
     video::testa(&mut cpu)?;
-    // O programa de cópia de verdade, pelo mesmo tratador.
+    // The real copy program, through the same handler.
     let mut porta = PortaSimulada(&mut cpu, None);
     assert_eq!(identifica(&mut porta)?, 9);
     let (copia, crc) = le_firmware(&mut porta, 0, |_| {})?;
     assert!(copia == c.antigo && crc == CRC_V0105, "cópia diferente");
     assert!(le_firmware(&mut porta, 0x8_0000, |_| {}).is_err());
-    // Os últimos bytes e a virada de 64 KB do endereço.
+    // The last bytes and the address's 64 KB rollover.
     for a in [0xF_F000, 0xFFF0] {
         assert!(
             le_flash(&mut porta, a, 0x1000.min(0x10_0000 - a), |_| {})?

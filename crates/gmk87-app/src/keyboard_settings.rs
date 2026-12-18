@@ -1,5 +1,5 @@
-//! Luzes e teclas escolhidas pelo usuário. O firmware do projeto não as grava: o app guarda e aplica
-//! de novo quando o teclado reconecta.
+//! Lighting and keys chosen by the user. The project firmware does not persist them: the app
+//! stores them and reapplies them when the keyboard reconnects.
 
 use gmk87_proto::lighting::{Lighting, Rgb, SideLight, LEDS};
 use serde::{Deserialize, Serialize};
@@ -11,15 +11,15 @@ pub struct Remap {
     pub layer: u8,
     pub position: u8,
     pub code: u16,
-    /// Função que a tecla tinha, para restaurar.
+    /// Function the key had, for restoring.
     pub original: u16,
 }
 
-/// LED lateral, embaixo do Page Down.
+/// Side LED, below Page Down.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SideSettings {
-    /// O usuário já escolheu aqui. Antes disso, o app não mexe nele.
+    /// The user has already chosen here. Until then, the app leaves it alone.
     pub set: bool,
     pub mode: u8,
     pub brightness: u8,
@@ -57,7 +57,7 @@ impl SideSettings {
     }
 }
 
-/// Uma animação guardada pelo usuário: o efeito e a configuração dele.
+/// An animation saved by the user: the effect and its configuration.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SavedLight {
@@ -66,7 +66,7 @@ pub struct SavedLight {
     pub speed: u8,
     pub rainbow: bool,
     pub color: Rgb,
-    /// Só na cor por tecla: a cor de cada tecla.
+    /// Per-key color mode only: the color of each key.
     pub key_colors: Vec<Rgb>,
 }
 
@@ -99,23 +99,24 @@ impl SavedLight {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct KeyboardSettings {
-    /// O usuário já escolheu luzes aqui. Antes disso, o app não mexe nelas.
+    /// The user has already chosen lighting here. Until then, the app leaves it alone.
     pub lights_set: bool,
     pub effect: u8,
     pub brightness: u8,
     pub speed: u8,
     pub rainbow: bool,
     pub color: Rgb,
-    /// Cor de cada tecla, na ordem dos LEDs.
+    /// Color of each key, in LED order.
     key_colors: Vec<Rgb>,
     pub remaps: Vec<Remap>,
-    /// Último degradê usado na pintura por tecla.
+    /// Last gradient used in per-key painting.
     pub gradient: Gradient,
     pub side: SideSettings,
-    /// Animações guardadas; só a ativa vai para o teclado. Sem nenhuma, o teclado fica apagado.
+    /// Saved animations; only the active one goes to the keyboard. With none, the keyboard is
+    /// dark.
     pub animations: Vec<SavedLight>,
     pub active: Option<usize>,
-    /// A lista já foi montada (as configurações antigas viram a primeira animação).
+    /// The list has already been built (old settings become the first animation).
     pub animations_ready: bool,
 }
 
@@ -161,13 +162,13 @@ impl KeyboardSettings {
         std::array::from_fn(|i| self.key_colors.get(i).copied().unwrap_or_default())
     }
 
-    /// Devolve se mudou.
+    /// Returns whether it changed.
     pub fn paint(&mut self, led: u8, color: Rgb) -> bool {
         self.key_colors.resize(LEDS, [0; 3]);
         std::mem::replace(&mut self.key_colors[usize::from(led)], color) != color
     }
 
-    /// Na primeira vez, as luzes de agora viram a primeira animação (se não estiverem apagadas).
+    /// The first time, the current lighting becomes the first animation (unless it is off).
     pub fn ensure_animations(&mut self) {
         if self.animations_ready {
             return;
@@ -179,7 +180,7 @@ impl KeyboardSettings {
         }
     }
 
-    /// As luzes de agora, como uma animação.
+    /// The current lighting, as an animation.
     fn snapshot(&self) -> SavedLight {
         SavedLight {
             effect: self.effect,
@@ -196,7 +197,7 @@ impl KeyboardSettings {
         }
     }
 
-    /// Usa a animação `i` (ela vai para o teclado).
+    /// Uses animation `i` (it goes to the keyboard).
     pub fn select(&mut self, i: usize) {
         let Some(a) = self.animations.get(i).cloned() else {
             return;
@@ -210,7 +211,8 @@ impl KeyboardSettings {
         self.lights_set = true;
     }
 
-    /// Acrescenta uma animação com o efeito dado (com o brilho e a cor de agora) e passa a usá-la.
+    /// Adds an animation with the given effect (with the current brightness and color) and
+    /// starts using it.
     pub fn add_animation(&mut self, effect: u8) {
         let mut a = self.snapshot();
         a.effect = effect;
@@ -226,7 +228,7 @@ impl KeyboardSettings {
         self.select(self.animations.len() - 1);
     }
 
-    /// Tira a animação `i`. Sem nenhuma, o teclado fica apagado.
+    /// Removes animation `i`. With none left, the keyboard is dark.
     pub fn remove_animation(&mut self, i: usize) {
         if i >= self.animations.len() {
             return;
@@ -244,7 +246,7 @@ impl KeyboardSettings {
         }
     }
 
-    /// Guarda na animação ativa o que acabou de mudar nas luzes.
+    /// Stores in the active animation what just changed in the lighting.
     pub fn sync_active(&mut self) {
         let snap = self.snapshot();
         if let Some(a) = self.active.and_then(|i| self.animations.get_mut(i)) {
@@ -258,7 +260,8 @@ impl KeyboardSettings {
             .find(|r| (r.layer, r.position) == (layer, position))
     }
 
-    /// Troca a função; `current` é a que a tecla tem agora. Voltar à original apaga a troca.
+    /// Changes the function; `current` is what the key has now. Going back to the original
+    /// removes the remap.
     pub fn set_key(&mut self, layer: u8, position: u8, code: u16, current: u16) {
         let original = self.remap(layer, position).map_or(current, |r| r.original);
         self.remaps

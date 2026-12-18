@@ -1,4 +1,4 @@
-//! Config de 48 bytes e bloco de informações de 37 bytes (PROTOCOLO.md §4.2 e §6).
+//! 48-byte config and 37-byte info block (PROTOCOLO.md §4.2 and §6).
 
 use std::fmt;
 use std::str::FromStr;
@@ -9,13 +9,13 @@ use crate::error::{Error, Result};
 use crate::packet::hex;
 use crate::MIN_FRAME_DELAY_MS;
 
-/// Tamanho da config.
+/// Size of the config.
 pub const CONFIG_LEN: usize = 48;
-/// Tamanho do bloco de informações lido com `0x03`.
+/// Size of the info block read with `0x03`.
 pub const INFO_LEN: usize = 37;
 
-/// Offsets conhecidos dentro da config. Os de iluminação vêm do gmk87-node (não confirmados
-/// por nós); os da tela, das capturas do app oficial.
+/// Known offsets within the config. The lighting ones come from gmk87-node (not confirmed
+/// by us); the screen ones come from the official app's captures.
 pub mod offset {
     pub const UNDERGLOW_EFFECT: usize = 1;
     pub const UNDERGLOW_BRIGHTNESS: usize = 2;
@@ -30,13 +30,13 @@ pub mod offset {
     pub const LED_COLOR: usize = 32;
     pub const DISPLAY_MODE: usize = 33;
     pub const SLOT0_FRAMES: usize = 34;
-    /// Segundo, minuto, hora, dia da semana, dia, mês, ano.
+    /// Second, minute, hour, weekday, day, month, year.
     pub const DATETIME: usize = 35;
     pub const FRAME_DELAY: usize = 43;
     pub const SLOT1_FRAMES: usize = 46;
 }
 
-/// O que a tela mostra.
+/// What the screen shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum DisplayMode {
     Clock,
@@ -92,7 +92,7 @@ impl FromStr for DisplayMode {
     }
 }
 
-/// Config do teclado. Sempre obtida por leitura e modificada só nos campos necessários.
+/// Keyboard config. Always obtained by reading and modified only in the necessary fields.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Config {
     bytes: [u8; CONFIG_LEN],
@@ -107,7 +107,7 @@ impl Config {
         &self.bytes
     }
 
-    /// `None` se o byte tiver um valor fora de 0–2.
+    /// `None` if the byte has a value outside 0–2.
     pub fn display_mode(&self) -> Option<DisplayMode> {
         DisplayMode::from_byte(self.bytes[offset::DISPLAY_MODE])
     }
@@ -124,14 +124,14 @@ impl Config {
         self.bytes[offset::SLOT1_FRAMES]
     }
 
-    /// Usado na sessão de envio (M2).
+    /// Used in the upload session (M2).
     pub fn set_frame_counts(&mut self, slot0: u8, slot1: u8) {
         self.bytes[offset::SLOT0_FRAMES] = slot0;
         self.bytes[offset::SLOT1_FRAMES] = slot1;
     }
 
-    /// Quadros que a tela está mostrando, como trecho da memória de imagens. `None` no relógio
-    /// (ou num modo desconhecido).
+    /// Frames the screen is showing, as a span of the image memory. `None` for the clock
+    /// (or an unknown mode).
     pub fn window(&self) -> Option<Window> {
         match self.display_mode()? {
             DisplayMode::Clock => None,
@@ -146,8 +146,8 @@ impl Config {
         }
     }
 
-    /// Mostra um trecho qualquer dos `total` quadros já gravados, mudando só as contagens e o
-    /// modo (PROTOCOLO.md §7.1). Não envia imagens.
+    /// Shows any span of the `total` frames already written, changing only the counts and the
+    /// mode (PROTOCOLO.md §7.1). Does not upload images.
     pub fn set_window(&mut self, window: Window, total: u8) -> Result<()> {
         let (slot0, slot1) = window.counts(total)?;
         self.set_frame_counts(slot0, slot1);
@@ -176,7 +176,7 @@ impl Config {
         Ok(())
     }
 
-    /// Grava data e hora (BCD; dia da semana: domingo = 0, segunda = 1 … sábado = 6).
+    /// Writes date and time (BCD; weekday: Sunday = 0, Monday = 1 … Saturday = 6).
     pub fn set_datetime(&mut self, now: &NaiveDateTime) {
         let year = (now.year().rem_euclid(100)) as u8;
         let fields = [
@@ -191,21 +191,21 @@ impl Config {
         self.bytes[offset::DATETIME..offset::DATETIME + 7].copy_from_slice(&fields);
     }
 
-    /// Bytes crus da data/hora: segundo, minuto, hora, dia da semana, dia, mês, ano.
+    /// Raw date/time bytes: second, minute, hour, weekday, day, month, year.
     pub fn datetime_raw(&self) -> [u8; 7] {
         let mut out = [0u8; 7];
         out.copy_from_slice(&self.bytes[offset::DATETIME..offset::DATETIME + 7]);
         out
     }
 
-    /// Data/hora legível. Campos inválidos (o ano volta como `0xFF` na leitura) aparecem como `??`.
+    /// Human-readable date/time. Invalid fields (the year reads back as `0xFF`) show as `??`.
     pub fn datetime_display(&self) -> String {
         let [s, mi, h, _wd, d, mo, y] = self.datetime_raw();
         let f = |b: u8| from_bcd(b).map_or_else(|| "??".to_string(), |v| format!("{v:02}"));
         format!("{}/{}/20{} {}:{}:{}", f(d), f(mo), f(y), f(h), f(mi), f(s))
     }
 
-    /// Bytes de luz ([`crate::lighting`]). `interval`: 0 é o mais rápido.
+    /// Lighting bytes ([`crate::lighting`]). `interval`: 0 is the fastest.
     pub(crate) fn set_lighting(
         &mut self,
         effect: u8,
@@ -239,7 +239,7 @@ impl fmt::Debug for Config {
     }
 }
 
-/// Trecho contínuo da memória de imagens do teclado, em quadros.
+/// Contiguous span of the keyboard's image memory, in frames.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Window {
     pub start: u8,
@@ -247,11 +247,11 @@ pub struct Window {
 }
 
 impl Window {
-    /// Contagens (slot 0, slot 1) que fazem um dos slots cair neste trecho. O slot 1 começa
-    /// onde o slot 0 termina, então `slot0 = start` aponta o slot 1 para `start`.
+    /// Counts (slot 0, slot 1) that make one of the slots land on this span. Slot 1 starts
+    /// where slot 0 ends, so `slot0 = start` points slot 1 at `start`.
     pub fn counts(self, total: u8) -> Result<(u8, u8)> {
         let end = u16::from(self.start) + u16::from(self.len);
-        // Os dois slots precisam de pelo menos 1 quadro, e nada pode passar do que foi gravado.
+        // Both slots need at least 1 frame, and nothing can go past what was written.
         if self.len == 0 || end > u16::from(total) || self.len == total {
             return Err(Error::InvalidValue(format!(
                 "trecho de quadros inválido: {} a partir de {} (gravados: {total})",
@@ -266,7 +266,7 @@ impl Window {
     }
 }
 
-/// Bloco de informações do aparelho (`0x03`). Só VID/PID têm significado conhecido.
+/// Device info block (`0x03`). Only VID/PID have a known meaning.
 #[derive(Clone, PartialEq, Eq)]
 pub struct DeviceInfo {
     bytes: [u8; INFO_LEN],
@@ -296,13 +296,13 @@ impl fmt::Debug for DeviceInfo {
     }
 }
 
-/// 0–99 → BCD (`42` → `0x42`). Valores acima de 99 são limitados a 99.
+/// 0–99 → BCD (`42` → `0x42`). Values above 99 are clamped to 99.
 pub fn to_bcd(n: u8) -> u8 {
     let n = n.min(99);
     ((n / 10) << 4) | (n % 10)
 }
 
-/// BCD → 0–99. `None` se algum dígito passar de 9.
+/// BCD → 0–99. `None` if any digit exceeds 9.
 pub fn from_bcd(b: u8) -> Option<u8> {
     let (hi, lo) = (b >> 4, b & 0x0f);
     (hi <= 9 && lo <= 9).then_some(hi * 10 + lo)
@@ -333,21 +333,21 @@ mod tests {
         assert_eq!(from_bcd(0x1a), None);
     }
 
-    /// Datas e bytes tirados de pacotes `0x06` do `sniffed-reports.txt`.
+    /// Dates and bytes taken from `0x06` packets in `sniffed-reports.txt`.
     #[test]
     fn datetime_matches_captures() {
         let cases = [
-            // sexta, 17/10/2025 14:24:02
+            // Friday, 17/10/2025 14:24:02
             (
                 dt(2025, 10, 17, 14, 24, 2),
                 [0x02, 0x24, 0x14, 0x05, 0x17, 0x10, 0x25],
             ),
-            // quinta, 08/05/2025 00:09:05
+            // Thursday, 08/05/2025 00:09:05
             (
                 dt(2025, 5, 8, 0, 9, 5),
                 [0x05, 0x09, 0x00, 0x04, 0x08, 0x05, 0x25],
             ),
-            // segunda, 14/09/2026 12:22:47
+            // Monday, 14/09/2026 12:22:47
             (
                 dt(2026, 9, 14, 12, 22, 47),
                 [0x47, 0x22, 0x12, 0x01, 0x14, 0x09, 0x26],

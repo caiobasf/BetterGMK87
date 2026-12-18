@@ -1,7 +1,7 @@
-//! Instala e remove os hooks do Claude Code em `~/.claude/settings.json`.
+//! Installs and removes the Claude Code hooks in `~/.claude/settings.json`.
 //!
-//! Só mexe nas entradas cujo comando chama `gmk87-claude... event`; o resto do arquivo é
-//! preservado (inclusive a ordem das chaves). Antes de gravar, guarda uma cópia em
+//! Only touches entries whose command calls `gmk87-claude... event`; the rest of the file is
+//! preserved (including key order). Before writing, it saves a copy to
 //! `settings.json.gmk87-backup`.
 
 use std::io;
@@ -11,21 +11,21 @@ use serde_json::{json, Map, Value};
 
 use crate::claude::ClaudeState;
 
-/// O que identifica um hook nosso dentro do comando.
+/// What identifies one of our hooks inside the command.
 const MARKER: &str = "gmk87-claude";
 
-/// (evento do Claude Code, matcher, estado enviado).
+/// (Claude Code event, matcher, state sent).
 pub const HOOKS: &[(&str, Option<&str>, ClaudeState)] = &[
     ("UserPromptSubmit", None, ClaudeState::Working),
     ("PreToolUse", Some("*"), ClaudeState::Working),
-    // Volta de "esperando" depois que a permissão é aprovada e a ferramenta roda.
+    // Leaves "waiting" once the permission is approved and the tool runs.
     ("PostToolUse", Some("*"), ClaudeState::Working),
     (
         "Notification",
         Some("permission_prompt"),
         ClaudeState::Waiting,
     ),
-    // O Esc não dispara Stop; ~60 s parado sem digitar dispara este.
+    // Esc does not fire Stop; ~60 s idle without typing fires this one.
     ("Notification", Some("idle_prompt"), ClaudeState::Idle),
     ("Stop", None, ClaudeState::Idle),
     ("SessionEnd", None, ClaudeState::Idle),
@@ -37,8 +37,8 @@ pub fn settings_path() -> Option<PathBuf> {
         .map(|home| PathBuf::from(home).join(".claude").join("settings.json"))
 }
 
-/// Comando que o hook roda. Barras normais funcionam no Git Bash, no PowerShell e no cmd;
-/// sem espaços dispensa aspas (que o PowerShell não aceitaria antes dos argumentos).
+/// Command the hook runs. Forward slashes work in Git Bash, PowerShell and cmd;
+/// without spaces no quotes are needed (PowerShell would not accept them before the arguments).
 pub fn command_for(exe: &Path, state: ClaudeState) -> String {
     let path = exe.display().to_string().replace('\\', "/");
     if path.contains(' ') {
@@ -59,14 +59,14 @@ fn is_ours(handler: &Value) -> bool {
         .is_some_and(|c| c.contains(MARKER) && c.contains(" event "))
 }
 
-/// Situação atual dos hooks.
+/// Current state of the hooks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Status {
-    /// Nenhum hook nosso.
+    /// None of our hooks.
     Missing,
-    /// Todos os hooks, apontando para este executável.
+    /// All hooks, pointing to this executable.
     Installed,
-    /// Há hooks nossos, mas faltam alguns ou apontam para outro executável.
+    /// We have hooks, but some are missing or point to another executable.
     Outdated,
 }
 
@@ -100,7 +100,7 @@ fn handlers(settings: &Value) -> impl Iterator<Item = &Value> {
         .flatten()
 }
 
-/// Tira todos os hooks nossos. Grupos e eventos que ficarem vazios somem.
+/// Removes all of our hooks. Groups and events left empty are dropped.
 pub fn remove(settings: &mut Value) {
     let Some(events) = settings.get_mut("hooks").and_then(Value::as_object_mut) else {
         return;
@@ -129,7 +129,7 @@ pub fn remove(settings: &mut Value) {
     }
 }
 
-/// Remove os antigos e adiciona os hooks apontando para `exe`.
+/// Removes the old ones and adds the hooks pointing to `exe`.
 pub fn install(settings: &mut Value, exe: &Path) -> io::Result<()> {
     remove(settings);
     let root = settings
@@ -166,7 +166,7 @@ pub fn install(settings: &mut Value, exe: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Lê o settings.json (objeto vazio se não existir).
+/// Reads settings.json (empty object if it does not exist).
 pub fn read(path: &Path) -> io::Result<Value> {
     match std::fs::read_to_string(path) {
         Ok(text) if text.trim().is_empty() => Ok(Value::Object(Map::new())),
@@ -182,7 +182,7 @@ pub fn read(path: &Path) -> io::Result<Value> {
     }
 }
 
-/// Grava com cópia de segurança do arquivo anterior.
+/// Writes, backing up the previous file first.
 pub fn write(path: &Path, settings: &Value) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
@@ -233,10 +233,10 @@ mod tests {
         install(&mut s, &exe()).unwrap();
         assert_eq!(status(&s, &exe()), Status::Installed);
 
-        // Chaves na ordem original.
+        // Keys in the original order.
         let keys: Vec<&String> = s.as_object().unwrap().keys().collect();
         assert_eq!(keys, ["model", "hooks", "statusLine"]);
-        // O hook do usuário continua lá, antes do nosso.
+        // The user's hook is still there, before ours.
         let stop = s["hooks"]["Stop"].as_array().unwrap();
         assert_eq!(stop.len(), 2);
         assert_eq!(stop[0]["hooks"][0]["command"], "say pronto");
@@ -248,11 +248,11 @@ mod tests {
             "C:/Apps/gmk87/gmk87-claude.exe event waiting"
         );
 
-        // Instalar de novo não duplica.
+        // Installing again does not duplicate.
         install(&mut s, &exe()).unwrap();
         assert_eq!(handlers(&s).filter(|h| is_ours(h)).count(), HOOKS.len());
 
-        // Outro caminho: desatualizado até reinstalar.
+        // Different path: outdated until reinstalled.
         assert_eq!(
             status(&s, Path::new(r"D:\outro\gmk87-claude.exe")),
             Status::Outdated

@@ -1,8 +1,8 @@
-//! O relógio original: que desenhos o firmware busca na memória de imagens e onde os põe na tela.
+//! The original clock: which images the firmware fetches from image memory and where it places them on the screen.
 //!
-//! Roda o código real da animação em modo relógio, com a cópia dos desenhos do sistema no papel da
-//! memória de imagens. Cada busca (`0x200160AC`: endereço, tamanho) e cada retângulo levado ao LCD
-//! (`0x20007514`: x0, y0, x1, y1) são anotados.
+//! Runs the real animation code in clock mode, with the copy of the system images standing in for
+//! the image memory. Each fetch (`0x200160AC`: address, size) and each rectangle sent to the LCD
+//! (`0x20007514`: x0, y0, x1, y1) is logged.
 
 use crate::cpu::{Cpu, Parada};
 use crate::ESPERA;
@@ -17,9 +17,9 @@ const REDESENHA: u32 = 0x2001_D1FC;
 const QUADRO: u32 = 0x8_251C;
 const DMA: u32 = GP + 1452;
 const VOLTA: u32 = 0x1_FFF0;
-/// Hora lida do relógio do chip: +1 minuto, +2 hora, +3 dia, +5 mês.
+/// Time read from the chip clock: +1 minute, +2 hour, +3 day, +5 month.
 const HORA: u32 = GP + 1668;
-/// Lê o relógio do chip (I2C) para `HORA`: pulada, para a hora ser a do teste.
+/// Reads the chip clock (I2C) into `HORA`: skipped, so the time is the test's.
 const LE_RTC: u32 = 0x2001_1E5C;
 
 #[derive(Debug, PartialEq)]
@@ -28,7 +28,7 @@ pub enum Passo {
     Lcd([u32; 4]),
 }
 
-/// Liga o modo relógio e anota as buscas e os desenhos até a tela parar de mudar.
+/// Enables clock mode and logs the fetches and draws until the screen stops changing.
 pub fn roda(
     cpu: &mut Cpu,
     sistema: &[u8],
@@ -36,7 +36,7 @@ pub fn roda(
     extra: &[(u32, u8)],
 ) -> Result<Vec<Passo>, Parada> {
     cpu.solto = true;
-    cpu.grava8(CONFIG + 33, 0)?; // modo da tela: relógio
+    cpu.grava8(CONFIG + 33, 0)?; // screen mode: clock
     for (o, v) in [(1039u32, 2u8), (1068, 60), (1502, 0), (1453, 0)] {
         cpu.grava8(GP + o, v)?;
     }
@@ -67,7 +67,7 @@ pub fn roda(
                         let b = sistema.get((a + i) as usize).copied().unwrap_or(0xFF);
                         cpu.grava8(QUADRO + i, b)?;
                     }
-                    cpu.grava8(DMA, 0xFF)?; // a leitura terminou
+                    cpu.grava8(DMA, 0xFF)?; // the read finished
                 }
                 LCD => {
                     assert_eq!(cpu.x[14], QUADRO + 8, "desenho fora do buffer");
@@ -89,7 +89,7 @@ fn cabecalho(s: &[u8], a: u32) -> [u32; 4] {
     std::array::from_fn(|i| u32::from(u16::from_be_bytes([s[a as usize + 2 * i], s[a as usize + 2 * i + 1]])))
 }
 
-/// Mostra o mapa e confere: cada busca é desenhada no lugar do cabeçalho (mais o deslocamento do algarismo).
+/// Shows the map and checks it: each fetch is drawn at the header's position (plus the digit's offset).
 pub fn mapa(cpu: &mut Cpu, sistema: &[u8]) -> Result<(), String> {
     let e = |x: Parada| format!("{x:?}");
     let passos = roda(cpu, sistema, [13, 47, 25, 12], &[]).map_err(e)?;
@@ -112,7 +112,7 @@ pub fn mapa(cpu: &mut Cpu, sistema: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-/// Cabeçalhos mudados: o desenho acompanha; cabeçalhos estragados não chegam ao LCD (só na v7).
+/// Changed headers: the drawing follows; corrupted headers don't reach the LCD (v7 only).
 pub fn guarda(cpu: &mut Cpu, sistema: &[u8], v7: bool) -> Result<(), String> {
     let e = |x: Parada| format!("{x:?}");
     let algarismos = 0x1_EDB0u32;
@@ -138,7 +138,7 @@ pub fn guarda(cpu: &mut Cpu, sistema: &[u8], v7: bool) -> Result<(), String> {
             })
             .collect()
     };
-    // Os 4 algarismos 10 px para a direita e 20 px para baixo: mesmo tamanho, outro lugar.
+    // The 4 digits 10 px to the right and 20 px down: same size, different place.
     let p = roda(cpu, &dados([26, 68, 58, 124]), [13, 47, 25, 12], &[]).map_err(e)?;
     let r = lcd_algarismos(&p);
     assert_eq!(
@@ -148,7 +148,7 @@ pub fn guarda(cpu: &mut Cpu, sistema: &[u8], v7: bool) -> Result<(), String> {
     println!("cabeçalho dos algarismos mudado: os 4 foram para o lugar novo ({r:?})");
     for (nome, c) in [
         ("apagado (FF)", [0xFFFF; 4]),
-        ("x1 > 240", [200, 48, 232, 104]), // o último algarismo vai a 344
+        ("x1 > 240", [200, 48, 232, 104]), // the last digit goes to 344
         ("y1 > 135", [16, 100, 48, 156]),
         ("x0 = x1", [16, 48, 16, 104]),
         ("y0 > y1", [16, 104, 48, 48]),

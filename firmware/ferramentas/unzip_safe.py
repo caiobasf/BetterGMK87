@@ -1,4 +1,4 @@
-"""Extrai um zip para uma pasta vazia, sem caminhos absolutos nem '..', e mostra SHA-256."""
+"""Extracts a zip into an empty folder, rejecting absolute paths and '..', and prints the SHA-256."""
 import hashlib
 import sys
 import zipfile

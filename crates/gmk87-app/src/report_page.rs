@@ -1,4 +1,4 @@
-//! Página "Reportar problema".
+//! "Report a problem" page.
 
 use eframe::egui::{self, RichText};
 
@@ -7,11 +7,11 @@ use crate::i18n::t;
 use crate::worker::Conn;
 use crate::{theme, tr};
 
-/// Onde os problemas do projeto são abertos.
-const ISSUES: &str = "https://github.com/caiobasf/KeyboardScreen/issues/new";
+/// Where project issues are opened.
+const ISSUES: &str = "https://github.com/caiobasf/BetterGMK87/issues/new";
 
 impl GmkApp {
-    /// Versão do app, sistema e teclado: o que ajuda a entender um problema.
+    /// App version, system and keyboard: what helps in understanding a problem.
     fn diagnostics(&self) -> String {
         let (_, conn, _) = self.connection();
         let firmware = match &self.conn {
@@ -124,7 +124,7 @@ impl GmkApp {
     }
 }
 
-/// Codifica um texto para ir no endereço (RFC 3986: só letras, números e `-._~` passam).
+/// Encodes text for use in a URL (RFC 3986: only letters, digits and `-._~` pass through).
 fn encode(text: &str) -> String {
     let mut out = String::with_capacity(text.len() * 3);
     for b in text.bytes() {

@@ -1,4 +1,4 @@
-//! Vídeo pelo cabo (`0x10` da `FF1C`): o codificador do app contra o código da imagem.
+//! Video over the cable (`0x10` of `FF1C`): the app's encoder against the image's code.
 
 use std::time::Duration;
 
@@ -11,7 +11,7 @@ use crate::flash::sorteia;
 const PACOTE: u32 = 0x8_1B94;
 const QUADRO: u32 = 0x8_251C;
 const DMA: u32 = 0x8_0800 + 1452;
-/// Entrada do comando na tabela do laço principal (cópia na flash).
+/// Command entry in the main loop's table (copy in flash).
 const TABELA: u32 = 0x2002_1110 + 4 * 0x10;
 const RESPONDE: u32 = 0x8BCC;
 const SEGUE: u32 = 0x8BF4;
@@ -59,7 +59,7 @@ impl Cabo<'_, '_> {
                     self.lcd = (0..64800)
                         .map(|i| self.cpu.le8(QUADRO + i))
                         .collect::<Result<_, _>>()?;
-                    // A transferência demora; o próximo pedido ainda a encontra em andamento.
+                    // The transfer takes a while; the next request still finds it in progress.
                     self.cpu.grava8(DMA, 0xFD)?;
                     self.ocupadas = 2;
                 }
@@ -117,7 +117,7 @@ pub fn testa(cpu: &mut Cpu) -> Result<(), String> {
     let cores: [[u8; 3]; 256] = std::array::from_fn(|i| [i as u8, (i * 7) as u8, 255 - i as u8]);
     let mut v = Video::begin(&mut cabo).map_err(|e| e.to_string())?;
     v.set_palette(&cores).map_err(|e| e.to_string())?;
-    // Duas cores por bloco: chega exatamente à imagem, e a tela mostra isso.
+    // Two colors per block: it reproduces the image exactly, and the screen shows that.
     let quadro: Vec<u8> = (0..WIDTH * HEIGHT)
         .map(|i| {
             if (i % WIDTH / 5 + i / WIDTH / 3) % 2 == 0 {
@@ -144,7 +144,7 @@ pub fn testa(cpu: &mut Cpu) -> Result<(), String> {
     assert!(cabo.lcd == certo, "a tela não mostra o quadro");
     let pacotes = cabo.pacotes;
 
-    // Lixo: nada pode ser escrito fora do quadro, da paleta, do pacote e do estado.
+    // Garbage: nothing may be written outside the frame, palette, packet and state.
     let mut s = 77;
     for i in 0..20_000 {
         let mut p: Packet = std::array::from_fn(|_| sorteia(&mut s) as u8);

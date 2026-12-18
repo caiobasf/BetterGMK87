@@ -1,12 +1,12 @@
-//! Status line do Claude Code (M6).
+//! Claude Code status line (M6).
 //!
-//! `gmk87-claude statusline` é o comando da status line: lê o JSON do stdin, repassa os
-//! números de uso para o app pelo pipe e imprime a linha que o Claude Code mostra. Se o
-//! usuário já tinha uma status line, ela é guardada na instalação e continua rodando: este
-//! comando passa o mesmo JSON para ela e imprime a saída dela.
+//! `gmk87-claude statusline` is the status line command: it reads the JSON from stdin, forwards
+//! the usage numbers to the app through the pipe and prints the line Claude Code displays. If
+//! the user already had a status line, it is saved at install time and keeps running: this
+//! command passes the same JSON to it and prints its output.
 //!
-//! A instalação mexe só na chave `statusLine` de `~/.claude/settings.json` (com a mesma
-//! cópia de segurança dos hooks).
+//! Installation touches only the `statusLine` key of `~/.claude/settings.json` (with the same
+//! backup as the hooks).
 
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -19,7 +19,7 @@ use crate::hooks;
 use crate::ipc::{self, Message};
 use crate::status::Usage;
 
-/// Onde fica a status line que existia antes da nossa.
+/// Where the status line that existed before ours is kept.
 fn previous_path() -> PathBuf {
     crate::claude::app_dir().join("statusline-anterior.json")
 }
@@ -42,12 +42,12 @@ fn is_ours(status_line: &Value) -> bool {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Status {
-    /// Nenhuma status line.
+    /// No status line.
     Missing,
-    /// Existe uma status line de outra origem (a instalação a mantém, encadeada).
+    /// A status line from another source exists (installation keeps it, chained).
     Other,
     Installed,
-    /// É a nossa, mas aponta para outro executável.
+    /// It is ours, but points to a different executable.
     Outdated,
 }
 
@@ -62,7 +62,7 @@ pub fn status(settings: &Value, exe: &Path) -> Status {
     }
 }
 
-/// Põe a nossa status line. Devolve a que existia antes (para guardar), se não era nossa.
+/// Sets our status line. Returns the one that existed before (to be saved), if it wasn't ours.
 pub fn install(settings: &mut Value, exe: &Path) -> io::Result<Option<Value>> {
     let root = settings
         .as_object_mut()
@@ -78,7 +78,7 @@ pub fn install(settings: &mut Value, exe: &Path) -> io::Result<Option<Value>> {
     Ok(previous)
 }
 
-/// Tira a nossa e devolve a anterior (se houver) ao lugar.
+/// Removes ours and puts the previous one (if any) back in place.
 pub fn remove(settings: &mut Value, previous: Option<Value>) {
     let Some(root) = settings.as_object_mut() else {
         return;
@@ -95,7 +95,7 @@ pub fn remove(settings: &mut Value, previous: Option<Value>) {
     }
 }
 
-/// Instala no arquivo do usuário, guardando a status line anterior.
+/// Installs into the user's file, saving the previous status line.
 pub fn install_file(exe: &Path) -> io::Result<()> {
     let path = hooks::settings_path()
         .ok_or_else(|| io::Error::other(crate::i18n::t("sem pasta do usuário")))?;
@@ -134,11 +134,11 @@ fn load_previous() -> Option<Value> {
     serde_json::from_str(&std::fs::read_to_string(previous_path()).ok()?).ok()
 }
 
-/// O comando da status line. Sempre sai com 0 (senão o Claude Code deixa a barra em branco).
+/// The status line command. Always exits with 0 (otherwise Claude Code leaves the bar blank).
 pub fn run() -> i32 {
     let mut input = Vec::new();
     let _ = io::stdin().lock().take(4 << 20).read_to_end(&mut input);
-    // Alguns shells (PowerShell com UTF-8) põem um BOM antes do texto.
+    // Some shells (PowerShell with UTF-8) put a BOM before the text.
     if input.starts_with(b"\xEF\xBB\xBF") {
         input.drain(..3);
     }
@@ -146,7 +146,7 @@ pub fn run() -> i32 {
         .map(|v| Usage::from_statusline(&v))
         .unwrap_or_default();
     if !usage.is_empty() {
-        // Só avisa se o app estiver aberto; a status line não pode demorar.
+        // Only notifies if the app is open; the status line must not be slow.
         let _ = ipc::send(
             &Message::Usage {
                 usage: usage.clone(),
@@ -168,8 +168,8 @@ pub fn run() -> i32 {
     0
 }
 
-/// Roda a status line anterior com o mesmo JSON, no mesmo shell que o Claude Code usaria
-/// (Git Bash se houver; senão PowerShell).
+/// Runs the previous status line with the same JSON, in the same shell Claude Code would use
+/// (Git Bash if available; otherwise PowerShell).
 fn run_previous(cmd: &str, input: &[u8]) -> Option<String> {
     let mut command = match git_bash() {
         Some(bash) => {
@@ -241,7 +241,7 @@ mod tests {
             s["statusLine"]["command"],
             "C:/Apps/gmk87/gmk87-claude.exe statusline"
         );
-        // Reinstalar não perde a anterior (não devolve a nossa como "anterior").
+        // Reinstalling does not lose the previous one (does not return ours as "previous").
         assert_eq!(install(&mut s, &exe()).unwrap(), None);
         assert_eq!(
             status(&s, Path::new(r"D:\x\gmk87-claude.exe")),
@@ -259,7 +259,7 @@ mod tests {
         install(&mut s, &exe()).unwrap();
         remove(&mut s, None);
         assert_eq!(s, json!({"model": "opus"}));
-        // Não mexe na status line de outro.
+        // Leaves someone else's status line alone.
         let mut s = json!({"statusLine": {"type": "command", "command": "x"}});
         remove(&mut s, None);
         assert_eq!(s["statusLine"]["command"], "x");

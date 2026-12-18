@@ -1,7 +1,7 @@
-//! Traduções: janela principal, barra lateral, configurações, reportar problema, perfis, bandeja.
+//! Translations: main window, sidebar, settings, report a problem, profiles, tray.
 
 pub const TABLE: &[(&str, &str, &str)] = &[
-    // ---- nomes das operações (usados por t_dyn; os textos em português são comparados no código)
+    // ---- operation names (used by t_dyn; the Portuguese texts are compared in the code)
     ("Envio", "Upload", "上传"),
     ("Gravação do firmware", "Firmware flash", "固件刷写"),
     ("Confirmar firmware", "Confirm firmware", "确认固件"),
@@ -10,7 +10,7 @@ pub const TABLE: &[(&str, &str, &str)] = &[
         "Revert to the previous firmware",
         "恢复到上一个固件",
     ),
-    // ---- páginas e barra lateral
+    // ---- pages and sidebar
     ("Luzes", "Lights", "灯光"),
     ("Teclas", "Keys", "按键"),
     ("Macros", "Macros", "宏"),
@@ -83,7 +83,7 @@ pub const TABLE: &[(&str, &str, &str)] = &[
     ("Atalhos", "Shortcuts", "快捷键"),
     ("Teclado", "Keyboard", "键盘"),
     ("App", "App", "应用"),
-    // ---- barra da janela
+    // ---- window title bar
     ("SCREEN · SIMULADO", "SCREEN · SIMULATED", "SCREEN · 模拟"),
     ("Fechar", "Close", "关闭"),
     ("Maximizar", "Maximize", "最大化"),
@@ -91,7 +91,7 @@ pub const TABLE: &[(&str, &str, &str)] = &[
     ("Tema escuro", "Dark theme", "深色主题"),
     ("Tema claro", "Light theme", "浅色主题"),
     ("Idioma", "Language", "语言"),
-    // ---- estado da conexão
+    // ---- connection state
     ("Procurando…", "Searching…", "正在查找…"),
     ("Cabo USB", "USB cable", "USB 数据线"),
     (
@@ -128,7 +128,7 @@ pub const TABLE: &[(&str, &str, &str)] = &[
         "未找到键盘",
     ),
     ("Erro na busca", "Search error", "查找出错"),
-    // ---- cartão do aparelho e escolha de dispositivo
+    // ---- device card and device selection
     ("GMK87 simulado", "Simulated GMK87", "模拟的 GMK87"),
     ("Escolher o dispositivo", "Choose the device", "选择设备"),
     (
@@ -177,7 +177,7 @@ pub const TABLE: &[(&str, &str, &str)] = &[
         "No interface the app knows how to use",
         "没有应用能使用的接口",
     ),
-    // ---- sem teclado
+    // ---- no keyboard
     (
         "Procurando o teclado…",
         "Looking for the keyboard…",
@@ -223,7 +223,7 @@ pub const TABLE: &[(&str, &str, &str)] = &[
         "Back to automatic",
         "恢复自动",
     ),
-    // ---- mostrar agora, envio
+    // ---- show now, upload
     ("Mostrar agora", "Show now", "立即显示"),
     ("Sincronizar hora", "Sync time", "同步时间"),
     (
@@ -361,7 +361,7 @@ pub const TABLE: &[(&str, &str, &str)] = &[
         "Wait for the upload to finish before closing.",
         "请等待上传完成后再关闭。",
     ),
-    // ---- configurações: teclado
+    // ---- settings: keyboard
     ("Seu teclado", "Your keyboard", "您的键盘"),
     (
         "Nenhum teclado conectado",
@@ -414,7 +414,7 @@ pub const TABLE: &[(&str, &str, &str)] = &[
         "灯光恢复为出厂彩虹效果，侧灯恢复默认，所有改过的按键恢复原有功能。",
     ),
     ("Restaurar", "Restore", "恢复"),
-    // ---- configurações: app
+    // ---- settings: app
     ("Tema", "Theme", "主题"),
     ("Cor de destaque", "Accent color", "强调色"),
     ("Prévia", "Preview", "预览"),
@@ -451,7 +451,7 @@ pub const TABLE: &[(&str, &str, &str)] = &[
     ("Verde", "Green", "绿色"),
     ("Violeta", "Violet", "紫色"),
     ("Rosa", "Pink", "粉色"),
-    // ---- reportar problema
+    // ---- report a problem
     (
         "projeto v{version} ({link})",
         "project v{version} ({link})",
@@ -513,14 +513,14 @@ pub const TABLE: &[(&str, &str, &str)] = &[
         "Today's log helps a lot: attach it to your report",
         "当天的日志很有帮助：请附在报告中",
     ),
-    // ---- bandeja
+    // ---- tray
     (
         "Abrir GMK87 Screen",
         "Open GMK87 Screen",
         "打开 GMK87 Screen",
     ),
     ("Sair", "Quit", "退出"),
-    // ---- perfis
+    // ---- profiles
     ("Cor por tecla", "Per-key color", "单键颜色"),
     ("Perfil {n}", "Profile {n}", "配置方案 {n}"),
     ("Novo perfil", "New profile", "新建配置方案"),

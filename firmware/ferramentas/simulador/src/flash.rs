@@ -1,5 +1,5 @@
-//! Memória flash NOR atrás dos registradores do chip: gravar só leva bits de 1 para 0, apagar
-//! leva 4 KB a 0xFF, e a energia pode faltar antes, durante ou depois de cada operação.
+//! NOR flash memory behind the chip's registers: programming only takes bits from 1 to 0, erasing
+//! sets 4 KB to 0xFF, and power can be lost before, during or after each operation.
 
 pub struct Corte;
 
@@ -12,14 +12,14 @@ pub enum Fase {
 
 pub struct Flash {
     pub mem: Vec<u8>,
-    /// (número da operação, fase, semente do estrago)
+    /// (operation number, phase, corruption seed)
     pub corte: Option<(usize, Fase, u64)>,
     pub operacoes: usize,
-    /// Faixas onde apagar ou gravar é permitido; o resto é erro grave.
+    /// Ranges where erasing or writing is allowed; anything else is a fatal error.
     pub permitido: Vec<std::ops::Range<usize>>,
-    /// Setor cujo apagamento foi interrompido.
+    /// Sector whose erase was interrupted.
     pub meio_apagado: Option<usize>,
-    /// Registradores de estado 1 e 2. Com BP ou CMP ligados, os 512 KB de baixo não mudam.
+    /// Status registers 1 and 2. With BP or CMP set, the lower 512 KB don't change.
     pub estado: [u8; 2],
     controle: u8,
     enviados: Vec<u8>,
@@ -64,7 +64,7 @@ impl Flash {
             .fold(0, |a, &x| a << 8 | usize::from(x))
     }
 
-    /// Um byte trocado com a flash na direção de leitura.
+    /// One byte exchanged with the flash in the read direction.
     fn recebe(&mut self) {
         self.resposta = match self.enviados[0] {
             0x05 => {
@@ -97,7 +97,7 @@ impl Flash {
                 v
             }
             1 => self.controle,
-            _ => 0, // nunca ocupado
+            _ => 0, // never busy
         }
     }
 
@@ -129,7 +129,7 @@ impl Flash {
         Ok(())
     }
 
-    /// O chip executa o comando quando deixa de estar selecionado.
+    /// The chip executes the command when it is deselected.
     fn executa(&mut self) -> Result<(), Corte> {
         let Some(&cmd) = self.enviados.first() else {
             return Ok(());
@@ -171,7 +171,7 @@ impl Flash {
         );
         if (self.estado[0] & 0x7C != 0 || self.estado[1] & 0x40 != 0) && ini < 0x8_0000 {
             self.ocupada = 3;
-            return Ok(()); // travada: o chip ignora, sem avisar
+            return Ok(()); // locked: the chip ignores it, without notice
         }
         let n = self.operacoes;
         self.operacoes += 1;
@@ -180,7 +180,7 @@ impl Flash {
             Some((_, Fase::Antes, _)) => return Err(Corte),
             Some((_, Fase::Durante, mut s)) => {
                 self.meio_apagado = (cmd == 0x20).then_some(ini);
-                // Cada bit que ia mudar muda ou não, ao acaso.
+                // Each bit that was going to change either changes or doesn't, at random.
                 for (m, v) in self.mem[ini..fim].iter_mut().zip(&novo) {
                     *m ^= (*m ^ v) & sorteia(&mut s) as u8;
                 }

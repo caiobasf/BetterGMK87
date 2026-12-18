@@ -1,7 +1,7 @@
-//! Traduções: keyboard.
+//! Translations: keyboard.
 
 pub const TABLE: &[(&str, &str, &str)] = &[
-    // ---- Luzes: efeitos (os nomes vêm de `effects::NAMES`, traduzidos onde aparecem) ----
+    // ---- Lights: effects (the names come from `effects::NAMES`, translated where they appear) ----
     ("Apagado", "Off", "关闭"),
     ("Onda", "Wave", "波浪"),
     ("Varredura", "Sweep", "扫描"),
@@ -21,7 +21,7 @@ pub const TABLE: &[(&str, &str, &str)] = &[
     ("Diagonal", "Diagonal", "对角"),
     ("Pulso", "Pulse", "脉冲"),
     ("Anéis", "Rings", "光环"),
-    // ---- Luzes: página ----
+    // ---- Lights: page ----
     ("Precisa do firmware do projeto v6", "Needs project firmware v6", "需要项目固件 v6"),
     (
         "Reage às teclas que você aperta",
@@ -124,19 +124,19 @@ pub const TABLE: &[(&str, &str, &str)] = &[
     ("Inverter", "Reverse", "反向"),
     ("Aplicar em todas", "Apply to all", "应用到全部"),
     ("Outra cor", "Other color", "其他颜色"),
-    // Cores prontas
+    // Preset colors
     ("Branco", "White", "白色"),
     ("Vermelho", "Red", "红色"),
     ("Amarelo", "Yellow", "黄色"),
     ("Menta", "Mint", "薄荷色"),
     ("Ciano", "Cyan", "青色"),
     ("Azul-claro", "Light blue", "浅蓝色"),
-    // Grupos de teclas
+    // Key groups
     ("Setas", "Arrows", "方向键"),
     ("Fileira F", "F row", "F 键行"),
     ("Números", "Numbers", "数字"),
     ("Letras", "Letters", "字母"),
-    // Degradê
+    // Gradient
     ("Horizontal", "Horizontal", "水平"),
     ("Vertical", "Vertical", "垂直"),
     ("Do centro", "From center", "从中心"),
@@ -145,7 +145,7 @@ pub const TABLE: &[(&str, &str, &str)] = &[
     ("Fogo", "Fire", "火焰"),
     ("Aurora", "Aurora", "极光"),
     ("Doce", "Candy", "糖果"),
-    // ---- Teclas ----
+    // ---- Keys ----
     ("Sem Fn", "Without Fn", "不按 Fn"),
     ("Com Fn apertado", "With Fn held", "按住 Fn"),
     ("Restaurar todas", "Restore all", "全部还原"),
@@ -211,7 +211,7 @@ pub const TABLE: &[(&str, &str, &str)] = &[
         "Fn 键不能更改：没有它，键盘快捷键就会失效。",
     ),
     ("Desligar esta tecla", "Disable this key", "禁用此按键"),
-    // ---- Nomes das funções das teclas ----
+    // ---- Key function names ----
     ("Mudo", "Mute", "静音"),
     ("Vol +", "Vol +", "音量 +"),
     ("Vol -", "Vol -", "音量 -"),
@@ -251,12 +251,12 @@ pub const TABLE: &[(&str, &str, &str)] = &[
         "Keyboard function ({code})",
         "键盘功能（{code}）",
     ),
-    // Grupos de funções
+    // Function groups
     ("Números e sinais", "Numbers and symbols", "数字和符号"),
     ("Edição e navegação", "Editing and navigation", "编辑与导航"),
     ("Modificadores", "Modifiers", "修饰键"),
     ("Função", "Function keys", "功能键"),
-    // --- Luzes: animações guardadas e a aba do LED lateral ---
+    // --- Lights: saved animations and the side LED tab ---
     (
         "As animações das teclas: uma de cada vez.",
         "Key animations: one at a time.",

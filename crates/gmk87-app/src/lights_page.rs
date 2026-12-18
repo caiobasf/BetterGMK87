@@ -1,4 +1,4 @@
-//! Página "Luzes": efeitos, cor, brilho e velocidade, e a pintura tecla a tecla.
+//! "Lights" page: effects, color, brightness and speed, and per-key painting.
 
 use eframe::egui::{self, vec2, Align2, Color32, CornerRadius, Sense, Stroke, StrokeKind};
 use gmk87_proto::lighting::{
@@ -13,7 +13,7 @@ use crate::tr;
 use crate::worker::Conn;
 use crate::{board, effects, theme};
 
-/// Cores prontas: puras, porque é assim que os LEDs as mostram melhor.
+/// Preset colors: pure, because that is how the LEDs display them best.
 const SWATCHES: [(Rgb, &str); 12] = [
     ([255, 255, 255], "Branco"),
     ([255, 0, 0], "Vermelho"),
@@ -29,7 +29,7 @@ const SWATCHES: [(Rgb, &str); 12] = [
     ([255, 0, 128], "Rosa"),
 ];
 
-/// Grupos para pintar de uma vez, por LED.
+/// Groups to paint at once, by LED.
 const GROUPS: [(&str, &[u8]); 5] = [
     ("WASD", &[33, 49, 50, 51]),
     ("Setas", &[73, 82, 83, 84]),
@@ -44,13 +44,13 @@ const GROUPS: [(&str, &[u8]); 5] = [
     ),
 ];
 
-/// O que dá para mudar nas luzes com a conexão atual.
+/// What can be changed in the lighting with the current connection.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Support {
     Full,
-    /// Firmware do projeto antes da v6: só os comandos do fabricante.
+    /// Project firmware before v6: only the manufacturer's commands.
     Basic,
-    /// Firmware original, pelo cabo.
+    /// Stock firmware, over the cable.
     Config,
     None,
 }
@@ -65,7 +65,7 @@ impl GmkApp {
         }
     }
 
-    /// As luzes como estão escolhidas, para o teclado grande.
+    /// The lighting as currently chosen, for the large keyboard.
     pub fn light_colors(&self) -> [Color32; LEDS] {
         let k = &self.settings.keyboard;
         effects::colors(
@@ -75,7 +75,7 @@ impl GmkApp {
         )
     }
 
-    /// Cor do LED lateral agora, para o teclado desenhado. O ritmo é aproximado.
+    /// Side LED color right now, for the drawn keyboard. The rhythm is approximate.
     pub fn side_color(&self) -> Color32 {
         let s = &self.settings.keyboard.side;
         let t = self.clock.elapsed().as_secs_f32();
@@ -89,7 +89,7 @@ impl GmkApp {
             _ if s.rainbow => [255, 60, 200],
             _ => s.color,
         };
-        // Fixo com uma cor: o firmware usa o brilho das teclas.
+        // Solid single color: the firmware uses the keys' brightness.
         let brightness = if s.mode == SIDE_STEADY && !s.rainbow {
             self.settings.keyboard.brightness
         } else {
@@ -120,7 +120,7 @@ impl GmkApp {
         }
     }
 
-    /// As luzes mudaram: vão para o teclado e ficam guardadas na animação ativa.
+    /// The lighting changed: it goes to the keyboard and is stored in the active animation.
     pub fn lights_changed(&mut self) {
         self.settings.keyboard.lights_set = true;
         self.settings.keyboard.sync_active();
@@ -140,7 +140,7 @@ impl GmkApp {
         self.add_animation_dialog(ui.ctx(), support);
     }
 
-    /// Lista das animações guardadas e, ao lado, a configuração da que está em uso.
+    /// List of saved animations and, beside it, the configuration of the one in use.
     fn animations_tab(&mut self, ui: &mut egui::Ui, support: Support) {
         self.settings.keyboard.ensure_animations();
         let before = self.settings.keyboard.lighting();
@@ -178,7 +178,7 @@ impl GmkApp {
         }
     }
 
-    /// Configuração da animação em uso (ou o aviso de que o teclado está apagado).
+    /// Configuration of the animation in use (or the notice that the keyboard is dark).
     fn active_config(&mut self, ui: &mut egui::Ui, support: Support, l: &mut Lighting) {
         if self.settings.keyboard.active.is_none() {
             theme::card().show(ui, |ui| {
@@ -199,7 +199,7 @@ impl GmkApp {
         self.light_controls(ui, support, l);
     }
 
-    /// Cartões das animações guardadas, com a prévia animada, e o de acrescentar.
+    /// Cards for the saved animations, with the animated preview, plus the add card.
     fn animation_list(&mut self, ui: &mut egui::Ui) {
         let now = self.clock.elapsed().as_secs_f64();
         let gap = 10.0;
@@ -219,7 +219,7 @@ impl GmkApp {
                     let p = ui.painter();
                     let round = CornerRadius::same(8);
                     let Some(i) = card else {
-                        // Acrescentar: cartão vazado com o "+".
+                        // Add: outlined (hollow) card with the "+".
                         let fill = if response.hovered() {
                             theme::raised()
                         } else {
@@ -297,7 +297,7 @@ impl GmkApp {
                             theme::accent(),
                         );
                     }
-                    // Tirar: um "x" no canto, ao passar o mouse.
+                    // Remove: an "x" in the corner, on mouse hover.
                     let x = egui::Rect::from_center_size(
                         egui::pos2(rect.right() - 13.0, rect.top() + 13.0),
                         vec2(20.0, 20.0),
@@ -340,7 +340,7 @@ impl GmkApp {
         }
     }
 
-    /// Janela para escolher o tipo da animação nova.
+    /// Window to pick the type of the new animation.
     fn add_animation_dialog(&mut self, ctx: &egui::Context, support: Support) {
         if !self.adding_animation {
             return;
@@ -368,7 +368,7 @@ impl GmkApp {
         }
     }
 
-    /// Os tipos de animação, cada um com a prévia. Devolve o clicado.
+    /// The animation types, each with a preview. Returns the one clicked.
     fn effect_grid(&mut self, ui: &mut egui::Ui, support: Support) -> Option<u8> {
         let l = self.settings.keyboard.lighting();
         let keys = self.settings.keyboard.key_colors();
@@ -377,7 +377,7 @@ impl GmkApp {
         let columns = (ui.available_width() / 138.0).floor().max(2.0);
         let w = (ui.available_width() - gap * (columns - 1.0)) / columns;
         let mini_size = vec2(w - 16.0, board::miniature_height(w - 16.0));
-        // "Apagado" não é uma animação: sem nenhuma, o teclado já fica apagado.
+        // "Off" is not an animation: with none, the keyboard is already dark.
         let list: Vec<u8> = std::iter::once(PER_KEY).chain(1..EFFECTS).collect();
         let mut chosen = None;
         for row in list.chunks(columns as usize) {
@@ -495,7 +495,7 @@ impl GmkApp {
         };
     }
 
-    /// LED lateral, embaixo do Page Down.
+    /// Side LED, below Page Down.
     fn side_controls(&mut self, ui: &mut egui::Ui, support: Support) {
         let before = self.settings.keyboard.side;
         let mut s = before;
@@ -598,7 +598,7 @@ impl GmkApp {
         self.gradient_tools(ui);
     }
 
-    /// Degradê ou arco-íris parado, pintado pela posição de cada tecla.
+    /// Static gradient or rainbow, painted by each key's position.
     fn gradient_tools(&mut self, ui: &mut egui::Ui) {
         theme::section(ui, t("Degradê"), t("cores paradas, pela posição da tecla"));
         let mut g = self.settings.keyboard.gradient.clone();
@@ -648,7 +648,7 @@ impl GmkApp {
             }
             ui.checkbox(&mut g.reverse, t("Inverter"));
         });
-        // Faixa com o degradê, para ver antes de aplicar.
+        // Strip showing the gradient, to preview before applying.
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 14.0), Sense::hover());
         let steps = 48;
         for k in 0..steps {
@@ -691,7 +691,7 @@ impl GmkApp {
     }
 }
 
-/// Amostras e o seletor livre. Devolve se mudou.
+/// Swatches and the free color picker. Returns whether it changed.
 fn swatches(ui: &mut egui::Ui, color: &mut Rgb) -> bool {
     let before = *color;
     ui.horizontal_wrapped(|ui| {
@@ -705,7 +705,7 @@ fn swatches(ui: &mut egui::Ui, color: &mut Rgb) -> bool {
             });
             let p = ui.painter();
             p.rect_filled(rect, 5.0, Color32::from_rgb(c[0], c[1], c[2]));
-            // Borda fina: o branco não some no cartão claro.
+            // Thin border: white does not vanish on the light card.
             p.rect_stroke(
                 rect,
                 5.0,
@@ -729,14 +729,14 @@ fn swatches(ui: &mut egui::Ui, color: &mut Rgb) -> bool {
     *color != before
 }
 
-/// Abas da página "Luzes".
+/// Tabs of the "Lights" page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LightsTab {
     Animations,
     Side,
 }
 
-/// Nome do tipo de animação, no idioma da interface.
+/// Name of the animation type, in the interface language.
 pub fn effect_name(effect: u8) -> &'static str {
     match effect {
         PER_KEY => t("Cor por tecla"),

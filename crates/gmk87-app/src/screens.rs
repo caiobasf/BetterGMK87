@@ -1,5 +1,5 @@
-//! Telas gravadas no teclado: um envio grava vários conjuntos de quadros em sequência e o app
-//! escolhe qual aparece mudando só as contagens da config (PROTOCOLO.md §7.1).
+//! Screens stored on the keyboard: one upload writes several sets of frames in sequence, and the
+//! app picks which one is shown by changing only the counts in the config (PROTOCOLO.md §7.1).
 
 use chrono::{Local, Timelike};
 use gmk87_proto::{Config, DisplayMode, Error, Result, Window, MIN_FRAME_DELAY_MS};
@@ -8,12 +8,12 @@ use serde::{Deserialize, Serialize};
 use crate::i18n::t;
 use crate::tr;
 
-/// O que a tela do teclado mostra.
+/// What the keyboard screen shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Target {
-    /// Relógio do próprio teclado.
+    /// The keyboard's own clock.
     Clock,
-    /// Tela gravada (posição na lista, a partir de 0).
+    /// Stored screen (position in the list, starting at 0).
     Screen(u8),
 }
 
@@ -22,9 +22,9 @@ pub enum Target {
 pub enum ScreenKind {
     #[default]
     Image,
-    /// Tela de status do Claude Code, refeita pelo app.
+    /// Claude Code status screen, redrawn by the app.
     Status,
-    /// Relógio do app: cada quadro é um pedaço das 12 horas e o app escolhe qual aparece.
+    /// App clock: each frame is a slice of the 12 hours and the app picks which one is shown.
     Clock,
 }
 
@@ -36,7 +36,7 @@ pub struct ScreenMeta {
     pub delay_ms: u16,
 }
 
-/// Quadro do relógio para um horário: o mais próximo, dando a volta a cada 12 horas.
+/// Clock frame for a given time: the closest one, wrapping around every 12 hours.
 pub fn clock_step(hour: u32, minute: u32, steps: u8) -> u8 {
     let steps = u32::from(steps.max(1));
     let each = 720 / steps;
@@ -44,14 +44,14 @@ pub fn clock_step(hour: u32, minute: u32, steps: u8) -> u8 {
     (((minutes + each / 2) / each) % steps) as u8
 }
 
-/// Telas que estão no teclado, na ordem em que foram gravadas.
+/// Screens on the keyboard, in the order they were written.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Layout {
     pub screens: Vec<ScreenMeta>,
 }
 
 impl Layout {
-    /// Sem registro do envio, só dá para saber dos dois slots.
+    /// Without an upload record, only the two slots can be known.
     pub fn from_config(config: &Config) -> Self {
         let screen = |frames| ScreenMeta {
             name: String::new(),
@@ -80,7 +80,7 @@ impl Layout {
         }
     }
 
-    /// Quadros gravados. Com uma tela só, o envio completa com um quadro preto.
+    /// Frames written. With a single screen, the upload pads with one black frame.
     fn total(&self) -> u8 {
         let sum: u32 = self.screens.iter().map(|s| u32::from(s.frames)).sum();
         let pad = u32::from(self.screens.len() == 1);
@@ -91,7 +91,7 @@ impl Layout {
         self.screens[..index].iter().map(|s| s.frames).sum()
     }
 
-    /// Passo atual se a tela for um relógio do app (0 nas outras).
+    /// Current step if the screen is an app clock (0 for the others).
     pub fn step_now(&self, index: u8) -> u8 {
         match self.screens.get(usize::from(index)) {
             Some(s) if s.kind == ScreenKind::Clock => {
@@ -129,14 +129,14 @@ impl Layout {
         })
     }
 
-    /// Contagens que o envio grava: a primeira tela no slot 0 e todo o resto no slot 1.
+    /// Counts the upload writes: the first screen in slot 0 and everything else in slot 1.
     pub fn upload_counts(&self) -> Option<(u8, u8)> {
         let first = self.screens.first()?.frames;
         Some((first, self.total().checked_sub(first)?))
     }
 
-    /// A config lida é compatível com este registro? Se não for, outro programa regravou as
-    /// imagens.
+    /// Is the config that was read compatible with this record? If not, another program
+    /// rewrote the images.
     pub fn matches(&self, config: &Config) -> bool {
         let counts = (config.slot0_frames(), config.slot1_frames());
         let total = self.total();
@@ -146,7 +146,7 @@ impl Layout {
                 .any(|(_, _, w)| w.counts(total).ok() == Some(counts))
     }
 
-    /// O que a config está mostrando: alvo e passo do relógio.
+    /// What the config is showing: target and clock step.
     pub fn locate(&self, config: &Config) -> Option<(Target, u8)> {
         if config.display_mode()? == DisplayMode::Clock {
             return Some((Target::Clock, 0));
@@ -157,7 +157,7 @@ impl Layout {
             .map(|(i, step, _)| (Target::Screen(i), step))
     }
 
-    /// Ajusta uma config recém-lida para mostrar `target`.
+    /// Adjusts a freshly read config to show `target`.
     pub fn apply(&self, config: &mut Config, target: Target, step: u8) -> Result<()> {
         if !self.matches(config) {
             return Err(Error::InvalidValue(
@@ -167,8 +167,8 @@ impl Layout {
         self.place(config, target, step)
     }
 
-    /// Como [`Self::apply`], sem conferir se a config combina com o envio: no firmware do projeto
-    /// as contagens voltam ao padrão ao religar, e as imagens continuam lá.
+    /// Like [`Self::apply`], without checking that the config matches the upload: on the project
+    /// firmware the counts revert to the default on power-up, while the images stay in place.
     pub fn place(&self, config: &mut Config, target: Target, step: u8) -> Result<()> {
         match target {
             Target::Clock => config.set_display_mode(DisplayMode::Clock),
@@ -187,7 +187,8 @@ impl Layout {
         Ok(())
     }
 
-    /// Próxima tela (ou a anterior), dando a volta. Do relógio do teclado vai para a primeira.
+    /// Next screen (or the previous one), wrapping around. From the keyboard clock it goes to
+    /// the first one.
     pub fn neighbor(&self, current: Option<Target>, forward: bool) -> Option<Target> {
         let n = self.screens.len();
         if n == 0 {
@@ -319,7 +320,7 @@ mod tests {
 
     #[test]
     fn place_works_from_the_default_counts() {
-        // O firmware do projeto liga com 73/17, que não combina com o envio.
+        // The project firmware boots with 73/17, which does not match the upload.
         let l = layout();
         let mut c = Config::from_bytes([0; gmk87_proto::CONFIG_LEN]);
         c.set_frame_counts(73, 17);

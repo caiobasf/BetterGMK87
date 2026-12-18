@@ -8,5 +8,5 @@ publish = false
 [dependencies]
 hidapi = { version = "2.6.7", default-features = false, features = ["windows-native"] }
 
-# Fora do workspace do app: é ferramenta da frente de firmware.
+# Outside the app workspace: this is a tool for the firmware side of the project.
 [workspace]

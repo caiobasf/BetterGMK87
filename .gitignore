@@ -1,12 +1,12 @@
 /target
 *.pcapng
 target/
-# Estado e imagens do teclado do usuário
+# The user's keyboard state and images
 backup/
-# Ajustes locais do Claude Code
+# Local Claude Code settings
 .claude/settings.local.json
 __pycache__/
-# Documentação e instruções locais: só o README da raiz vai para o git
+# Local docs and instructions: only the root README goes into git
 docs/
 *.md
 !/README.md
