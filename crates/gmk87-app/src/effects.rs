@@ -6,6 +6,8 @@ use std::sync::OnceLock;
 use eframe::egui::Color32;
 use gmk87_proto::lighting::{Lighting, Rgb, EFFECTS, LEDS, MAX_BRIGHTNESS, MAX_SPEED, PER_KEY};
 
+pub use crate::sound::SOUND;
+
 const ROWS: usize = 200;
 
 /// Descriptive name and whether the effect reacts to keypresses.
@@ -36,6 +38,24 @@ pub fn own_colors(effect: u8) -> bool {
     matches!(effect, 4 | 11 | 12 | 17 | 18)
 }
 
+/// Base layer: effects that run on their own, plus the app's sound effect.
+pub fn base() -> Vec<u8> {
+    (1..EFFECTS)
+        .filter(|&e| !NAMES[usize::from(e)].1)
+        .chain([SOUND])
+        .collect()
+}
+
+/// Reaction: effects that light up the keys being pressed.
+pub fn reactions() -> Vec<u8> {
+    (1..EFFECTS).filter(|&e| NAMES[usize::from(e)].1).collect()
+}
+
+/// Effects drawn by the app frame by frame (in per-key mode on the keyboard).
+pub fn drawn_by_app(effect: u8) -> bool {
+    effect == SOUND
+}
+
 fn atlas() -> &'static [u8] {
     static ATLAS: OnceLock<Vec<u8>> = OnceLock::new();
     ATLAS.get_or_init(|| {
@@ -62,6 +82,10 @@ pub fn colors(l: &Lighting, keys: &[Rgb; LEDS], t: f64) -> [Color32; LEDS] {
     };
     if l.effect == PER_KEY {
         return std::array::from_fn(|i| scale(keys[i]));
+    }
+    if l.effect == SOUND {
+        let frame = crate::sound::frame(l.color, l.rainbow);
+        return std::array::from_fn(|i| scale(frame[i]));
     }
     let rows_per_second = 83.0 / f64::from(MAX_SPEED - l.speed.min(MAX_SPEED) + 1);
     let row = (t * rows_per_second) as usize % ROWS;

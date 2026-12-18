@@ -15,11 +15,11 @@ use gmk87_proto::{DeviceId, DeviceState, DeviceSummary, Fit, MAX_TOTAL_FRAMES};
 
 use crate::claude::AppSettings;
 use crate::extras_page::{ExtrasTab, KeyTest};
-use crate::lights_page::LightsTab;
 use crate::hooks;
 use crate::hotkey::{Hotkeys, Registered};
 use crate::i18n::t;
 use crate::library::Library;
+use crate::lights_page::LightsTab;
 use crate::screens::{Layout, ScreenKind, Target};
 use crate::screens_page::Draft;
 use crate::sent::{layout_of, Screen, Sent};
@@ -262,6 +262,9 @@ pub struct GmkApp {
     pub clock: Instant,
     /// Brush color for per-key painting.
     pub paint: Rgb,
+    /// Lighting color picker: the color and its hue/saturation/value, so the hue is not lost
+    /// when the color turns gray or black.
+    pub light_hsv: Option<(Rgb, [f32; 3])>,
     /// Chosen key and layer, on the "Keys" page.
     pub key: Option<u8>,
     pub layer: u8,
@@ -383,6 +386,7 @@ impl GmkApp {
             library: Library::open(),
             clock: Instant::now(),
             paint: [0, 255, 255],
+            light_hsv: None,
             key: None,
             layer: 0,
             keymap: None,
@@ -1402,11 +1406,7 @@ impl GmkApp {
                     (ExtrasTab::Games, t("Minigames")),
                 ],
             ),
-            Page::Keys
-            | Page::Macros
-            | Page::Profiles
-            | Page::Updates
-            | Page::Report => {}
+            Page::Keys | Page::Macros | Page::Profiles | Page::Updates | Page::Report => {}
         }
         ui.add_space(6.0);
     }
@@ -1493,7 +1493,11 @@ impl GmkApp {
         let (lights, layer) = (self.light_colors(), self.layer);
         let pressed = self.key_test.held.clone();
         let held = |p: u8| pressed.contains(&p);
-        self.board_color_picker(ui);
+        // On the Lights page the colors are the effects': the keyboard's own color is chosen
+        // elsewhere.
+        if self.page != Page::Lights {
+            self.board_color_picker(ui);
+        }
         let touch = {
             let label = |p: u8| keycodes::short(self.key_code(if keys { layer } else { 0 }, p));
             let changed = |p: u8| keys && self.settings.keyboard.remap(layer, p).is_some();

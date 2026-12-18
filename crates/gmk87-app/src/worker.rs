@@ -250,6 +250,7 @@ pub fn spawn(
                 applied: Applied::default(),
                 keyboard_due: None,
                 save_due: None,
+                frame_due: None,
             }
             .run(rx)
         })
@@ -311,6 +312,8 @@ struct Worker {
     keyboard_due: Option<Instant>,
     /// When to save the settings to the keyboard (v8), once the user stops fiddling.
     save_due: Option<Instant>,
+    /// Next frame of an effect drawn by the app (sound).
+    frame_due: Option<Instant>,
 }
 
 /// What has already been sent on this connection.
@@ -357,6 +360,9 @@ impl Worker {
             if let Some(due) = self.save_due {
                 wait = wait.min(due.saturating_duration_since(now));
             }
+            if let Some(due) = self.frame_due {
+                wait = wait.min(due.saturating_duration_since(now));
+            }
             match rx.recv_timeout(wait) {
                 Ok(request) => {
                     self.handle(request);
@@ -375,6 +381,7 @@ impl Worker {
             self.drive_battery(&mut next_battery, &mut battery_on);
             self.drive_auto();
             self.drive_clock();
+            self.drive_frames();
             self.drive_keyboard();
             self.drive_save();
         }
@@ -1103,8 +1110,15 @@ impl Worker {
         }
         self.keyboard_due = None;
         let want = self.keyboard.clone();
-        let light = want.lighting();
-        let colors = want.key_colors();
+        let mut light = want.lighting();
+        let drawn = crate::effects::drawn_by_app(light.effect);
+        let colors = if drawn {
+            // Drawn here frame by frame: the keyboard just shows each key's color.
+            light.effect = PER_KEY;
+            crate::sound::frame(light.color, light.rainbow)
+        } else {
+            want.key_colors()
+        };
         let new_light = want.lights_set && self.applied.lighting != Some(light);
         let new_colors =
             want.lights_set && light.effect == PER_KEY && self.applied.key_colors != Some(colors);
@@ -1119,6 +1133,8 @@ impl Worker {
         if !new_light && !new_colors && want.remaps == self.applied.remaps {
             return;
         }
+        // Only a new frame of an app-drawn effect: not saved and not reported.
+        let frame_only = drawn && !new_light && want.remaps == self.applied.remaps;
         let result = match self.conn {
             Conn::Project {
                 wireless, lights, ..
@@ -1153,7 +1169,9 @@ impl Worker {
             _ => Ok(()),
         };
         if result.is_ok() {
-            self.schedule_save();
+            if !frame_only {
+                self.schedule_save();
+            }
             if new_light {
                 self.applied.lighting = Some(light);
             }
@@ -1164,8 +1182,35 @@ impl Worker {
         }
         if let Err(e) = &result {
             warn!(error = %e, "luzes ou teclas não aplicadas");
+            if drawn {
+                // Keyboard asleep or out of reach: try the next frame a bit later.
+                self.frame_due = Some(Instant::now() + Duration::from_secs(2));
+            }
+        } else if frame_only {
+            return;
         }
         self.emit(Event::Keyboard(result.map_err(|e| e.to_string())));
+    }
+
+    /// Effects drawn by the app (sound) need a new frame every few tens of milliseconds.
+    fn drive_frames(&mut self) {
+        let lights = matches!(self.conn, Conn::Project { lights: true, .. });
+        let effect = self.keyboard.lighting().effect;
+        if !lights || !self.keyboard.lights_set || !crate::effects::drawn_by_app(effect) {
+            self.frame_due = None;
+            return;
+        }
+        let now = Instant::now();
+        if self.frame_due.is_some_and(|t| now < t) {
+            return;
+        }
+        // Each frame is 10 packets: the 2.4G takes longer per packet.
+        let wireless = matches!(self.conn, Conn::Project { wireless: true, .. });
+        let interval = Duration::from_millis(if wireless { 70 } else { 40 });
+        self.frame_due = Some(now + interval);
+        if self.keyboard_due.is_none() {
+            self.keyboard_due = Some(now);
+        }
     }
 
     /// Reads the entire flash (the data area twice, since it has no CRC of its own) and the system

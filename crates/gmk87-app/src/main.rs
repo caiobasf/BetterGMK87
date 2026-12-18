@@ -53,6 +53,7 @@ mod sent;
 mod settings_page;
 mod shortcuts;
 mod slot;
+mod sound;
 mod status;
 mod statusline;
 mod theme;

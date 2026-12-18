@@ -28,6 +28,39 @@ pub const TABLE: &[(&str, &str, &str)] = &[
         "Reacts to the keys you press",
         "会对你按下的按键做出反应",
     ),
+    // ---- Lights: color and effects panel ----
+    ("Som", "Sound", "声音"),
+    ("Cor", "Color", "颜色"),
+    ("Cores prontas", "Presets", "预设颜色"),
+    ("Brilho global", "Global brightness", "全局亮度"),
+    ("Camada base", "Base layer", "基础层"),
+    ("efeitos que rodam sozinhos", "effects that run on their own", "自动运行的效果"),
+    ("Reação", "Reaction", "反应"),
+    (
+        "acendem as teclas que você aperta",
+        "light up the keys you press",
+        "点亮你按下的按键",
+    ),
+    (
+        "Só um efeito fica ativo por vez.",
+        "Only one effect is active at a time.",
+        "同一时间只有一个效果生效。",
+    ),
+    (
+        "Reage ao som do computador",
+        "Reacts to the computer's sound",
+        "随电脑的声音变化",
+    ),
+    (
+        "As teclas seguem o som que sai do computador, como barras de volume.",
+        "The keys follow the sound coming out of the computer, like volume bars.",
+        "按键随电脑播放的声音变化，像音量条一样。",
+    ),
+    (
+        "Desenhado pelo app: só funciona com ele aberto.",
+        "Drawn by the app: only works while it is open.",
+        "由应用绘制：仅在应用打开时有效。",
+    ),
     ("Brilho", "Brightness", "亮度"),
     ("Velocidade", "Speed", "速度"),
     (
@@ -272,13 +305,6 @@ pub const TABLE: &[(&str, &str, &str)] = &[
         "only one runs on the keyboard at a time; click to use and set it up",
         "键盘一次只运行一个；点击即可使用并设置",
     ),
-    ("Teclado apagado", "Keyboard off", "键盘熄灭"),
-    (
-        "Nenhuma animação em uso. Adicione uma para acender o teclado.",
-        "No animation in use. Add one to light up the keyboard.",
-        "没有使用中的动画。添加一个来点亮键盘。",
-    ),
-    ("+ Adicionar animação", "+ Add animation", "+ 添加动画"),
     ("Adicionar animação", "Add animation", "添加动画"),
     ("Tirar esta animação", "Remove this animation", "移除这个动画"),
     (

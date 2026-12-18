@@ -3,13 +3,12 @@
 //! and imported from a `.json` file.
 
 use eframe::egui::{self, vec2, RichText};
-use gmk87_proto::lighting::PER_KEY;
 use serde::{Deserialize, Serialize};
 
 use crate::app::{green, red, GmkApp, Message};
 use crate::i18n::t;
 use crate::keyboard_settings::KeyboardSettings;
-use crate::{effects, theme, tr};
+use crate::{theme, tr};
 
 /// A saved profile.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,13 +30,7 @@ impl Profile {
 
     /// Name of the profile's lighting effect.
     fn effect(&self) -> &'static str {
-        let effect = self.keyboard.lighting().effect;
-        if effect == PER_KEY {
-            return t("Cor por tecla");
-        }
-        effects::NAMES
-            .get(usize::from(effect))
-            .map_or("—", |(name, _)| t(name))
+        crate::lights_page::effect_name(self.keyboard.lighting().effect)
     }
 }
 

@@ -34,7 +34,7 @@ const PT = {
   "feat.switch.t": "Troca na hora",
   "feat.switch.d": "O teclado só conhece dois slots. O BetterGMK87 move os dois pelos quadros gravados, então qualquer tela aparece em cerca de 0,1 s, sem enviar nada.",
   "feat.light.t": "Luzes",
-  "feat.light.d": "Os 18 efeitos com prévia animada, brilho, velocidade, uma cor ou arco-íris, cor por tecla, degradês e o LED lateral.",
+  "feat.light.d": "Os 18 efeitos com prévia animada, separados em camada base e reações, mais um efeito de som que segue o áudio do computador. Seletor de cor com RGB, cores prontas, brilho global, cor por tecla, degradês e o LED lateral.",
   "feat.keys.t": "Teclas e macros",
   "feat.keys.d": "Troque a função de qualquer tecla e do botão giratório, com e sem Fn, num teclado desenhado como o de verdade. Escreva as 16 macros de texto e salve perfis.",
   "feat.claude.t": "Integração com o Claude Code",
