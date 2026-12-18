@@ -247,7 +247,7 @@ impl PortaVia for Teclado<'_, '_> {
 fn copia_desenhos(t: &mut Teclado) -> Result<(), String> {
     let antes = t.externa.clone();
     (t.perdas, t.pedidos, t.apagados) = (0, 0, 0);
-    assert_eq!(desenhos::identifica(t)?, 8);
+    assert_eq!(desenhos::identifica(t)?, 9);
     let mut ultimo = 0;
     let abertura = le_imagens(t, ABERTURA, |n| ultimo = n)?;
     assert!(abertura == antes[ABERTURA] && ultimo == ABERTURA.len());

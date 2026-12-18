@@ -28,6 +28,10 @@
 //! 0x82000–0x8BFFF; pareamentos e dados do rádio em 0xFA000–0xFFFFF). Ver `salva` e `carrega_salvo`.
 //! Pedidos VIA `04 23`–`04 26` (`ajustes_via`) e macros/teclas lidas da RAM (`macro_le` etc.).
 //!
+//! v9: `04 28` lê a bateria, as mesmas duas variáveis que a rotina do ícone de bateria do V0111 usa
+//! (0x2001CA60): o nível em % em `gp+1068` e a carga em `gp+1502` (0 descarregando, 1 carregando,
+//! 2 cheia).
+//!
 //! `le_flash`: comando VIA 0x03 (livre no V0111). Pedido: 03, endereço (3 bytes, alto primeiro),
 //! tamanho 1–27. Resposta: os mesmos 5 bytes e os dados. Só lê.
 #![feature(no_core, lang_items, rustc_attrs)]
@@ -1202,6 +1206,8 @@ ajustes_via:
     beq  t0, t1, pede_hora
     li   t1, 0x27
     beq  t0, t1, pede_firmware
+    li   t1, 0x28
+    beq  t0, t1, pede_bateria
     li   t0, 0x2001bdc4     # "comando não tratado"
     jr   t0
 aj_recusa:
@@ -1210,6 +1216,15 @@ aj_resp:
     sb   a0, 4(s1)
     li   t0, 0x2001b9f0
     jr   t0
+
+# 04 28 -> 5 bateria em % (0-100), 6 carga: 0 descarregando, 1 carregando, 2 cheia. Só lê.
+pede_bateria:
+    lbu  t0, 1068(gp)
+    sb   t0, 5(s1)
+    lbu  t0, 1502(gp)
+    sb   t0, 6(s1)
+    li   a0, 0
+    j    aj_resp
 
 pede_salva:                 # 04 23 'S' 'A' 'V'
     li   t1, 0x564153

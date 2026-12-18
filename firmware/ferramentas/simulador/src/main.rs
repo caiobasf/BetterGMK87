@@ -564,7 +564,7 @@ fn main() -> Result<(), String> {
     video::testa(&mut cpu)?;
     // O programa de cópia de verdade, pelo mesmo tratador.
     let mut porta = PortaSimulada(&mut cpu, None);
-    assert_eq!(identifica(&mut porta)?, 8);
+    assert_eq!(identifica(&mut porta)?, 9);
     let (copia, crc) = le_firmware(&mut porta, 0, |_| {})?;
     assert!(copia == c.antigo && crc == CRC_V0105, "cópia diferente");
     assert!(le_firmware(&mut porta, 0x8_0000, |_| {}).is_err());

@@ -1,3 +1,4 @@
+//! v9: bateria (`04 28`).
 //! v8: ajustes salvos na flash do chip (`04 23` salvar, `04 24` estado, `04 25` apagar), aplicados ao
 //! ligar; hora no relógio (`04 26`); macros e teclas lidas e gravadas na RAM (VIA 0x0E, 0x0F, 0x10, 0x12).
 
@@ -178,6 +179,17 @@ pub fn testa(nova: &[u8]) -> Result<(), String> {
     assert!(sem_salvo[DADOS - 512..] == base.mem[0x8_A000..0x8_A200]);
     let r = via(&mut cpu, &[4, 0x24]).map_err(texto)?;
     assert_eq!((r[4], r[5], r[13]), (0, 0, 0));
+
+    // v9: bateria (04 28) devolve as variáveis do ícone de bateria do firmware, sem mexer nelas.
+    let gp = cpu.x[3];
+    for (nivel, carga) in [(87u8, 0u8), (5, 1), (100, 2), (0, 0)] {
+        cpu.grava8(gp + 1068, nivel).map_err(texto)?;
+        cpu.grava8(gp + 1502, carga).map_err(texto)?;
+        let r = via(&mut cpu, &[4, 0x28]).map_err(texto)?;
+        assert_eq!(r[..7], [4, 0x28, 0, 0, 0, nivel, carga], "bateria {nivel}% carga {carga}");
+        assert_eq!(cpu.le8(gp + 1068).map_err(texto)?, nivel);
+        assert_eq!(cpu.le8(gp + 1502).map_err(texto)?, carga);
+    }
 
     // Macros e teclas pela RAM (0x0E, 0x0F, 0x10, 0x12).
     muda_tudo(&mut cpu, &mut s)?;
