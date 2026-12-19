@@ -209,6 +209,12 @@ pub struct AppSettings {
     pub typing: crate::typing::TypingSettings,
     /// Color of the drawn keyboard.
     pub board_color: crate::board::BoardColor,
+    /// Sidebar collapsed to its icons.
+    pub sidebar_collapsed: bool,
+    /// Minigame records and options.
+    pub games: crate::games_page::GameSettings,
+    /// The Spotify hook is on (Hooks page).
+    pub spotify: bool,
 }
 
 /// Saved VID/PID of the chosen device.
@@ -247,9 +253,12 @@ impl Default for AppSettings {
             profile: None,
             claude: ClaudeSettings::default(),
             shortcuts: vec![Shortcut::default()],
+            sidebar_collapsed: false,
             keyboard: KeyboardSettings::default(),
             typing: crate::typing::TypingSettings::default(),
             board_color: crate::board::BoardColor::default(),
+            games: crate::games_page::GameSettings::default(),
+            spotify: false,
         }
     }
 }
@@ -274,13 +283,23 @@ impl AppSettings {
     /// Reads from disk; if missing or invalid, falls back to the default (and logs a warning).
     pub fn load() -> Self {
         let path = Self::path();
-        match std::fs::read_to_string(&path) {
+        let loaded = match std::fs::read_to_string(&path) {
             Ok(text) => serde_json::from_str(&text).unwrap_or_else(|e| {
                 tracing::warn!(error = %e, path = %path.display(), "configuração inválida; usando o padrão");
                 Self::default()
             }),
             Err(_) => Self::default(),
+        };
+        loaded.settled()
+    }
+
+    /// Brings old files up to date and gives a fresh install its first lighting layer.
+    fn settled(mut self) -> Self {
+        for p in &mut self.profiles {
+            p.keyboard.migrate_layers();
         }
+        self.keyboard.ensure_animations();
+        self
     }
 
     pub fn save(&self) -> std::io::Result<()> {
@@ -317,6 +336,21 @@ mod tests {
         let round: AppSettings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
         assert_eq!(round, s);
         assert_eq!(s.shortcuts, [Shortcut::default()]);
+    }
+
+    #[test]
+    fn a_fresh_install_starts_lit_and_old_files_are_updated() {
+        let fresh = AppSettings::default().settled();
+        assert!(fresh.keyboard.lights_set);
+        assert_eq!(fresh.keyboard.animations.len(), 1);
+        let old: AppSettings = serde_json::from_str(
+            r#"{"keyboard":{"lights_set":true,"animations_ready":true,"active":1,
+                "animations":[{"effect":1},{"effect":4}]}}"#,
+        )
+        .unwrap();
+        let old = old.settled();
+        let visible: Vec<bool> = old.keyboard.animations.iter().map(|a| a.visible).collect();
+        assert_eq!(visible, [false, true]);
     }
 
     #[test]

@@ -84,10 +84,10 @@ impl GmkApp {
                 ));
                 for item in [
                     t("todas as teclas, inclusive Fn e os atalhos com ela"),
-                    t("luzes e LED lateral (página Luzes)"),
+                    t("luzes e LED lateral (página Iluminação)"),
                     t("a tela: troca de telas e o relógio"),
                     t("o 2.4 GHz: tire o cabo, use pelo receptor e volte ao cabo"),
-                    t("macros (Teclas > Macros)"),
+                    t("macros (página Macros)"),
                 ] {
                     ui.label(RichText::new(format!("•  {item}")).color(theme::muted()));
                 }

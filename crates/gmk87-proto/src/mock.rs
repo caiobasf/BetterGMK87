@@ -68,6 +68,15 @@ impl Transport for SimulatedKeyboard {
         self.history.push((cmd, pos, len));
 
         let mut resp = packet[..RESPONSE_LEN].to_vec();
+        if cmd == crate::video::COMMAND {
+            // Video of the project firmware v6: palette and blocks have no response; the rest
+            // answers "done" in the last byte.
+            if !matches!(packet[5], 1 | 2) {
+                resp[7] = 0;
+                self.pending.push_back(resp);
+            }
+            return Ok(());
+        }
         match Command::from_code(cmd) {
             Some(Command::ReadInfo) => {
                 resp[4..8].fill(0);

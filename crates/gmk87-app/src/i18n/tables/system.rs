@@ -76,8 +76,8 @@ pub const TABLE: &[(&str, &str, &str)] = &[
         "所有按键，包括 Fn 和 Fn 组合快捷键",
     ),
     (
-        "luzes e LED lateral (página Luzes)",
-        "lights and side LED (Lights page)",
+        "luzes e LED lateral (página Iluminação)",
+        "lights and side LED (Lighting page)",
         "灯光和侧边 LED（灯光页面）",
     ),
     (
@@ -91,9 +91,9 @@ pub const TABLE: &[(&str, &str, &str)] = &[
         "2.4 GHz：拔掉数据线，通过接收器使用，然后插回数据线",
     ),
     (
-        "macros (Teclas > Macros)",
-        "macros (Keys > Macros)",
-        "宏（按键 > 宏）",
+        "macros (página Macros)",
+        "macros (Macros page)",
+        "宏（宏页面）",
     ),
     (
         "Está tudo certo: confirmar",

@@ -11,10 +11,11 @@ pub const TABLE: &[(&str, &str, &str)] = &[
         "恢复到上一个固件",
     ),
     // ---- pages and sidebar
-    ("Luzes", "Lights", "灯光"),
-    ("Teclas", "Keys", "按键"),
+    ("Iluminação", "Lighting", "灯光"),
+    ("Remapeamento", "Remapping", "按键映射"),
     ("Macros", "Macros", "宏"),
     ("Perfis", "Profiles", "配置方案"),
+    ("Tela", "Screen", "屏幕"),
     ("Telas", "Screens", "屏幕"),
     ("Atualizações", "Updates", "更新"),
     ("Reportar problema", "Report a problem", "报告问题"),
@@ -91,6 +92,8 @@ pub const TABLE: &[(&str, &str, &str)] = &[
     ("Tema escuro", "Dark theme", "深色主题"),
     ("Tema claro", "Light theme", "浅色主题"),
     ("Idioma", "Language", "语言"),
+    ("Expandir menu", "Expand menu", "展开菜单"),
+    ("Recolher menu", "Collapse menu", "收起菜单"),
     // ---- connection state
     ("Procurando…", "Searching…", "正在查找…"),
     ("Cabo USB", "USB cable", "USB 数据线"),
@@ -526,9 +529,20 @@ pub const TABLE: &[(&str, &str, &str)] = &[
     ("Novo perfil", "New profile", "新建配置方案"),
     ("Nome do perfil", "Profile name", "配置方案名称"),
     (
-        "Salvar os ajustes de agora",
-        "Save the current settings",
-        "保存当前设置",
+        "Novo perfil a partir do atual",
+        "New profile from the current settings",
+        "用当前设置新建配置方案",
+    ),
+    (
+        "Novo (criado na primeira edição)",
+        "New (created on the first edit)",
+        "新建（首次修改时创建）",
+    ),
+    ("+ Novo", "+ New", "+ 新建"),
+    (
+        "Cria um perfil com os ajustes de agora e passa a editá-lo",
+        "Creates a profile from the current settings and edits it from now on",
+        "用当前设置创建配置方案，并从此编辑它",
     ),
     (
         "Escolha um nome que ainda não existe",

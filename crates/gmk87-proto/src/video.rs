@@ -18,7 +18,9 @@ pub const BLOCKS: usize = COLS * (HEIGHT / 4);
 /// Blocks per packet.
 pub const PER_PACKET: usize = MAX_PAYLOAD / 5;
 
-const VIDEO: u8 = 0x10;
+/// Command code of the video (interface `FF1C`).
+pub const COMMAND: u8 = 0x10;
+const VIDEO: u8 = COMMAND;
 const TIMEOUT: Duration = Duration::from_millis(300);
 
 #[derive(Clone, Copy)]
@@ -264,6 +266,19 @@ mod tests {
         }
         assert!(rounds > 1, "o limite de pacotes não foi respeitado");
         assert_eq!(e.shown, frame, "duas cores por bloco cabem sem perda");
+    }
+
+    #[test]
+    fn session_with_the_simulator() {
+        let mut v = Video::begin(crate::mock::SimulatedKeyboard::default()).unwrap();
+        v.set_palette(&std::array::from_fn(|i| [i as u8; 3]))
+            .unwrap();
+        let mut frame = vec![0u8; WIDTH * HEIGHT];
+        frame[..WIDTH * 4].fill(200);
+        assert!(v.frame(&frame, 40).unwrap() > 0);
+        // Nothing changed: only the "show" goes out.
+        assert_eq!(v.frame(&frame, 40).unwrap(), 0);
+        v.end().unwrap();
     }
 
     #[test]

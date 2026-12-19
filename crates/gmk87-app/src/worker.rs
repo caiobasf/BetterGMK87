@@ -7,7 +7,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use chrono::Local;
-use gmk87_proto::lighting::{self, Lighting, Rgb, SideLight, LEDS, PER_KEY};
+use gmk87_proto::lighting::{self, Lighting, Rgb, SideLight, LEDS, MAX_BRIGHTNESS, PER_KEY};
 use gmk87_proto::mock::SimulatedKeyboard;
 use gmk87_proto::project_store::{self, macros, Banks, Features2};
 use gmk87_proto::project_upload::{upload_frames, FrameWrite};
@@ -24,7 +24,7 @@ use tracing::{debug, info, warn};
 use crate::autoswitch::{AutoSwitch, Poll};
 use crate::claude::{AppSettings, ClaudeSettings, ClaudeState};
 use crate::i18n::{t, t_dyn};
-use crate::keyboard_settings::{KeyboardSettings, Remap};
+use crate::keyboard_settings::{KeyboardSettings, Plan, Remap};
 use crate::screens::{Layout, ScreenKind, Target};
 use crate::sent::{frame_data, layout_of, Screen, Sent, Stored};
 use crate::shortcuts::Action;
@@ -93,6 +93,60 @@ pub enum Request {
     /// Writes a firmware starting from the factory V0105, like the `gravador` tool: the first
     /// v8 installation, after going back to the factory firmware and power-cycling the keyboard.
     FlashFromFactory(Vec<u8>),
+    /// Minigame frame (palette indices of [`crate::minigame`]); only the latest one counts. The
+    /// first one opens the video session.
+    GameFrame(Vec<u8>),
+    /// The minigame closed: gives the screen back to its animation.
+    GameEnd,
+    /// Frame of a live screen of a hook (now playing), as indices of [`crate::nowplaying`]'s
+    /// palette. The minigame has priority, and a Claude Code event pauses it for a while.
+    LiveFrame(Vec<u8>),
+    /// The live screen has nothing to show: the screen goes back to its animation.
+    LiveEnd,
+}
+
+/// Who is using the video: the minigame or a hook's live screen. Each has its palette.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum VideoOwner {
+    Game,
+    Live,
+}
+
+/// Where the minigame is showing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GameScreen {
+    /// On the keyboard's screen (and in the window).
+    OnKeyboard,
+    /// Only in the window: this connection has no video.
+    WindowOnly,
+    /// Stopped for a while: the keyboard went back to its animation until the game continues.
+    Idle,
+    /// The video failed; it tries again in a moment.
+    Failed(String),
+}
+
+/// Most block packets per minigame frame; the rest goes in the next ones.
+const GAME_BUDGET: usize = 30;
+/// With no new frame for this long, shows the same one again: after 10 s without packets the
+/// keyboard goes back to its animation.
+const GAME_KEEPALIVE: Duration = Duration::from_secs(3);
+/// Wait before trying to open the video again.
+const GAME_RETRY: Duration = Duration::from_secs(2);
+/// With no new frame for this long (game paused, window hidden), the screen goes back to its
+/// animation; the next frame opens the video again.
+const GAME_IDLE: Duration = Duration::from_secs(30);
+
+/// A Claude Code event pauses the live screen this long, so its screen shows.
+const LIVE_HOLD: Duration = Duration::from_secs(10);
+
+/// Open video session of the minigame.
+struct GameLink {
+    video: gmk87_proto::video::Video<Box<dyn Transport>>,
+    /// Whose palette the keyboard has now.
+    palette: VideoOwner,
+    sent_at: Instant,
+    /// Last new frame from the window.
+    fed_at: Instant,
 }
 
 /// Everything an upload needs, already converted. Rewrites all the keyboard's screens.
@@ -120,6 +174,8 @@ pub enum Conn {
         upload: bool,
         /// Full lighting control, with per-key color.
         lights: bool,
+        /// Video on the screen over the cable (v6): the minigames.
+        video: bool,
         /// Immediate side LED control.
         side: bool,
         /// Rewrites the system graphics (the keyboard clock).
@@ -186,6 +242,8 @@ pub enum Event {
     SideLight(SideLight),
     /// Connected HID devices (response to [`Request::ListDevices`]).
     Devices(Result<Vec<DeviceSummary>, String>),
+    /// Where the minigame is showing (sent when it changes).
+    Game(GameScreen),
 }
 
 /// UI end: sends requests, receives events.
@@ -251,6 +309,13 @@ pub fn spawn(
                 keyboard_due: None,
                 save_due: None,
                 frame_due: None,
+                game: None,
+                game_frame: None,
+                game_dirty: false,
+                game_retry: None,
+                game_screen: None,
+                video_owner: VideoOwner::Game,
+                live_hold: None,
             }
             .run(rx)
         })
@@ -314,6 +379,16 @@ struct Worker {
     save_due: Option<Instant>,
     /// Next frame of an effect drawn by the app (sound).
     frame_due: Option<Instant>,
+    /// Minigame: the video session, the latest frame, whether it still has to go out, when to
+    /// try opening the video again and where it was last reported to show.
+    game: Option<GameLink>,
+    game_frame: Option<Vec<u8>>,
+    game_dirty: bool,
+    game_retry: Option<Instant>,
+    game_screen: Option<GameScreen>,
+    /// Whose frames the video shows, and until when the live screen waits (Claude Code event).
+    video_owner: VideoOwner,
+    live_hold: Option<Instant>,
 }
 
 /// What has already been sent on this connection.
@@ -363,6 +438,9 @@ impl Worker {
             if let Some(due) = self.frame_due {
                 wait = wait.min(due.saturating_duration_since(now));
             }
+            if let Some(due) = self.game_due() {
+                wait = wait.min(due.saturating_duration_since(now));
+            }
             match rx.recv_timeout(wait) {
                 Ok(request) => {
                     self.handle(request);
@@ -379,8 +457,12 @@ impl Worker {
                 next_probe = Instant::now() + PROBE_INTERVAL;
             }
             self.drive_battery(&mut next_battery, &mut battery_on);
-            self.drive_auto();
-            self.drive_clock();
+            self.drive_game();
+            // While a minigame owns the screen, screen switches wait.
+            if self.game.is_none() {
+                self.drive_auto();
+                self.drive_clock();
+            }
             self.drive_frames();
             self.drive_keyboard();
             self.drive_save();
@@ -497,6 +579,7 @@ impl Worker {
                     wireless,
                     upload: info.can_upload,
                     lights: info.can_light,
+                    video: info.can_play,
                     side: info.can_side,
                     system: info.can_system,
                     read_flash: info.can_read_flash,
@@ -745,6 +828,42 @@ impl Worker {
             Request::FlashFirmware(image) => return self.flash_firmware(&image),
             Request::Confirm(keep) => return self.confirm(keep),
             Request::FlashFromFactory(image) => return self.flash_from_factory(&image),
+            Request::GameFrame(frame) => {
+                self.video_owner = VideoOwner::Game;
+                self.game_frame = Some(frame);
+                self.game_dirty = true;
+                if let Some(link) = &mut self.game {
+                    link.fed_at = Instant::now();
+                }
+                return;
+            }
+            Request::GameEnd => {
+                if self.video_owner == VideoOwner::Game {
+                    self.end_game();
+                }
+                return;
+            }
+            Request::LiveFrame(frame) => {
+                let now = Instant::now();
+                let game_on = self.video_owner == VideoOwner::Game && self.game_frame.is_some();
+                if game_on || self.live_hold.is_some_and(|t| now < t) {
+                    return;
+                }
+                self.live_hold = None;
+                self.video_owner = VideoOwner::Live;
+                self.game_frame = Some(frame);
+                self.game_dirty = true;
+                if let Some(link) = &mut self.game {
+                    link.fed_at = now;
+                }
+                return;
+            }
+            Request::LiveEnd => {
+                if self.video_owner == VideoOwner::Live && self.game_frame.is_some() {
+                    self.end_game();
+                }
+                return;
+            }
             Request::UseDevice(device) => {
                 info!(?device, "aparelho escolhido");
                 self.device = device;
@@ -874,6 +993,11 @@ impl Worker {
     }
 
     fn on_claude(&mut self, state: ClaudeState, hook: Option<String>) {
+        // The live screen steps aside for a while, so the screen for this state shows.
+        if self.video_owner == VideoOwner::Live && self.game_frame.is_some() {
+            self.end_game();
+            self.live_hold = Some(Instant::now() + LIVE_HOLD);
+        }
         let hook = hook.unwrap_or_else(|| "?".into());
         let changed = self.last_state != Some(state);
         self.last_state = Some(state);
@@ -1110,14 +1234,26 @@ impl Worker {
         }
         self.keyboard_due = None;
         let want = self.keyboard.clone();
-        let mut light = want.lighting();
-        let drawn = crate::effects::drawn_by_app(light.effect);
-        let colors = if drawn {
-            // Drawn here frame by frame: the keyboard just shows each key's color.
-            light.effect = PER_KEY;
-            crate::sound::frame(light.color, light.rainbow)
-        } else {
-            want.key_colors()
+        let frames = matches!(
+            self.conn,
+            Conn::Project { lights: true, .. } | Conn::Simulated
+        );
+        let (light, colors, drawn) = match want.plan(frames) {
+            Plan::Direct { light, keys } => (light, keys, false),
+            Plan::Composed => {
+                // Blended here frame by frame: the keyboard just shows each key's color, and
+                // each layer already carries its own brightness.
+                let light = Lighting {
+                    effect: PER_KEY,
+                    brightness: MAX_BRIGHTNESS,
+                    ..Lighting::default()
+                };
+                (
+                    light,
+                    crate::layers::compose(&want, crate::layers::clock()),
+                    true,
+                )
+            }
         };
         let new_light = want.lights_set && self.applied.lighting != Some(light);
         let new_colors =
@@ -1195,8 +1331,8 @@ impl Worker {
     /// Effects drawn by the app (sound) need a new frame every few tens of milliseconds.
     fn drive_frames(&mut self) {
         let lights = matches!(self.conn, Conn::Project { lights: true, .. });
-        let effect = self.keyboard.lighting().effect;
-        if !lights || !self.keyboard.lights_set || !crate::effects::drawn_by_app(effect) {
+        let composed = matches!(self.keyboard.plan(true), Plan::Composed);
+        if !lights || !self.keyboard.lights_set || !composed {
             self.frame_due = None;
             return;
         }
@@ -1211,6 +1347,140 @@ impl Worker {
         if self.keyboard_due.is_none() {
             self.keyboard_due = Some(now);
         }
+    }
+
+    /// When the minigame needs the loop again: a frame still going out (right away), the
+    /// keepalive or the next attempt to open the video.
+    fn game_due(&self) -> Option<Instant> {
+        self.game_frame.as_ref()?;
+        match &self.game {
+            Some(_) if self.game_dirty => Some(Instant::now()),
+            Some(link) => Some(link.sent_at + GAME_KEEPALIVE),
+            None if self.game_dirty => Some(self.game_retry.unwrap_or_else(Instant::now)),
+            None => None,
+        }
+    }
+
+    /// Opens the video for the minigame: on the simulator, or on the project firmware with
+    /// video, over the cable. `None`: this connection has no video.
+    fn open_game(&self) -> gmk87_proto::Result<Option<GameLink>> {
+        let transport: Box<dyn Transport> = match (&self.backend, &self.conn) {
+            (Backend::Sim(_), Conn::Simulated) => Box::new(SimulatedKeyboard::default()),
+            (
+                Backend::Hid,
+                Conn::Project {
+                    wireless: false,
+                    video: true,
+                    ..
+                },
+            ) => Box::new(open_keyboard_on(self.device)?),
+            _ => return Ok(None),
+        };
+        let mut video = gmk87_proto::video::Video::begin(transport)?;
+        video.set_palette(&palette_of(self.video_owner))?;
+        info!(owner = ?self.video_owner, "vídeo aberto");
+        Ok(Some(GameLink {
+            video,
+            palette: self.video_owner,
+            sent_at: Instant::now(),
+            fed_at: Instant::now(),
+        }))
+    }
+
+    fn note_game(&mut self, screen: GameScreen) {
+        // Only the minigame page shows where the video is.
+        if self.video_owner == VideoOwner::Game && self.game_screen.as_ref() != Some(&screen) {
+            self.game_screen = Some(screen.clone());
+            self.emit(Event::Game(screen));
+        }
+    }
+
+    /// Sends the latest minigame frame (a little per pass if a lot changed), and shows it again
+    /// now and then so the keyboard does not go back to its animation while the game is paused.
+    fn drive_game(&mut self) {
+        let Some(frame) = self.game_frame.take() else {
+            return;
+        };
+        let now = Instant::now();
+        if !self.game_dirty
+            && self
+                .game
+                .as_ref()
+                .is_some_and(|g| now >= g.fed_at + GAME_IDLE)
+        {
+            // Nothing new for a while: the keyboard goes back to its animation.
+            self.end_game();
+            return self.note_game(GameScreen::Idle);
+        }
+        let stale = self
+            .game
+            .as_ref()
+            .is_some_and(|g| now >= g.sent_at + GAME_KEEPALIVE);
+        if self.game_dirty || stale {
+            self.send_game_frame(&frame, now);
+        }
+        self.game_frame = Some(frame);
+    }
+
+    fn send_game_frame(&mut self, frame: &[u8], now: Instant) {
+        if self.game.is_none() {
+            if self.game_retry.is_some_and(|t| now < t) {
+                return;
+            }
+            self.game_retry = Some(now + GAME_RETRY);
+            match self.open_game() {
+                Ok(Some(link)) => {
+                    self.game = Some(link);
+                    self.note_game(GameScreen::OnKeyboard);
+                }
+                Ok(None) => {
+                    self.game_dirty = false;
+                    return self.note_game(GameScreen::WindowOnly);
+                }
+                Err(e) => {
+                    warn!(error = %e, "não deu para abrir o vídeo do minigame");
+                    return self.note_game(GameScreen::Failed(e.to_string()));
+                }
+            }
+        }
+        let Some(link) = self.game.as_mut() else {
+            return;
+        };
+        let owner = self.video_owner;
+        let palette = if link.palette == owner {
+            Ok(())
+        } else {
+            link.palette = owner;
+            link.video.set_palette(&palette_of(owner))
+        };
+        match palette.and_then(|()| link.video.frame(frame, GAME_BUDGET)) {
+            Ok(sent) => {
+                link.sent_at = now;
+                // At the limit, more is left: the next pass continues.
+                self.game_dirty = sent >= GAME_BUDGET;
+            }
+            Err(e) => {
+                warn!(error = %e, "quadro do minigame não foi");
+                // Without a session the keyboard returns to its animation on its own after 10 s.
+                self.game = None;
+                self.game_retry = Some(now + GAME_RETRY);
+                self.note_game(GameScreen::Failed(e.to_string()));
+            }
+        }
+    }
+
+    /// The minigame closed: the screen goes back to its animation.
+    fn end_game(&mut self) {
+        if let Some(link) = self.game.take() {
+            match link.video.end() {
+                Ok(()) => info!("vídeo do minigame encerrado"),
+                Err(e) => warn!(error = %e, "fim do vídeo do minigame sem resposta"),
+            }
+        }
+        self.game_frame = None;
+        self.game_dirty = false;
+        self.game_retry = None;
+        self.game_screen = None;
     }
 
     /// Reads the entire flash (the data area twice, since it has no CRC of its own) and the system
@@ -1899,4 +2169,12 @@ fn gmk87_by_bluetooth() -> bool {
                     .any(|n| n.to_uppercase().contains("GMK87"))
         })
     })
+}
+
+/// Palette of whoever uses the video.
+fn palette_of(owner: VideoOwner) -> [[u8; 3]; 256] {
+    match owner {
+        VideoOwner::Game => crate::minigame::palette(),
+        VideoOwner::Live => crate::nowplaying::palette(),
+    }
 }

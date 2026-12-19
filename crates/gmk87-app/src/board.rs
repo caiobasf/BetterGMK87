@@ -181,6 +181,9 @@ pub struct View<'a> {
     pub labels: &'a dyn Fn(u8) -> String,
     /// Positions marked with an outline.
     pub selected: Option<u8>,
+    /// The selected key is the one being remapped: it is also darkened, since it cannot be its
+    /// own new function.
+    pub locked: bool,
     /// Positions with a dot (remapped function).
     pub changed: &'a dyn Fn(u8) -> bool,
     /// Keys currently pressed on the real keyboard (they sink in the drawing).
@@ -327,11 +330,7 @@ pub fn show(ui: &mut egui::Ui, width: f32, view: &View<'_>) -> Touch {
         painter.add(lift.as_shape(rest, radius(0.16)));
         let darken = |c: Color32| mix(c, Color32::BLACK, 0.14 * t);
         let top_color = if over { pal.cap_hover } else { pal.cap_top };
-        painter.rect_filled(
-            cap,
-            radius(0.16),
-            darken(mix(pal.cap_side, light, 0.3 * l)),
-        );
+        painter.rect_filled(cap, radius(0.16), darken(mix(pal.cap_side, light, 0.3 * l)));
         // Soft top surface: slightly smaller, pulled upward.
         let top = Rect::from_min_max(
             cap.min + vec2(0.07 * unit, 0.05 * unit),
@@ -344,7 +343,11 @@ pub fn show(ui: &mut egui::Ui, width: f32, view: &View<'_>) -> Touch {
         painter.rect_filled(
             gloss.shrink2(vec2(0.04 * unit, 0.02 * unit)),
             radius(0.1),
-            Color32::from_white_alpha(if view.color == BoardColor::White { 10 } else { 6 }),
+            Color32::from_white_alpha(if view.color == BoardColor::White {
+                10
+            } else {
+                6
+            }),
         );
         let color = mix(pal.legend, light, 0.5 * l);
         legend_text(&painter, top, unit, &(view.labels)(key.position), color);
@@ -353,6 +356,9 @@ pub fn show(ui: &mut egui::Ui, width: f32, view: &View<'_>) -> Touch {
             painter.circle_filled(dot, 0.055 * unit, theme::accent());
         }
         if view.selected == Some(key.position) {
+            if view.locked {
+                painter.rect_filled(cap, radius(0.16), Color32::from_black_alpha(150));
+            }
             painter.rect_stroke(
                 cap,
                 radius(0.16),
@@ -462,9 +468,9 @@ pub fn show(ui: &mut egui::Ui, width: f32, view: &View<'_>) -> Touch {
         hovered = Some(KNOB);
     }
     let knob_id = response.id.with("botao");
-    let pushed = ui
-        .ctx()
-        .animate_bool_with_time(knob_id, (view.held)(KNOB) || (over && down), PRESS_TIME);
+    let pushed =
+        ui.ctx()
+            .animate_bool_with_time(knob_id, (view.held)(KNOB) || (over && down), PRESS_TIME);
     let shadow = Shadow {
         offset: [0, (0.05 * unit) as i8],
         blur: (0.12 * unit) as u8,
@@ -485,11 +491,7 @@ pub fn show(ui: &mut egui::Ui, width: f32, view: &View<'_>) -> Touch {
             Stroke::new(1.0, mix(pal.knob, Color32::WHITE, 0.18)),
         );
     }
-    let face = mix(
-        pal.knob_face,
-        Color32::WHITE,
-        if over { 0.08 } else { 0.0 },
-    );
+    let face = mix(pal.knob_face, Color32::WHITE, if over { 0.08 } else { 0.0 });
     painter.circle_filled(c, rk * 0.82, mix(face, Color32::BLACK, 0.15 * pushed));
     for (f, a) in [(0.68, 10), (0.5, 8), (0.32, 6)] {
         painter.circle_stroke(c, rk * f, Stroke::new(1.0, Color32::from_white_alpha(a)));
@@ -508,6 +510,9 @@ pub fn show(ui: &mut egui::Ui, width: f32, view: &View<'_>) -> Touch {
     );
     painter.circle_stroke(c, rk, Stroke::new(1.0, mix(pal.knob, Color32::WHITE, 0.3)));
     if view.selected == Some(KNOB) {
+        if view.locked {
+            painter.circle_filled(c, r, Color32::from_black_alpha(150));
+        }
         painter.circle_stroke(c, r + 2.0, Stroke::new(2.0, theme::accent()));
     }
     if (view.changed)(KNOB) {
@@ -623,7 +628,13 @@ fn legend_text(painter: &egui::Painter, top: Rect, unit: f32, text: &str, color:
         _ => {
             if let Some(up) = shifted(text) {
                 let font = theme::legend(0.26 * unit);
-                painter.text(c, Align2::CENTER_CENTER, format!("{text} {up}"), font, color);
+                painter.text(
+                    c,
+                    Align2::CENTER_CENTER,
+                    format!("{text} {up}"),
+                    font,
+                    color,
+                );
                 return;
             }
             let text = if text == "PrtSc" { "Print" } else { text };

@@ -1,9 +1,10 @@
 //! Lighting and keys chosen by the user. The project firmware does not persist them: the app
 //! stores them and reapplies them when the keyboard reconnects.
 
-use gmk87_proto::lighting::{Lighting, Rgb, SideLight, LEDS};
+use gmk87_proto::lighting::{Lighting, Rgb, SideLight, LEDS, MAX_BRIGHTNESS, PER_KEY};
 use serde::{Deserialize, Serialize};
 
+use crate::effects;
 use crate::gradient::Gradient;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -57,7 +58,8 @@ impl SideSettings {
     }
 }
 
-/// An animation saved by the user: the effect and its configuration.
+/// One layer of the lighting: an effect and its configuration. The first layer of the list is
+/// the one on top.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SavedLight {
@@ -68,6 +70,13 @@ pub struct SavedLight {
     pub color: Rgb,
     /// Per-key color mode only: the color of each key.
     pub key_colors: Vec<Rgb>,
+    /// The eye: a hidden layer stays in the list but does not light the keyboard.
+    pub visible: bool,
+    /// How much of the layers below shows through, 0 to 100. When the keyboard runs the layer
+    /// by itself, it dims it instead (see [`SavedLight::lighting`]).
+    pub opacity: u8,
+    /// The animated wave's colors and direction.
+    pub gradient: Gradient,
 }
 
 impl Default for SavedLight {
@@ -80,20 +89,55 @@ impl Default for SavedLight {
             rainbow: l.rainbow,
             color: l.color,
             key_colors: Vec::new(),
+            visible: true,
+            opacity: 100,
+            gradient: Gradient::wave_default(),
         }
     }
 }
 
 impl SavedLight {
+    /// What the keyboard runs for this layer: the brightness scaled by the opacity (the page
+    /// shows only the opacity) and the single color as per-key mode.
     pub fn lighting(&self) -> Lighting {
+        let brightness = u16::from(self.brightness) * u16::from(self.opacity.min(100));
         Lighting {
-            effect: self.effect,
-            brightness: self.brightness,
+            effect: if self.effect == effects::SOLID {
+                PER_KEY
+            } else {
+                self.effect
+            },
+            brightness: ((brightness + 50) / 100) as u8,
             speed: self.speed,
             rainbow: self.rainbow,
             color: self.color,
         }
     }
+
+    /// The keys' colors, padded to every LED.
+    pub fn keys(&self) -> [Rgb; LEDS] {
+        if self.effect == effects::SOLID {
+            return [self.color; LEDS];
+        }
+        std::array::from_fn(|i| self.key_colors.get(i).copied().unwrap_or_default())
+    }
+
+    /// Drawn by the app, frame by frame.
+    pub fn drawn_by_app(&self) -> bool {
+        effects::drawn_by_app(self.effect)
+    }
+}
+
+/// What goes to the keyboard.
+// Copy is worth more than the size of the keys: a plan is made once per frame.
+#[allow(clippy::large_enum_variant)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Plan {
+    /// The keyboard runs it by itself: one firmware effect (or off), plus the keys' colors for
+    /// the per-key mode.
+    Direct { light: Lighting, keys: [Rgb; LEDS] },
+    /// The app blends the visible layers and sends each frame in per-key mode.
+    Composed,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -101,6 +145,7 @@ impl SavedLight {
 pub struct KeyboardSettings {
     /// The user has already chosen lighting here. Until then, the app leaves it alone.
     pub lights_set: bool,
+    /// The fields below down to `color` mirror the selected layer (see [`Self::mirror`]).
     pub effect: u8,
     pub brightness: u8,
     pub speed: u8,
@@ -112,12 +157,19 @@ pub struct KeyboardSettings {
     /// Last gradient used in per-key painting.
     pub gradient: Gradient,
     pub side: SideSettings,
-    /// Saved animations; only the active one goes to the keyboard. With none, the keyboard is
-    /// dark.
+    /// The lighting layers, top first. The visible ones are what the keyboard shows.
     pub animations: Vec<SavedLight>,
+    /// The layer selected in the page (the one being edited).
     pub active: Option<usize>,
-    /// The list has already been built (old settings become the first animation).
+    /// The list has already been built (old settings become the first layer).
     pub animations_ready: bool,
+    /// Old files had one animation in use; now each layer has its own eye.
+    pub layers_ready: bool,
+    /// Colors the user kept with the "+" of the color panel.
+    pub custom_colors: Vec<Rgb>,
+    /// Lights forced for a while (the key test); never saved.
+    #[serde(skip)]
+    pub forced: Option<(Lighting, [Rgb; LEDS])>,
 }
 
 impl Default for KeyboardSettings {
@@ -136,6 +188,9 @@ impl Default for KeyboardSettings {
             animations: Vec::new(),
             active: None,
             animations_ready: false,
+            layers_ready: false,
+            custom_colors: Vec::new(),
+            forced: None,
         };
         s.set_lighting(&Lighting::default());
         s
@@ -143,16 +198,6 @@ impl Default for KeyboardSettings {
 }
 
 impl KeyboardSettings {
-    pub fn lighting(&self) -> Lighting {
-        Lighting {
-            effect: self.effect,
-            brightness: self.brightness,
-            speed: self.speed,
-            rainbow: self.rainbow,
-            color: self.color,
-        }
-    }
-
     pub fn set_lighting(&mut self, l: &Lighting) {
         (self.effect, self.brightness, self.speed) = (l.effect, l.brightness, l.speed);
         (self.rainbow, self.color) = (l.rainbow, l.color);
@@ -162,25 +207,73 @@ impl KeyboardSettings {
         std::array::from_fn(|i| self.key_colors.get(i).copied().unwrap_or_default())
     }
 
-    /// Returns whether it changed.
+    /// Paints one key of the selected layer (and of the mirror). Returns whether it changed.
     pub fn paint(&mut self, led: u8, color: Rgb) -> bool {
         self.key_colors.resize(LEDS, [0; 3]);
-        std::mem::replace(&mut self.key_colors[usize::from(led)], color) != color
+        let changed = std::mem::replace(&mut self.key_colors[usize::from(led)], color) != color;
+        if let Some(a) = self.active.and_then(|i| self.animations.get_mut(i)) {
+            a.key_colors.resize(LEDS, [0; 3]);
+            a.key_colors[usize::from(led)] = color;
+        }
+        changed
     }
 
-    /// The first time, the current lighting becomes the first animation (unless it is off).
-    pub fn ensure_animations(&mut self) {
-        if self.animations_ready {
+    /// The selected layer, if any.
+    pub fn selected(&self) -> Option<&SavedLight> {
+        self.active.and_then(|i| self.animations.get(i))
+    }
+
+    /// Copies the selected layer into the flat fields (they are what the page paints with and
+    /// what the keyboard's state shows when there are no layers: effect off).
+    pub fn mirror(&mut self) {
+        match self.selected().cloned() {
+            Some(a) => {
+                self.set_lighting(&a.lighting());
+                if !a.key_colors.is_empty() {
+                    self.key_colors = a.key_colors;
+                    self.key_colors.resize(LEDS, [0; 3]);
+                }
+            }
+            None => self.effect = 0,
+        }
+    }
+
+    /// Old files had one animation in use: only that one stays visible.
+    pub fn migrate_layers(&mut self) {
+        if std::mem::replace(&mut self.layers_ready, true) {
             return;
         }
-        self.animations_ready = true;
-        if self.animations.is_empty() && self.effect != 0 {
-            self.animations.push(self.snapshot());
-            self.active = Some(0);
+        let active = self.active;
+        for (i, a) in self.animations.iter_mut().enumerate() {
+            a.visible = active == Some(i);
         }
     }
 
-    /// The current lighting, as an animation.
+    /// Makes sure there is something to show. With nothing chosen yet, the keyboard gets the
+    /// default: a rainbow wave to start from. Old settings become the first layer.
+    pub fn ensure_animations(&mut self) {
+        self.migrate_layers();
+        if std::mem::replace(&mut self.animations_ready, true) || !self.animations.is_empty() {
+            return;
+        }
+        if self.lights_set {
+            if self.effect != 0 {
+                self.animations.push(self.snapshot());
+                self.active = Some(0);
+            }
+        } else {
+            self.animations.push(SavedLight {
+                effect: effects::WAVE,
+                brightness: MAX_BRIGHTNESS,
+                ..SavedLight::default()
+            });
+            self.active = Some(0);
+            self.lights_set = true;
+            self.mirror();
+        }
+    }
+
+    /// The flat fields, as a layer.
     fn snapshot(&self) -> SavedLight {
         SavedLight {
             effect: self.effect,
@@ -188,69 +281,149 @@ impl KeyboardSettings {
             speed: self.speed,
             rainbow: self.rainbow,
             color: self.color,
-            key_colors: if self.effect == gmk87_proto::lighting::PER_KEY {
-                self.key_colors()
-                    .to_vec()
+            key_colors: if self.effect == PER_KEY {
+                self.key_colors().to_vec()
             } else {
                 Vec::new()
             },
+            ..SavedLight::default()
         }
     }
 
-    /// Uses animation `i` (it goes to the keyboard).
+    /// Selects layer `i` for editing.
     pub fn select(&mut self, i: usize) {
-        let Some(a) = self.animations.get(i).cloned() else {
+        if i >= self.animations.len() {
             return;
-        };
-        self.active = Some(i);
-        self.set_lighting(&a.lighting());
-        if !a.key_colors.is_empty() {
-            self.key_colors = a.key_colors;
-            self.key_colors.resize(LEDS, [0; 3]);
         }
+        self.active = Some(i);
+        self.mirror();
         self.lights_set = true;
     }
 
-    /// Adds an animation with the given effect (with the current brightness and color) and
-    /// starts using it.
+    /// Adds a layer on top with the given effect (keeping the selected layer's color and speed)
+    /// and selects it.
     pub fn add_animation(&mut self, effect: u8) {
-        let mut a = self.snapshot();
-        a.effect = effect;
+        let base = self.selected().cloned().unwrap_or_default();
+        let mut a = SavedLight {
+            effect,
+            visible: true,
+            opacity: 100,
+            gradient: Gradient::wave_default(),
+            key_colors: Vec::new(),
+            ..base
+        };
         if a.brightness == 0 {
-            a.brightness = gmk87_proto::lighting::MAX_BRIGHTNESS;
+            a.brightness = MAX_BRIGHTNESS;
         }
-        if effect == gmk87_proto::lighting::PER_KEY {
+        if effect == PER_KEY {
             a.key_colors = self.key_colors().to_vec();
-        } else {
-            a.key_colors.clear();
         }
-        self.animations.push(a);
-        self.select(self.animations.len() - 1);
+        self.animations.insert(0, a);
+        // Layers that cannot share the keyboard with it step aside.
+        self.set_visible(0, true, true);
+        self.select(0);
     }
 
-    /// Removes animation `i`. With none left, the keyboard is dark.
+    /// Removes layer `i`. With none left, the keyboard is dark.
     pub fn remove_animation(&mut self, i: usize) {
         if i >= self.animations.len() {
             return;
         }
         self.animations.remove(i);
-        match self.active {
-            _ if self.animations.is_empty() => {
-                self.active = None;
-                self.effect = 0;
-                self.lights_set = true;
+        self.lights_set = true;
+        self.active = match self.active {
+            _ if self.animations.is_empty() => None,
+            Some(a) if a == i => Some(i.min(self.animations.len() - 1)),
+            Some(a) if a > i => Some(a - 1),
+            other => other,
+        };
+        self.mirror();
+    }
+
+    /// Moves layer `from` to position `to` (0 is the top). The selection follows its layer.
+    pub fn move_animation(&mut self, from: usize, to: usize) {
+        if from >= self.animations.len() || to >= self.animations.len() || from == to {
+            return;
+        }
+        let a = self.animations.remove(from);
+        self.animations.insert(to, a);
+        self.active = self.active.map(|s| match s {
+            s if s == from => to,
+            s if from < s && s <= to => s - 1,
+            s if to <= s && s < from => s + 1,
+            s => s,
+        });
+        self.lights_set = true;
+    }
+
+    /// The eye of layer `i`. A reaction effect only works alone, and without `stackable` (the
+    /// app cannot blend: stock firmware, or project firmware before v6) only one layer shows.
+    pub fn set_visible(&mut self, i: usize, on: bool, stackable: bool) {
+        let Some(effect) = self.animations.get(i).map(|a| a.effect) else {
+            return;
+        };
+        self.animations[i].visible = on;
+        self.lights_set = true;
+        if !on {
+            return;
+        }
+        let alone = !stackable || effects::reacts(effect);
+        for (j, a) in self.animations.iter_mut().enumerate() {
+            if j != i && (alone || effects::reacts(a.effect)) {
+                a.visible = false;
             }
-            Some(a) if a == i => self.select(i.saturating_sub(1).min(self.animations.len() - 1)),
-            Some(a) if a > i => self.active = Some(a - 1),
-            _ => {}
         }
     }
 
-    /// Stores in the active animation what just changed in the lighting.
-    pub fn sync_active(&mut self) {
-        let snap = self.snapshot();
-        if let Some(a) = self.active.and_then(|i| self.animations.get_mut(i)) {
-            *a = snap;
+    /// The visible layers, top first.
+    pub fn visible(&self) -> impl Iterator<Item = &SavedLight> {
+        self.animations.iter().filter(|a| a.visible)
+    }
+
+    /// What to send. `frames` tells whether the connection takes a frame per key (project
+    /// firmware v6 and later): without it, only the top layer is shown and the app's own effects
+    /// are swapped for the closest firmware one.
+    pub fn plan(&self, frames: bool) -> Plan {
+        if let Some((light, keys)) = self.forced {
+            return Plan::Direct { light, keys };
+        }
+        let visible: Vec<&SavedLight> = self.visible().collect();
+        let off = Plan::Direct {
+            light: Lighting {
+                effect: 0,
+                ..Lighting::default()
+            },
+            keys: [[0; 3]; LEDS],
+        };
+        let Some(top) = visible.first() else {
+            return off;
+        };
+        if visible.len() == 1 && !top.drawn_by_app() {
+            return Plan::Direct {
+                light: top.lighting(),
+                keys: top.keys(),
+            };
+        }
+        if frames {
+            return Plan::Composed;
+        }
+        let mut light = top.lighting();
+        match top.effect {
+            effects::WAVE => {
+                // The firmware's wave: the palette is fixed, so only "rainbow or one color".
+                light.effect = 1;
+                let rainbow = top.gradient.stops == crate::gradient::RAINBOW_STOPS;
+                light.rainbow = rainbow;
+                if let Some(first) = top.gradient.stops.first().filter(|_| !rainbow) {
+                    light.color = *first;
+                }
+            }
+            effects::SOUND => return off,
+            _ => {}
+        }
+        Plan::Direct {
+            light,
+            keys: top.keys(),
         }
     }
 
@@ -281,6 +454,15 @@ impl KeyboardSettings {
 mod tests {
     use super::*;
 
+    fn fresh() -> KeyboardSettings {
+        // A user who already chose something: no default layer appears by itself.
+        KeyboardSettings {
+            lights_set: true,
+            effect: 0,
+            ..KeyboardSettings::default()
+        }
+    }
+
     #[test]
     fn remap_keeps_the_first_original_and_forgets_when_restored() {
         let mut s = KeyboardSettings::default();
@@ -293,39 +475,138 @@ mod tests {
     }
 
     #[test]
-    fn animations_are_added_chosen_and_removed() {
-        let mut s = KeyboardSettings {
-            effect: 0,
-            ..KeyboardSettings::default()
-        };
+    fn a_fresh_install_starts_with_the_rainbow_wave() {
+        let mut s = KeyboardSettings::default();
         s.ensure_animations();
-        assert!(s.animations.is_empty(), "apagado não vira animação");
-        s.add_animation(1);
-        s.add_animation(4);
-        assert_eq!((s.active, s.effect), (Some(1), 4));
-        s.brightness = 3;
-        s.sync_active();
-        s.select(0);
-        assert_eq!(s.effect, 1);
-        s.select(1);
-        assert_eq!(s.brightness, 3, "a configuração fica com a animação");
-        s.remove_animation(1);
-        assert_eq!((s.active, s.effect), (Some(0), 1));
-        s.remove_animation(0);
-        assert_eq!((s.active, s.effect), (None, 0), "sem animação, apagado");
+        assert_eq!(s.animations.len(), 1);
+        assert_eq!(s.animations[0].effect, effects::WAVE);
+        assert!(s.animations[0].visible && s.lights_set);
+        assert_eq!(
+            s.animations[0].gradient.stops,
+            crate::gradient::RAINBOW_STOPS
+        );
+        s.ensure_animations();
+        assert_eq!(s.animations.len(), 1, "só uma vez");
     }
 
     #[test]
-    fn old_lights_become_the_first_animation() {
+    fn a_dark_keyboard_chosen_on_purpose_stays_dark() {
+        let mut s = fresh();
+        s.ensure_animations();
+        assert!(s.animations.is_empty(), "apagado não vira camada");
+        assert!(matches!(
+            s.plan(true),
+            Plan::Direct { light, .. } if light.effect == 0
+        ));
+    }
+
+    #[test]
+    fn old_lights_become_the_first_layer() {
         let mut s = KeyboardSettings {
+            lights_set: true,
             effect: 6,
             ..KeyboardSettings::default()
         };
         s.ensure_animations();
         assert_eq!(s.animations.len(), 1);
-        assert_eq!(s.active, Some(0));
+        assert_eq!((s.active, s.animations[0].effect), (Some(0), 6));
         s.ensure_animations();
         assert_eq!(s.animations.len(), 1);
+    }
+
+    #[test]
+    fn layers_are_added_on_top_and_removed() {
+        let mut s = fresh();
+        s.ensure_animations();
+        s.add_animation(1);
+        s.add_animation(4);
+        assert_eq!(s.animations[0].effect, 4, "a nova fica em cima");
+        assert_eq!((s.active, s.effect), (Some(0), 4));
+        s.select(1);
+        assert_eq!(s.effect, 1);
+        s.remove_animation(1);
+        assert_eq!((s.active, s.effect), (Some(0), 4));
+        s.remove_animation(0);
+        assert_eq!((s.active, s.effect), (None, 0), "sem camada, apagado");
+    }
+
+    #[test]
+    fn moving_a_layer_keeps_the_selection_on_it() {
+        let mut s = fresh();
+        for e in [1, 2, 3] {
+            s.add_animation(e);
+        }
+        // Top first: 3, 2, 1; the selection is on 3.
+        s.move_animation(0, 2);
+        let effects: Vec<u8> = s.animations.iter().map(|a| a.effect).collect();
+        assert_eq!(effects, [2, 1, 3]);
+        assert_eq!(s.active, Some(2));
+        s.select(0);
+        s.move_animation(2, 0);
+        assert_eq!(s.active, Some(1), "a camada escolhida desceu um lugar");
+    }
+
+    #[test]
+    fn old_files_keep_only_the_animation_in_use_visible() {
+        let json = r#"{"animations":[{"effect":1},{"effect":4},{"effect":6}],"active":1,
+                       "animations_ready":true,"lights_set":true}"#;
+        let mut s: KeyboardSettings = serde_json::from_str(json).unwrap();
+        s.migrate_layers();
+        let visible: Vec<bool> = s.animations.iter().map(|a| a.visible).collect();
+        assert_eq!(visible, [false, true, false]);
+        s.animations[0].visible = true;
+        s.migrate_layers();
+        assert!(s.animations[0].visible, "a migração roda uma vez só");
+    }
+
+    #[test]
+    fn plan_sends_one_firmware_layer_straight_and_blends_the_rest() {
+        let mut s = fresh();
+        s.add_animation(5);
+        assert!(matches!(s.plan(true), Plan::Direct { light, .. } if light.effect == 5));
+        s.add_animation(effects::WAVE);
+        assert_eq!(s.plan(true), Plan::Composed, "onda do app: o app desenha");
+        s.set_visible(0, false, true);
+        assert!(matches!(s.plan(true), Plan::Direct { light, .. } if light.effect == 5));
+        s.set_visible(0, true, true);
+        s.set_visible(1, true, true);
+        assert_eq!(s.visible().count(), 2);
+        // Without per-key frames only the top layer shows, and the wave becomes the firmware's.
+        assert!(
+            matches!(s.plan(false), Plan::Direct { light, .. } if light.effect == 1 && light.rainbow)
+        );
+    }
+
+    #[test]
+    fn reactions_only_work_alone_and_step_aside_for_others() {
+        let mut s = fresh();
+        s.add_animation(1);
+        s.add_animation(8);
+        assert_eq!(s.visible().count(), 1, "reação esconde as outras");
+        s.add_animation(4);
+        // Layers, top first: 4, 8, 1. The reaction gave way; the first one stays hidden.
+        assert!(!s.animations[1].visible);
+        assert_eq!(s.visible().count(), 1);
+        s.set_visible(2, true, true);
+        assert_eq!(s.visible().count(), 2, "comuns convivem");
+        s.set_visible(1, true, true);
+        assert_eq!(s.visible().count(), 1, "a reação volta sozinha");
+        s.set_visible(0, true, false);
+        assert_eq!(s.visible().count(), 1, "sem composição, só uma");
+    }
+
+    #[test]
+    fn forced_lights_win_over_the_layers() {
+        let mut s = fresh();
+        s.add_animation(1);
+        let light = Lighting {
+            effect: PER_KEY,
+            ..Lighting::default()
+        };
+        s.forced = Some((light, [[1, 2, 3]; LEDS]));
+        assert!(
+            matches!(s.plan(true), Plan::Direct { light: l, keys } if l == light && keys[0] == [1, 2, 3])
+        );
     }
 
     #[test]
@@ -335,5 +616,14 @@ mod tests {
         let s: KeyboardSettings = serde_json::from_str(r#"{"key_colors":[[1,2,3]]}"#).unwrap();
         assert_eq!(s.key_colors()[0], [1, 2, 3]);
         assert_eq!(s.key_colors()[84], [0; 3]);
+    }
+
+    #[test]
+    fn painting_goes_to_the_selected_layer() {
+        let mut s = fresh();
+        s.add_animation(PER_KEY);
+        assert!(s.paint(3, [9, 8, 7]));
+        assert_eq!(s.animations[0].keys()[3], [9, 8, 7]);
+        assert_eq!(s.key_colors()[3], [9, 8, 7]);
     }
 }

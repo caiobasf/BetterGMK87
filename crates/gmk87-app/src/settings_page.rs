@@ -87,6 +87,28 @@ impl GmkApp {
         }
     }
 
+    /// Color of the drawn keyboard (black or white). Chosen only here, on the keyboard card.
+    fn board_color_spec(&mut self, ui: &mut egui::Ui) {
+        use crate::board::BoardColor;
+        let mut color = self.settings.board_color;
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 4.0;
+            theme::eyebrow(ui, t("Cor do teclado"));
+            ui.horizontal(|ui| {
+                for (c, name) in [
+                    (BoardColor::Black, t("Preto")),
+                    (BoardColor::White, t("Branco")),
+                ] {
+                    ui.selectable_value(&mut color, c, name);
+                }
+            });
+        });
+        if color != self.settings.board_color {
+            self.settings.board_color = color;
+            self.save_settings();
+        }
+    }
+
     pub fn settings_keyboard(&mut self, ui: &mut egui::Ui) {
         if !self.keyboard_ready() {
             sheet().show(ui, |ui| {
@@ -104,6 +126,8 @@ impl GmkApp {
                 {
                     self.open_device_picker();
                 }
+                ui.add_space(14.0);
+                self.board_color_spec(ui);
             });
             return;
         }
@@ -195,6 +219,8 @@ impl GmkApp {
                                 t("automático")
                             };
                             theme::spec(ui, t("Aparelho"), device);
+                            ui.end_row();
+                            app.board_color_spec(ui);
                             ui.end_row();
                         });
                     ui.add_space(18.0);

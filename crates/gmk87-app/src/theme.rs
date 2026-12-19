@@ -412,12 +412,18 @@ pub enum Icon {
     Screen,
     Chevron,
     Plug,
-    Side,
+    /// Hamburger menu: collapses and expands the sidebar.
+    Menu,
     Bug,
     Gear,
     Update,
     Macro,
     Profiles,
+    /// Hooks: a fish hook.
+    Hook,
+    /// Layer visibility: open and crossed-out eye.
+    Eye,
+    EyeOff,
     Globe,
     Moon,
     Usb,
@@ -534,6 +540,40 @@ pub fn icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
                 painter.rect_stroke(card, r * 0.15, s, StrokeKind::Middle);
             }
         }
+        Icon::Eye | Icon::EyeOff => {
+            // Almond-shaped outline with the pupil.
+            let top: Vec<Pos2> = (0..=12)
+                .map(|k| {
+                    let x = -0.95 + 1.9 * k as f32 / 12.0;
+                    p(x, -0.55 * (1.0 - x * x).max(0.0).sqrt())
+                })
+                .collect();
+            let bottom: Vec<Pos2> = top
+                .iter()
+                .map(|q| Pos2::new(q.x, 2.0 * c.y - q.y))
+                .collect();
+            painter.add(egui::Shape::line(top, s));
+            painter.add(egui::Shape::line(bottom, s));
+            painter.circle_filled(c, r * 0.24, color);
+            if icon == Icon::EyeOff {
+                painter.line_segment(
+                    [p(-0.8, 0.75), p(0.8, -0.75)],
+                    Stroke::new(s.width * 1.4, color),
+                );
+            }
+        }
+        Icon::Hook => {
+            painter.line_segment([p(0.2, -0.9), p(0.2, 0.3)], s);
+            let arc: Vec<Pos2> = (0..=10)
+                .map(|k| {
+                    let a = std::f32::consts::PI * k as f32 / 10.0;
+                    p(-0.15 + 0.35 * a.cos(), 0.3 + 0.4 * a.sin())
+                })
+                .collect();
+            painter.add(egui::Shape::line(arc, s));
+            painter.line_segment([p(-0.5, 0.3), p(-0.5, -0.05)], s);
+            painter.circle_stroke(p(0.2, -0.9), r * 0.12, s);
+        }
         Icon::Globe => {
             painter.circle_stroke(c, r * 0.85, s);
             painter.line_segment([p(-0.85, 0.0), p(0.85, 0.0)], s);
@@ -640,22 +680,24 @@ pub fn icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             painter.line_segment([p(-0.8, -0.8), p(0.8, 0.8)], thin);
             painter.line_segment([p(-0.8, 0.8), p(0.8, -0.8)], thin);
         }
-        Icon::Side => {
-            let body = Rect::from_min_max(p(-0.9, -0.55), p(0.9, 0.55));
-            painter.rect_stroke(body, r * 0.15, s, StrokeKind::Middle);
-            let bar = Rect::from_min_max(p(0.25, 0.05), p(0.7, 0.3));
-            painter.rect_filled(bar, r * 0.08, color);
+        Icon::Menu => {
+            let thin = Stroke::new(1.3, color);
+            for y in [-0.6, 0.0, 0.6] {
+                painter.line_segment([p(-0.85, y), p(0.85, y)], thin);
+            }
         }
     }
 }
 
-/// Sidebar item: icon and name; the selected one gets a background.
+/// Sidebar item: icon and name; the selected one gets a background. `fold` goes from 0
+/// (expanded) to 1 (collapsed: only the icon, the name shows on mouse hover).
 pub fn nav_item(
     ui: &mut egui::Ui,
     selected: bool,
     enabled: bool,
     icon_kind: Icon,
     text: &str,
+    fold: f32,
 ) -> egui::Response {
     let size = vec2(ui.available_width(), 36.0);
     let sense = if enabled {
@@ -678,16 +720,25 @@ pub fn nav_item(
     };
     let ic = Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), Vec2::splat(16.0));
     icon(p, ic, icon_kind, color);
-    p.text(
-        pos2(rect.left() + 38.0, rect.center().y),
-        Align2::LEFT_CENTER,
-        text,
-        FontId::proportional(14.0),
-        color,
-    );
+    // The name fades out in the first half of the fold, before the panel narrows over it.
+    let ink = (1.0 - fold * 2.0).clamp(0.0, 1.0);
+    if ink > 0.0 {
+        p.text(
+            pos2(rect.left() + 38.0, rect.center().y),
+            Align2::LEFT_CENTER,
+            text,
+            FontId::proportional(14.0),
+            color.gamma_multiply(ink),
+        );
+    }
     if response.has_focus() {
         p.rect_stroke(rect, 7.0, Stroke::new(1.0, muted()), StrokeKind::Inside);
     }
+    let response = if fold > 0.5 {
+        response.on_hover_text(text)
+    } else {
+        response
+    };
     if enabled {
         response.on_hover_cursor(egui::CursorIcon::PointingHand)
     } else {
@@ -737,6 +788,27 @@ pub fn tabs<T: PartialEq + Copy>(ui: &mut egui::Ui, current: &mut T, items: &[(T
                 }
             });
         });
+}
+
+/// [`tabs`] centered in the available width.
+pub fn tabs_centered<T: PartialEq + Copy>(ui: &mut egui::Ui, current: &mut T, items: &[(T, &str)]) {
+    let font = FontId::proportional(14.0);
+    let widths: f32 = items
+        .iter()
+        .map(|(_, text)| {
+            ui.painter()
+                .layout_no_wrap(text.to_string(), font.clone(), self::text())
+                .size()
+                .x
+                + 30.0
+        })
+        .sum();
+    // Strip padding (2 x 3) and the gap between tabs.
+    let total = widths + 6.0 + 2.0 * items.len().saturating_sub(1) as f32;
+    ui.horizontal(|ui| {
+        ui.add_space(((ui.available_width() - total) / 2.0).max(0.0));
+        tabs(ui, current, items);
+    });
 }
 
 /// Status dot (connection).

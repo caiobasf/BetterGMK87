@@ -1,17 +1,20 @@
-//! "Lights" page: effects, color, brightness and speed, and per-key painting.
+//! "Lighting" page: the effect layers (what shows, in which order), the settings of the selected
+//! layer, per-key painting and the side LED.
 
 use eframe::egui::{self, vec2, Align2, Color32, CornerRadius, Sense, Stroke, StrokeKind};
 use gmk87_proto::lighting::{
-    Lighting, Rgb, EFFECTS, LEDS, MAX_BRIGHTNESS, MAX_SPEED, PER_KEY, SIDE_BREATHING, SIDE_MODES,
-    SIDE_OFF, SIDE_SPECTRUM, SIDE_STEADY, SIDE_WAVE,
+    Rgb, EFFECTS, LEDS, MAX_BRIGHTNESS, MAX_SPEED, PER_KEY, SIDE_BREATHING, SIDE_MODES, SIDE_OFF,
+    SIDE_SPECTRUM, SIDE_STEADY, SIDE_WAVE,
 };
 
 use crate::app::GmkApp;
-use crate::gradient::{Direction, MAX_STOPS, PRESETS};
+use crate::gradient::{Direction, MAX_STOPS, PRESETS, WAVE_PRESETS};
 use crate::i18n::t;
+use crate::keyboard_settings::{SavedLight, SideSettings};
+use crate::light_widgets::{self, rgb_to_hsv, Dot, DOT, DOT_GAP};
 use crate::tr;
 use crate::worker::Conn;
-use crate::{board, effects, theme};
+use crate::{board, effects, layers, theme};
 
 /// Preset colors: pure, because that is how the LEDs display them best.
 const SWATCHES: [(Rgb, &str); 12] = [
@@ -55,6 +58,47 @@ enum Support {
     None,
 }
 
+impl Support {
+    /// The app can blend layers and send each frame (project firmware v6 and later).
+    fn frames(self) -> bool {
+        matches!(self, Self::Full)
+    }
+}
+
+/// Smallest width of each column of the editor; the space left over is shared among them in the
+/// same proportion.
+const COL_LAYERS: f32 = 230.0;
+const COL_LEVELS: f32 = 200.0;
+const COL_COLOR: f32 = 280.0;
+const COL_DIRECTION: f32 = 150.0;
+/// Limits of the layer column, which is as wide as its longest effect name.
+const COL_LAYERS_MIN: f32 = 180.0;
+const COL_LAYERS_MAX: f32 = 320.0;
+/// Where the name starts in a layer row (after the eye and the icon).
+const ROW_TEXT: f32 = 64.0;
+/// Smallest width of a column of the effect list.
+const COL_EFFECTS: f32 = 190.0;
+/// Space on each side of the line between two columns.
+const COL_GAP: f32 = 20.0;
+/// The card's inner margin (`theme::card`).
+const CARD_MARGIN: f32 = 16.0;
+/// Space under the card, added to the page's own: the same as the side margins.
+const PAGE_BOTTOM: f32 = 14.0;
+/// Shortest the card gets; below it the window cuts it.
+const MIN_CARD: f32 = 260.0;
+/// Height of a row of the layer list.
+const ROW: f32 = 40.0;
+
+/// Color of a short message: plain, warning or error.
+#[derive(Clone, Copy)]
+enum Tone {
+    Weak,
+    Warn,
+    Error,
+}
+
+type Note = (Tone, String);
+
 impl GmkApp {
     fn light_support(&self) -> Support {
         match self.conn {
@@ -67,11 +111,11 @@ impl GmkApp {
 
     /// The lighting as currently chosen, for the large keyboard.
     pub fn light_colors(&self) -> [Color32; LEDS] {
-        let k = &self.settings.keyboard;
-        effects::colors(
-            &k.lighting(),
-            &k.key_colors(),
+        let frames = self.light_support().frames();
+        layers::preview(
+            &self.settings.keyboard,
             self.clock.elapsed().as_secs_f64(),
+            frames,
         )
     }
 
@@ -113,436 +157,945 @@ impl GmkApp {
         let led = touch
             .pressed
             .and_then(|p| board::keys().iter().find(|key| key.position == p)?.led);
-        if let Some(led) =
-            led.filter(|_| k.effect == PER_KEY && self.lights_tab == LightsTab::Animations)
-        {
+        if let Some(led) = led.filter(|_| {
+            k.selected().is_some_and(|a| a.effect == PER_KEY)
+                && self.lights_tab == LightsTab::Animations
+        }) {
             if k.paint(led, self.paint) {
                 self.lights_changed();
             }
         }
     }
 
-    /// The lighting changed: it goes to the keyboard and is stored in the active animation.
+    /// The lighting changed: it goes to the keyboard and is kept in the selected layer.
     pub fn lights_changed(&mut self) {
         self.settings.keyboard.lights_set = true;
-        self.settings.keyboard.sync_active();
+        self.settings.keyboard.mirror();
         self.keyboard_dirty = true;
     }
 
     pub fn lights_page(&mut self, ui: &mut egui::Ui) {
         let support = self.light_support();
         match self.lights_tab {
-            LightsTab::Animations => self.animations_tab(ui, support),
+            LightsTab::Animations => self.layers_tab(ui, support),
             LightsTab::Side => {
-                ui.allocate_ui(vec2(ui.available_width().min(520.0), 0.0), |ui| {
-                    ui.vertical(|ui| self.side_controls(ui, support));
-                });
+                self.adding_animation = false;
+                self.side_tab(ui, support);
             }
         }
-        self.add_animation_dialog(ui.ctx(), support);
     }
 
-    /// Two columns: the color on the left; on the right, the saved animations, the preset colors,
-    /// the global brightness, the effects and the settings of the animation in use.
-    fn animations_tab(&mut self, ui: &mut egui::Ui, support: Support) {
-        self.settings.keyboard.ensure_animations();
-        let before = self.settings.keyboard.lighting();
-        let mut l = before;
-        let picker_w = 280.0;
-        let mut chosen = None;
-        if ui.available_width() > picker_w + 480.0 {
-            ui.horizontal_top(|ui| {
-                ui.allocate_ui(vec2(picker_w, 0.0), |ui| {
-                    ui.vertical(|ui| self.color_panel(ui, &mut l));
-                });
-                ui.add_space(14.0);
-                ui.vertical(|ui| chosen = self.effects_panel(ui, support, &mut l));
-            });
-        } else {
-            self.color_panel(ui, &mut l);
-            ui.add_space(10.0);
-            chosen = self.effects_panel(ui, support, &mut l);
+    /// Layers on the left; to their right, the settings of the one selected (levels, colors and,
+    /// for the wave, direction). The card fills the page down to the footer; each column scrolls
+    /// on its own. "Add effect" slides the effect list up over the card.
+    fn layers_tab(&mut self, ui: &mut egui::Ui, support: Support) {
+        let stackable = support.frames() || support == Support::None;
+        {
+            let k = &mut self.settings.keyboard;
+            let had = k.lights_set;
+            k.ensure_animations();
+            if k.lights_set != had {
+                self.keyboard_dirty = true;
+            }
+            if k.active.is_none() && !k.animations.is_empty() {
+                k.select(0);
+            }
         }
-        if l != before {
-            self.settings.keyboard.set_lighting(&l);
+        let selected = self.settings.keyboard.active;
+        let layer =
+            selected.and_then(|i| Some((i, self.settings.keyboard.animations.get(i)?.clone())));
+        // Without a layer the columns stay, their controls grayed out (on a stand-in layer).
+        let live = layer.is_some();
+        let (index, a) = layer.unwrap_or((
+            0,
+            SavedLight {
+                effect: effects::SOLID,
+                ..SavedLight::default()
+            },
+        ));
+        let wave = a.effect == effects::WAVE;
+        let mut rest = vec![COL_LEVELS, COL_COLOR];
+        if wave {
+            rest.push(COL_DIRECTION);
+        }
+        let list_width = self.layer_list_width(ui);
+        // The effect list covers the card while it is open: the editor is not drawn under it.
+        let sheet = ui.ctx().animate_bool_with_time(
+            egui::Id::unique("lista_efeitos"),
+            self.adding_animation,
+            0.25,
+        );
+        let mut b = a.clone();
+        let card = full_card(ui, |ui| {
+            if sheet >= 1.0 {
+                return;
+            }
+            let h = ui.available_height();
+            let dim = |ui: &mut egui::Ui| {
+                if !live {
+                    ui.disable();
+                    ui.multiply_opacity(0.45);
+                }
+            };
+            match spread_after(ui.available_width(), list_width, &rest) {
+                Some(w) => {
+                    ui.horizontal_top(|ui| {
+                        column(ui, w[0], h, None, |ui| {
+                            self.layer_list(ui, stackable, support, Some(h));
+                        });
+                        vertical_line(ui, h);
+                        column(ui, w[1], h, Some("niveis"), |ui| {
+                            dim(ui);
+                            self.layer_levels(ui, &mut b);
+                        });
+                        vertical_line(ui, h);
+                        column(ui, w[2], h, Some("cor"), |ui| {
+                            dim(ui);
+                            self.layer_color(ui, support, &mut b);
+                        });
+                        if wave {
+                            vertical_line(ui, h);
+                            column(ui, w[3], h, Some("direcao"), |ui| direction(ui, &mut b));
+                        }
+                    });
+                }
+                None => {
+                    egui::ScrollArea::vertical()
+                        .id_salt("camadas_empilhadas")
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            self.layer_list(ui, stackable, support, None);
+                            ui.scope(|ui| {
+                                dim(ui);
+                                ui.add_space(COL_GAP);
+                                hline(ui);
+                                ui.add_space(COL_GAP);
+                                self.layer_levels(ui, &mut b);
+                                ui.add_space(COL_GAP);
+                                hline(ui);
+                                ui.add_space(COL_GAP);
+                                self.layer_color(ui, support, &mut b);
+                                if wave {
+                                    ui.add_space(COL_GAP);
+                                    hline(ui);
+                                    ui.add_space(COL_GAP);
+                                    direction(ui, &mut b);
+                                }
+                            });
+                        });
+                }
+            }
+        });
+        if live && b != a {
+            if let Some(slot) = self.settings.keyboard.animations.get_mut(index) {
+                *slot = b;
+            }
             self.lights_changed();
         }
-        if let Some(effect) = chosen {
-            if self.settings.keyboard.active.is_some() {
-                let mut l = self.settings.keyboard.lighting();
-                l.effect = effect;
-                self.settings.keyboard.set_lighting(&l);
-                self.lights_changed();
+        if sheet > 0.0 {
+            self.effect_sheet(ui, card, sheet, support);
+        }
+    }
+
+    /// Width of the effect column: as wide as its longest name, within limits.
+    fn layer_list_width(&self, ui: &egui::Ui) -> f32 {
+        let font = theme::legend(14.0);
+        let measure = |text: &str| {
+            ui.painter()
+                .layout_no_wrap(text.to_string(), font.clone(), Color32::WHITE)
+                .size()
+                .x
+        };
+        let rows = self
+            .settings
+            .keyboard
+            .animations
+            .iter()
+            .map(|a| measure(effect_name(a.effect)) + ROW_TEXT + 34.0);
+        let fixed = [
+            measure(t("Adicionar efeito")) + 54.0,
+            measure(t("Nenhum efeito configurado")) + 24.0,
+        ];
+        rows.chain(fixed)
+            .fold(0.0, f32::max)
+            .clamp(COL_LAYERS_MIN, COL_LAYERS_MAX)
+    }
+
+    /// Short messages under the layer list: what the keyboard does with this choice, and errors.
+    fn lights_notes(&self, support: Support, stackable: bool) -> Vec<Note> {
+        let k = &self.settings.keyboard;
+        let mut notes = Vec::new();
+        let mut add = |tone, text: &str| notes.push((tone, text.to_string()));
+        if let Some(e) = &self.keyboard_error {
+            add(Tone::Error, &tr!("O teclado não aceitou: {e}", e = e));
+        }
+        if let Some(a) = k.selected() {
+            if a.effect == effects::SOUND && !support.frames() {
+                add(Tone::Warn, t("Precisa do firmware do projeto v6"));
+            }
+            if a.effect == effects::WAVE && !support.frames() {
+                add(
+                    Tone::Warn,
+                    t("Sem o firmware do projeto v6, o teclado mostra a Onda dele, sem o seu degradê."),
+                );
+            }
+        }
+        if !k.animations.is_empty() && !stackable {
+            add(
+                Tone::Weak,
+                t("Este teclado mostra um efeito por vez (empilhar precisa do firmware do projeto v6)."),
+            );
+        }
+        match support {
+            Support::None => add(
+                Tone::Warn,
+                t("Sem teclado: a escolha vale assim que ele conectar."),
+            ),
+            Support::Config => add(Tone::Weak, t("Gravado no teclado pelo cabo.")),
+            _ => {}
+        }
+        notes
+    }
+
+    /// "Effects" column: the add button, a line and the layers, top first, each with its eye;
+    /// the messages at the bottom. With `height`, the column has that height and the layers
+    /// scroll between the line and the messages.
+    fn layer_list(
+        &mut self,
+        ui: &mut egui::Ui,
+        stackable: bool,
+        support: Support,
+        height: Option<f32>,
+    ) {
+        theme::eyebrow(ui, t("Efeitos"));
+        ui.add_space(4.0);
+        if add_button(ui, t("Adicionar efeito")).clicked() {
+            self.adding_animation = true;
+        }
+        ui.add_space(10.0);
+        hline(ui);
+        ui.add_space(10.0);
+        let notes = self.lights_notes(support, stackable);
+        let empty = self.settings.keyboard.animations.is_empty();
+        let placeholder_text = t("Nenhum efeito configurado");
+        if height.is_none() {
+            if empty {
+                placeholder(ui, 90.0, placeholder_text);
             } else {
-                // Keyboard dark: the chosen effect becomes a new animation.
-                self.settings.keyboard.add_animation(effect);
+                self.layer_rows(ui, stackable);
+            }
+            ui.add_space(6.0);
+            for n in &notes {
+                note(ui, n);
+            }
+            return;
+        }
+        ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+            for n in notes.iter().rev() {
+                note(ui, n);
+            }
+            if !notes.is_empty() {
+                ui.add_space(6.0);
+            }
+            ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                if empty {
+                    placeholder(ui, ui.available_height(), placeholder_text);
+                } else {
+                    egui::ScrollArea::vertical()
+                        .id_salt("lista_camadas")
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| self.layer_rows(ui, stackable));
+                }
+            });
+        });
+    }
+
+    /// The layers, each with its eye, icon and name. Hold a row and drag it to reorder: it lifts
+    /// and follows the mouse while the others slide out of its way.
+    fn layer_rows(&mut self, ui: &mut egui::Ui, stackable: bool) {
+        const GAP: f32 = 4.0;
+        let n = self.settings.keyboard.animations.len();
+        if n == 0 {
+            return;
+        }
+        let step = ROW + GAP;
+        let size = vec2(ui.available_width(), n as f32 * step - GAP);
+        let (area, _) = ui.allocate_exact_size(size, Sense::hover());
+        let pointer = ui.input(|i| i.pointer.interact_pos());
+        let dt = ui.input(|i| i.stable_dt).min(0.1);
+        let drag = self.layer_drag.filter(|&d| d < n);
+        // Top of the dragged row (it follows the mouse) and the slot it would land in.
+        let held_y = drag
+            .and(pointer)
+            .map(|p| (p.y - self.layer_grab - area.top()).clamp(0.0, (n - 1) as f32 * step));
+        let to = held_y.map(|y| ((y / step).round() as usize).min(n - 1));
+        let slot = |i: usize| match (drag, to) {
+            (Some(from), Some(to)) if from < to && from < i && i <= to => i - 1,
+            (Some(from), Some(to)) if to < from && to <= i && i < from => i + 1,
+            _ => i,
+        };
+        // Each row eases toward its slot.
+        if self.layer_y.len() != n {
+            self.layer_y = (0..n).map(|i| i as f32 * step).collect();
+        }
+        let ease = 1.0 - (-dt * 18.0).exp();
+        let mut moving = false;
+        for i in 0..n {
+            let y = &mut self.layer_y[i];
+            match held_y.filter(|_| drag == Some(i)) {
+                Some(held) => *y = held,
+                None => {
+                    let target = slot(i) as f32 * step;
+                    *y += (target - *y) * ease;
+                    if (target - *y).abs() < 0.5 {
+                        *y = target;
+                    } else {
+                        moving = true;
+                    }
+                }
+            }
+        }
+        let lift = ui.ctx().animate_bool_with_time(
+            egui::Id::unique("camada_erguida"),
+            drag.is_some(),
+            0.12,
+        );
+
+        let mut select = None;
+        let mut remove = None;
+        let mut toggle = None;
+        let mut start = None;
+        let mut released = false;
+        // The dragged row is drawn last, over the others.
+        let order: Vec<usize> = (0..n).filter(|&i| drag != Some(i)).chain(drag).collect();
+        for i in order {
+            let rect = egui::Rect::from_min_size(
+                egui::pos2(area.left(), area.top() + self.layer_y[i]),
+                vec2(area.width(), ROW),
+            );
+            let a = &self.settings.keyboard.animations[i];
+            let selected = self.settings.keyboard.active == Some(i);
+            let dragged = drag == Some(i);
+            let id = egui::Id::unique(("camada", i));
+            let response = ui.interact(rect, id, Sense::click_and_drag());
+            let hovered = response.hovered() && drag.is_none();
+            let p = ui.painter();
+            if dragged {
+                let r = rect.expand(2.0 * lift);
+                p.rect_filled(
+                    r.translate(vec2(0.0, 5.0 * lift)),
+                    9.0,
+                    Color32::from_black_alpha((80.0 * lift) as u8),
+                );
+                p.rect_filled(r, 8.0, theme::raised());
+                p.rect_stroke(
+                    r,
+                    8.0,
+                    Stroke::new(1.0, theme::accent().gamma_multiply(lift)),
+                    StrokeKind::Inside,
+                );
+            } else {
+                row_background(p, rect, selected, hovered);
+            }
+            let ink = if a.visible {
+                theme::text()
+            } else {
+                theme::muted().gamma_multiply(0.7)
+            };
+            let eye = egui::Rect::from_center_size(
+                rect.left_center() + vec2(20.0, 0.0),
+                vec2(26.0, 26.0),
+            );
+            theme::icon(
+                p,
+                egui::Rect::from_center_size(eye.center(), vec2(18.0, 18.0)),
+                if a.visible {
+                    theme::Icon::Eye
+                } else {
+                    theme::Icon::EyeOff
+                },
+                if a.visible {
+                    theme::accent()
+                } else {
+                    theme::muted()
+                },
+            );
+            let icon = egui::Rect::from_center_size(
+                rect.left_center() + vec2(ROW_TEXT - 18.0, 0.0),
+                vec2(18.0, 18.0),
+            );
+            light_widgets::effect_icon(p, icon, a.effect, ink);
+            p.text(
+                rect.left_center() + vec2(ROW_TEXT, 0.0),
+                Align2::LEFT_CENTER,
+                effect_name(a.effect),
+                theme::legend(14.0),
+                ink,
+            );
+            // Remove: an "x" at the right, on mouse hover.
+            let x = egui::Rect::from_center_size(
+                rect.right_center() - vec2(16.0, 0.0),
+                vec2(22.0, 22.0),
+            );
+            let x_response = ui.interact(x, id.with("tirar"), Sense::click());
+            if (hovered || x_response.hovered()) && drag.is_none() {
+                let color = if x_response.hovered() {
+                    theme::red()
+                } else {
+                    theme::muted()
+                };
+                cross(ui.painter(), x.center(), 4.0, color);
+            }
+            let eye_response = ui.interact(eye, id.with("olho"), Sense::click());
+            if response.drag_started() {
+                let origin = ui.input(|i| i.pointer.press_origin()).or(pointer);
+                start = origin.map(|o| (i, o.y - rect.top()));
+            }
+            if response.drag_stopped() {
+                released = true;
+            }
+            if x_response.on_hover_text(t("Tirar este efeito")).clicked() {
+                remove = Some(i);
+            } else if eye_response
+                .on_hover_text(if a.visible {
+                    t("Esconder este efeito")
+                } else {
+                    t("Mostrar este efeito")
+                })
+                .clicked()
+            {
+                toggle = Some(i);
+            } else {
+                let cursor = if dragged {
+                    egui::CursorIcon::Grabbing
+                } else {
+                    egui::CursorIcon::PointingHand
+                };
+                if response.on_hover_cursor(cursor).clicked() {
+                    select = Some(i);
+                }
+            }
+        }
+        if let Some((i, grab)) = start {
+            self.layer_drag = Some(i);
+            self.layer_grab = grab;
+        }
+        let let_go = released || !ui.input(|i| i.pointer.any_down());
+        if let Some(from) = drag.filter(|_| let_go) {
+            self.layer_drag = None;
+            if let Some(to) = to.filter(|&to| to != from) {
+                // The rows keep their place on screen; they only change index.
+                let y = self.layer_y.remove(from);
+                self.layer_y.insert(to, y);
+                self.settings.keyboard.move_animation(from, to);
+                self.lights_changed();
+            }
+        }
+        if drag.is_some() || moving || (lift > 0.0 && lift < 1.0) {
+            ui.ctx().request_repaint();
+        }
+        if let Some(i) = remove {
+            self.settings.keyboard.remove_animation(i);
+            self.layer_y.clear();
+            self.lights_changed();
+        } else if let Some(i) = toggle {
+            let on = !self.settings.keyboard.animations[i].visible;
+            self.settings.keyboard.set_visible(i, on, stackable);
+            self.lights_changed();
+        } else if let Some(i) = select {
+            self.settings.keyboard.select(i);
+            self.lights_changed();
+        }
+    }
+
+    /// Opacity and speed of the selected layer. The opacity also dims a layer the keyboard runs
+    /// by itself, so it is the only level on the page (see [`SavedLight::lighting`]).
+    fn layer_levels(&self, ui: &mut egui::Ui, a: &mut SavedLight) {
+        theme::eyebrow(ui, t("Opacidade"));
+        ui.add_space(2.0);
+        let before = a.opacity;
+        percent_slider(ui, &mut a.opacity, 100);
+        if a.opacity != before {
+            // From now on the opacity alone decides how bright the layer is.
+            a.brightness = MAX_BRIGHTNESS;
+        }
+        if !matches!(a.effect, PER_KEY | effects::SOUND | effects::SOLID) {
+            ui.add_space(10.0);
+            theme::steps(ui, t("Velocidade"), &mut a.speed, 0..=MAX_SPEED);
+        }
+    }
+
+    /// Color column: the color picker, the wave's gradient or the painting tools, by effect.
+    fn layer_color(&mut self, ui: &mut egui::Ui, support: Support, a: &mut SavedLight) {
+        match a.effect {
+            PER_KEY => self.paint_tools(ui),
+            effects::WAVE => self.gradient_editor(ui, a),
+            e if effects::own_colors(e) => {
+                theme::eyebrow(ui, t("Cor"));
+                ui.add_space(4.0);
+                ui.weak(t("Este efeito usa as próprias cores."));
+            }
+            _ => {
+                let mut color = a.color;
+                let mut rainbow = a.rainbow;
+                self.color_picker(
+                    ui,
+                    support != Support::Basic,
+                    &mut color,
+                    // A single color has no rainbow.
+                    (a.effect != effects::SOLID).then_some(&mut rainbow),
+                );
+                (a.color, a.rainbow) = (color, rainbow);
+            }
+        }
+    }
+
+    /// Hue wheel, color dots (presets, rainbow and the user's own), lightness bar and the R, G,
+    /// B fields. Without `rainbow`, the rainbow dot is left out.
+    fn color_picker(
+        &mut self,
+        ui: &mut egui::Ui,
+        rainbow_ok: bool,
+        color: &mut Rgb,
+        mut rainbow: Option<&mut bool>,
+    ) {
+        // The title alone in its row, like the other columns; "Clear" sits at its right end.
+        let title = ui.scope(|ui| theme::eyebrow(ui, t("Cor"))).response.rect;
+        if !self.settings.keyboard.custom_colors.is_empty() {
+            let at = egui::Rect::from_min_max(
+                egui::pos2(ui.max_rect().right() - 60.0, title.top() - 3.0),
+                egui::pos2(ui.max_rect().right(), title.bottom() + 3.0),
+            );
+            let clear = ui.put(
+                at,
+                egui::Button::new(egui::RichText::new(t("Limpar")).small()).frame(false),
+            );
+            if clear
+                .on_hover_text(t("Tira as cores que você guardou"))
+                .clicked()
+            {
+                self.settings.keyboard.custom_colors.clear();
                 self.keyboard_dirty = true;
             }
         }
-    }
-
-    /// Left column: the color picker (square, hue bar, sample and RGB).
-    fn color_panel(&mut self, ui: &mut egui::Ui, l: &mut Lighting) {
-        theme::card().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            theme::section(ui, t("Cor"), "");
-            ui.add_space(4.0);
-            let stored = self.light_hsv.filter(|(c, _)| *c == l.color);
-            let mut hsv = stored.map_or_else(|| rgb_to_hsv(l.color), |(_, h)| h);
-            let mut color = l.color;
-            if color_picker(ui, &mut color, &mut hsv) {
-                l.color = color;
-                l.rainbow = false;
-            }
-            self.light_hsv = Some((l.color, hsv));
+        ui.add_space(6.0);
+        let stored = self.light_hsv.filter(|(c, _)| c == color);
+        let mut hsv = stored.map_or_else(|| rgb_to_hsv(*color), |(_, h)| h);
+        let mut now = *color;
+        let mut picked = false;
+        let mut dot_pick = None;
+        let dots_w = 4.0 * DOT + 3.0 * DOT_GAP;
+        let gap = 14.0;
+        let wheel = (ui.available_width() - gap - dots_w).clamp(100.0, 170.0);
+        let current_rainbow = rainbow.as_deref().copied();
+        ui.horizontal_top(|ui| {
+            picked |= light_widgets::hue_wheel(ui, wheel, &mut now, &mut hsv);
+            ui.add_space(gap);
+            ui.vertical(|ui| {
+                dot_pick = self.color_dots(ui, rainbow_ok, current_rainbow, now);
+            });
         });
+        ui.add_space(12.0);
+        let w = ui.available_width();
+        picked |= light_widgets::lightness_bar(ui, w, &mut now, &mut hsv);
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            let mut typed = now;
+            for (i, name) in ["R", "G", "B"].into_iter().enumerate() {
+                ui.label(egui::RichText::new(name).color(theme::muted()));
+                ui.add(
+                    egui::DragValue::new(&mut typed[i])
+                        .range(0..=255)
+                        .speed(1.0),
+                );
+            }
+            if typed != now {
+                now = typed;
+                hsv = rgb_to_hsv(typed);
+                picked = true;
+            }
+        });
+        if picked {
+            *color = now;
+            if let Some(r) = rainbow.as_deref_mut() {
+                *r = false;
+            }
+        }
+        match dot_pick {
+            Some(Dot::Rainbow) => {
+                if let Some(r) = rainbow.as_deref_mut() {
+                    *r = true;
+                }
+            }
+            Some(Dot::Color(c)) => {
+                *color = c;
+                if let Some(r) = rainbow {
+                    *r = false;
+                }
+                hsv = rgb_to_hsv(c);
+            }
+            _ => {}
+        }
+        self.light_hsv = Some((*color, hsv));
     }
 
-    /// Right column: saved animations, preset colors and brightness, the effects split into
-    /// base layer and reaction, and the settings of the animation in use. Returns the effect
-    /// clicked.
-    fn effects_panel(
+    /// Grid of round dots: rainbow (if `rainbow` is given), the preset colors, the user's colors
+    /// and "+", which keeps the current color. Returns the dot clicked.
+    fn color_dots(
         &mut self,
         ui: &mut egui::Ui,
-        support: Support,
-        l: &mut Lighting,
-    ) -> Option<u8> {
-        theme::section(
-            ui,
-            t("Suas animações"),
-            t("só uma fica no teclado por vez; clique para usar e configurar"),
-        );
+        rainbow_ok: bool,
+        rainbow: Option<bool>,
+        color: Rgb,
+    ) -> Option<Dot> {
+        #[derive(Clone, Copy)]
+        enum Item {
+            Rainbow,
+            Swatch(usize),
+            Custom(usize),
+            Add,
+        }
+        let custom = self.settings.keyboard.custom_colors.clone();
+        let mut items: Vec<Item> = Vec::new();
+        if rainbow.is_some() {
+            items.push(Item::Rainbow);
+        }
+        items.extend((0..SWATCHES.len()).map(Item::Swatch));
+        items.extend((0..custom.len()).map(Item::Custom));
+        if custom.len() < MAX_CUSTOM_COLORS {
+            items.push(Item::Add);
+        }
+        let mut picked = None;
+        let mut remove = None;
+        let mut add = false;
+        for row in items.chunks(4) {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = DOT_GAP;
+                for &item in row {
+                    let dot = match item {
+                        Item::Rainbow => Dot::Rainbow,
+                        Item::Swatch(i) => Dot::Color(SWATCHES[i].0),
+                        Item::Custom(i) => Dot::Color(custom[i]),
+                        Item::Add => Dot::Add,
+                    };
+                    let enabled = !matches!(item, Item::Rainbow) || rainbow_ok;
+                    let sense = if enabled {
+                        Sense::click()
+                    } else {
+                        Sense::hover()
+                    };
+                    let (rect, response) = ui.allocate_exact_size(vec2(DOT, DOT), sense);
+                    let selected = match item {
+                        Item::Rainbow => rainbow == Some(true),
+                        Item::Swatch(_) | Item::Custom(_) => {
+                            rainbow != Some(true) && matches!(dot, Dot::Color(c) if c == color)
+                        }
+                        Item::Add => false,
+                    };
+                    light_widgets::dot(ui.painter(), rect, dot, selected, response.hovered());
+                    let tip = match item {
+                        Item::Rainbow if !rainbow_ok => t("Precisa do firmware do projeto v6"),
+                        Item::Rainbow => t("Arco-íris"),
+                        Item::Add => t("Guardar a cor atual"),
+                        Item::Custom(_) => t("Sua cor; botão direito tira"),
+                        Item::Swatch(i) => t(SWATCHES[i].1),
+                    };
+                    let response = response.on_hover_text(tip);
+                    if let (Item::Custom(i), true) = (item, response.secondary_clicked()) {
+                        remove = Some(i);
+                    } else if enabled && response.clicked() {
+                        match item {
+                            Item::Add => add = true,
+                            _ => picked = Some(dot),
+                        }
+                    }
+                }
+            });
+            ui.add_space(DOT_GAP - ui.spacing().item_spacing.y);
+        }
+        let colors = &mut self.settings.keyboard.custom_colors;
+        if let Some(i) = remove {
+            colors.remove(i);
+            self.keyboard_dirty = true;
+        }
+        if add && !colors.contains(&color) && !SWATCHES.iter().any(|(c, _)| *c == color) {
+            colors.push(color);
+            self.keyboard_dirty = true;
+        }
+        picked
+    }
+
+    /// The wave's gradient: presets, a bar with its colors (click one to edit it), add and
+    /// remove, and the picker for the selected color.
+    fn gradient_editor(&mut self, ui: &mut egui::Ui, a: &mut SavedLight) {
+        theme::eyebrow(ui, t("Degradê"));
         ui.add_space(4.0);
-        self.animation_list(ui);
-        ui.add_space(6.0);
-        let mut chosen = None;
-        theme::card().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            self.presets_and_brightness(ui, support, l);
-            ui.add_space(10.0);
-            ui.separator();
-            ui.add_space(4.0);
-            let current = self.settings.keyboard.active.map(|_| l.effect);
-            theme::section(ui, t("Camada base"), t("efeitos que rodam sozinhos"));
-            if let Some(e) = effect_chips(ui, &effects::base(), current, support) {
-                chosen = Some(e);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+            for (name, stops) in WAVE_PRESETS {
+                let on = a.gradient.stops == stops;
+                if ui.selectable_label(on, t(name)).clicked() {
+                    a.gradient.stops = stops.to_vec();
+                    self.gradient_stop = 0;
+                }
             }
-            ui.add_space(8.0);
-            theme::section(ui, t("Reação"), t("acendem as teclas que você aperta"));
-            if let Some(e) = effect_chips(ui, &effects::reactions(), current, support) {
-                chosen = Some(e);
-            }
-            ui.add_space(2.0);
-            ui.weak(t("Só um efeito fica ativo por vez."));
         });
-        if self.settings.keyboard.active.is_some() {
-            ui.add_space(10.0);
-            ui.label(egui::RichText::new(effect_name(l.effect)).font(theme::legend(16.0)));
-            ui.add_space(4.0);
-            self.light_controls(ui, support, l);
+        ui.add_space(8.0);
+        let n = a.gradient.stops.len();
+        self.gradient_stop = self.gradient_stop.min(n.saturating_sub(1));
+        // The bar: one turn of the gradient, with a handle on each color.
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover());
+        let bar = egui::Rect::from_min_max(
+            rect.min + vec2(10.0, 4.0),
+            egui::pos2(rect.right() - 10.0, rect.top() + 20.0),
+        );
+        let steps = 64;
+        for k in 0..steps {
+            let (f0, f1) = (k as f32 / steps as f32, (k + 1) as f32 / steps as f32);
+            let c = a.gradient.at_loop((f0 + f1) / 2.0);
+            let part = egui::Rect::from_min_max(
+                egui::pos2(bar.left() + bar.width() * f0, bar.top()),
+                egui::pos2(bar.left() + bar.width() * f1 + 0.5, bar.bottom()),
+            );
+            ui.painter()
+                .rect_filled(part, 0.0, Color32::from_rgb(c[0], c[1], c[2]));
+        }
+        ui.painter().rect_stroke(
+            bar,
+            3.0,
+            Stroke::new(1.0, theme::line()),
+            StrokeKind::Outside,
+        );
+        let mut pick = None;
+        for (i, c) in a.gradient.stops.iter().enumerate() {
+            let x = bar.left() + bar.width() * i as f32 / n as f32;
+            let at = egui::pos2(x, bar.bottom() + 8.0);
+            let hit = egui::Rect::from_center_size(at, vec2(20.0, 20.0));
+            let response = ui.interact(hit, egui::Id::unique(("parada", i)), Sense::click());
+            let p = ui.painter();
+            let selected = i == self.gradient_stop;
+            p.circle_filled(at, 7.0, Color32::from_rgb(c[0], c[1], c[2]));
+            p.circle_stroke(at, 7.0, Stroke::new(2.5, Color32::BLACK));
+            p.circle_stroke(
+                at,
+                7.0,
+                Stroke::new(
+                    1.5,
+                    if selected {
+                        theme::accent()
+                    } else {
+                        Color32::WHITE
+                    },
+                ),
+            );
+            if response
+                .on_hover_text(t("Clique para mudar esta cor"))
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .clicked()
+            {
+                pick = Some(i);
+            }
+        }
+        if let Some(i) = pick {
+            self.gradient_stop = i;
+        }
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(n < MAX_STOPS, egui::Button::new(t("+ Cor")))
+                .on_hover_text(t("Põe mais uma cor depois da escolhida"))
+                .clicked()
+            {
+                let i = self.gradient_stop;
+                let (x, y) = (a.gradient.stops[i], a.gradient.stops[(i + 1) % n]);
+                let mid = std::array::from_fn(|k| ((u16::from(x[k]) + u16::from(y[k])) / 2) as u8);
+                a.gradient.stops.insert(i + 1, mid);
+                self.gradient_stop = i + 1;
+            }
+            if ui
+                .add_enabled(n > 2, egui::Button::new(t("Tirar cor")))
+                .clicked()
+            {
+                a.gradient.stops.remove(self.gradient_stop);
+                self.gradient_stop = self.gradient_stop.saturating_sub(1);
+            }
+        });
+        ui.add_space(8.0);
+        let i = self.gradient_stop.min(a.gradient.stops.len() - 1);
+        let mut c = a.gradient.stops[i];
+        self.color_picker(ui, true, &mut c, None);
+        a.gradient.stops[i] = c;
+    }
+
+    /// The effect list, sliding up over the card (`open` from 0 to 1): the three kinds side by
+    /// side (one under the other in a narrow window), each effect with an animated preview.
+    fn effect_sheet(&mut self, ui: &mut egui::Ui, card: egui::Rect, open: f32, support: Support) {
+        let ease = 1.0 - (1.0 - open).powi(3);
+        let rect = card.translate(vec2(0.0, (1.0 - ease) * card.height()));
+        let shown = self.adding_animation;
+        let mut close = shown && ui.input(|i| i.key_pressed(egui::Key::Escape));
+        // Takes the clicks over the card, so nothing under the list reacts.
+        let mut sheet = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt("lista_efeitos")
+                .max_rect(rect)
+                .sense(Sense::click()),
+        );
+        sheet.set_clip_rect(card.intersect(ui.clip_rect()));
+        sheet.painter().rect_filled(rect, 8.0, theme::panel());
+        let mut content = sheet.new_child(
+            egui::UiBuilder::new()
+                .max_rect(rect.shrink(CARD_MARGIN))
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        let ui = &mut content;
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new(t("Adicionar efeito")).font(theme::legend(18.0)));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let (r, response) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::click());
+                let hovered = response.hovered();
+                if hovered {
+                    ui.painter().rect_filled(r, 6.0, theme::hover());
+                }
+                let color = if hovered {
+                    theme::text()
+                } else {
+                    theme::muted()
+                };
+                cross(ui.painter(), r.center(), 5.0, color);
+                if response
+                    .on_hover_text(t("Fechar"))
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .clicked()
+                {
+                    close = true;
+                }
+            });
+        });
+        ui.add_space(10.0);
+        hline(ui);
+        ui.add_space(10.0);
+        let chosen = self.effect_groups(ui, support).filter(|_| shown);
+        if let Some(effect) = chosen {
+            let stackable = support.frames() || support == Support::None;
+            self.settings.keyboard.add_animation(effect);
+            self.settings.keyboard.set_visible(0, true, stackable);
+            self.lights_changed();
+            self.adding_animation = false;
+        } else if close {
+            self.adding_animation = false;
+        }
+        if open < 1.0 {
+            ui.ctx().request_repaint();
+        }
+    }
+
+    /// The effects in three kinds: animations, without reaction and reactive. Returns the one
+    /// clicked.
+    fn effect_groups(&mut self, ui: &mut egui::Ui, support: Support) -> Option<u8> {
+        let groups = effect_kinds();
+        let mut chosen = None;
+        let h = ui.available_height();
+        match spread(ui.available_width(), &[COL_EFFECTS; 3]) {
+            Some(w) => {
+                ui.horizontal_top(|ui| {
+                    for (k, (title, list)) in groups.iter().enumerate() {
+                        if k > 0 {
+                            vertical_line(ui, h);
+                        }
+                        column(ui, w[k], h, None, |ui| {
+                            group_title(ui, t(title));
+                            egui::ScrollArea::vertical()
+                                .id_salt(("grupo_efeitos", k))
+                                .auto_shrink([false, false])
+                                .show(ui, |ui| {
+                                    chosen = chosen.or(self.effect_tiles(ui, list, support));
+                                });
+                        });
+                    }
+                });
+            }
+            None => {
+                egui::ScrollArea::vertical()
+                    .id_salt("grupos_efeitos")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        for (k, (title, list)) in groups.iter().enumerate() {
+                            if k > 0 {
+                                ui.add_space(6.0);
+                                hline(ui);
+                                ui.add_space(12.0);
+                            }
+                            group_title(ui, t(title));
+                            chosen = chosen.or(self.effect_tiles(ui, list, support));
+                        }
+                    });
+            }
         }
         chosen
     }
 
-    /// Bar of preset colors (rainbow first) and, beside it, the global brightness.
-    fn presets_and_brightness(&mut self, ui: &mut egui::Ui, support: Support, l: &mut Lighting) {
-        let bright_w = 210.0;
-        let presets = |ui: &mut egui::Ui, l: &mut Lighting| {
-            theme::section(ui, t("Cores prontas"), "");
-            ui.add_space(2.0);
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-                let rainbow_ok = support != Support::Basic;
-                let (rect, response) = ui.allocate_exact_size(
-                    vec2(26.0, 26.0),
-                    if rainbow_ok {
-                        Sense::click()
-                    } else {
-                        Sense::hover()
-                    },
-                );
-                rainbow_swatch(ui.painter(), rect, l.rainbow);
-                let response = response.on_hover_text(if rainbow_ok {
-                    t("Arco-íris")
-                } else {
-                    t("Precisa do firmware do projeto v6")
-                });
-                if rainbow_ok && response.clicked() {
-                    l.rainbow = true;
-                }
-                for (c, name) in SWATCHES {
-                    let (rect, response) = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::click());
-                    let selected = !l.rainbow && l.color == c;
-                    color_swatch(ui.painter(), rect, c, selected);
-                    if response.on_hover_text(t(name)).clicked() {
-                        l.color = c;
-                        l.rainbow = false;
-                    }
-                }
-            });
-        };
-        let brightness = |ui: &mut egui::Ui, l: &mut Lighting| {
-            theme::section(ui, t("Brilho global"), "");
-            ui.add_space(2.0);
-            ui.horizontal(|ui| {
-                ui.spacing_mut().slider_width = bright_w - 56.0;
-                ui.add(egui::Slider::new(&mut l.brightness, 0..=MAX_BRIGHTNESS).show_value(false));
-                let percent = u32::from(l.brightness) * 100 / u32::from(MAX_BRIGHTNESS);
-                ui.label(egui::RichText::new(format!("{percent}%")).font(theme::legend(15.0)));
-            });
-        };
-        if ui.available_width() > bright_w + 260.0 {
-            ui.horizontal_top(|ui| {
-                ui.allocate_ui(vec2(ui.available_width() - bright_w - 16.0, 0.0), |ui| {
-                    ui.vertical(|ui| presets(ui, l));
-                });
-                ui.add_space(16.0);
-                ui.vertical(|ui| brightness(ui, l));
-            });
-        } else {
-            presets(ui, l);
-            ui.add_space(6.0);
-            brightness(ui, l);
-        }
-        let active = self.settings.keyboard.active.is_some();
-        if active && effects::own_colors(l.effect) {
-            ui.weak(t("Este efeito usa as próprias cores."));
-        } else if !(active && (effects::drawn_by_app(l.effect) || l.effect == PER_KEY)) {
-            ui.weak(t(
-                "Nos efeitos, o teclado usa a mais próxima das 256 cores dele.",
-            ));
-        }
-    }
-
-    /// Cards for the saved animations, with the animated preview, plus the add card.
-    fn animation_list(&mut self, ui: &mut egui::Ui) {
-        let now = self.clock.elapsed().as_secs_f64();
-        let gap = 10.0;
-        let columns = (ui.available_width() / 150.0).floor().max(2.0);
-        let w = (ui.available_width() - gap * (columns - 1.0)) / columns;
-        let mini_size = vec2(w - 16.0, board::miniature_height(w - 16.0));
-        let n = self.settings.keyboard.animations.len();
-        let mut choose = None;
-        let mut remove = None;
-        let cards: Vec<Option<usize>> = (0..n).map(Some).chain([None]).collect();
-        for row in cards.chunks(columns as usize) {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = gap;
-                for &card in row {
-                    let (rect, response) =
-                        ui.allocate_exact_size(vec2(w, mini_size.y + 40.0), Sense::click());
-                    let p = ui.painter();
-                    let round = CornerRadius::same(8);
-                    let Some(i) = card else {
-                        // Add: outlined (hollow) card with the "+".
-                        let fill = if response.hovered() {
-                            theme::raised()
-                        } else {
-                            theme::panel()
-                        };
-                        p.rect_filled(rect, round, fill);
-                        p.rect_stroke(
-                            rect.shrink(1.0),
-                            round,
-                            Stroke::new(1.0, theme::line()),
-                            StrokeKind::Inside,
-                        );
-                        p.text(
-                            rect.center() - vec2(0.0, 10.0),
-                            Align2::CENTER_CENTER,
-                            "+",
-                            theme::legend(30.0),
-                            theme::accent(),
-                        );
-                        p.text(
-                            egui::pos2(rect.center().x, rect.bottom() - 14.0),
-                            Align2::CENTER_CENTER,
-                            t("Adicionar animação"),
-                            theme::legend(13.0),
-                            theme::muted(),
-                        );
-                        if response
-                            .on_hover_cursor(egui::CursorIcon::PointingHand)
-                            .clicked()
-                        {
-                            self.adding_animation = true;
-                        }
-                        continue;
-                    };
-                    let a = &self.settings.keyboard.animations[i];
-                    let selected = self.settings.keyboard.active == Some(i);
-                    let fill = if selected || response.hovered() {
-                        theme::raised()
-                    } else {
-                        theme::panel()
-                    };
-                    p.rect_filled(rect, round, fill);
-                    if selected {
-                        p.rect_stroke(
-                            rect,
-                            round,
-                            Stroke::new(2.0, theme::accent()),
-                            StrokeKind::Inside,
-                        );
-                    }
-                    let mut keys = [[0u8; 3]; LEDS];
-                    for (k, c) in keys.iter_mut().zip(&a.key_colors) {
-                        *k = *c;
-                    }
-                    let mini = Lighting {
-                        brightness: a.brightness.max(3),
-                        ..a.lighting()
-                    };
-                    let lights = effects::colors(&mini, &keys, now);
-                    let board = egui::Rect::from_min_size(rect.min + vec2(8.0, 9.0), mini_size);
-                    board::miniature(p, board, &lights);
-                    p.text(
-                        egui::pos2(rect.left() + 9.0, rect.bottom() - 13.0),
-                        Align2::LEFT_CENTER,
-                        effect_name(a.effect),
-                        theme::legend(14.0),
-                        if selected {
-                            theme::text()
-                        } else {
-                            theme::muted()
-                        },
-                    );
-                    if selected {
-                        p.text(
-                            egui::pos2(rect.right() - 9.0, rect.bottom() - 13.0),
-                            Align2::RIGHT_CENTER,
-                            t("em uso"),
-                            egui::FontId::proportional(11.0),
-                            theme::accent(),
-                        );
-                    }
-                    // Remove: an "x" in the corner, on mouse hover.
-                    let x = egui::Rect::from_center_size(
-                        egui::pos2(rect.right() - 13.0, rect.top() + 13.0),
-                        vec2(20.0, 20.0),
-                    );
-                    let x_response = ui.interact(x, response.id.with("tirar"), Sense::click());
-                    if response.hovered() || x_response.hovered() {
-                        let p = ui.painter();
-                        p.circle_filled(x.center(), 10.0, theme::bg());
-                        let k = 4.0;
-                        let color = if x_response.hovered() {
-                            theme::red()
-                        } else {
-                            theme::muted()
-                        };
-                        let s = Stroke::new(1.6, color);
-                        p.line_segment([x.center() - vec2(k, k), x.center() + vec2(k, k)], s);
-                        p.line_segment([x.center() + vec2(-k, k), x.center() + vec2(k, -k)], s);
-                    }
-                    if x_response.on_hover_text(t("Tirar esta animação")).clicked() {
-                        remove = Some(i);
-                    } else if response
-                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                        .clicked()
-                    {
-                        choose = Some(i);
-                    }
-                }
-            });
-            ui.add_space(gap);
-        }
-        if let Some(i) = remove {
-            self.settings.keyboard.remove_animation(i);
-            self.keyboard_dirty = true;
-        } else if let Some(i) = choose {
-            self.settings.keyboard.select(i);
-            self.keyboard_dirty = true;
-        }
-        if n > 0 {
-            ui.weak(t("Tire todas as animações para deixar o teclado apagado."));
-        }
-    }
-
-    /// Window to pick the type of the new animation.
-    fn add_animation_dialog(&mut self, ctx: &egui::Context, support: Support) {
-        if !self.adding_animation {
-            return;
-        }
-        let mut chosen = None;
-        let modal = egui::Modal::new(egui::Id::unique("nova_animacao")).show(ctx, |ui| {
-            ui.set_width(760.0);
-            ui.heading(t("Adicionar animação"));
-            ui.weak(t(
-                "Escolha o tipo. Depois, ajuste as cores, o brilho e a velocidade.",
-            ));
-            ui.add_space(8.0);
-            egui::ScrollArea::vertical()
-                .max_height(ctx.content_rect().height() * 0.65)
-                .show(ui, |ui| {
-                    chosen = self.effect_grid(ui, support);
-                });
-            ui.add_space(8.0);
-            ui.button(t("Cancelar")).clicked()
-        });
-        if let Some(effect) = chosen {
-            self.settings.keyboard.add_animation(effect);
-            self.keyboard_dirty = true;
-            self.adding_animation = false;
-        } else if modal.inner || modal.should_close() {
-            self.adding_animation = false;
-        }
-    }
-
-    /// The animation types, each with a preview. Returns the one clicked.
-    fn effect_grid(&mut self, ui: &mut egui::Ui, support: Support) -> Option<u8> {
-        let l = self.settings.keyboard.lighting();
+    /// Grid of effects, each with an animated preview and its name. Returns the one clicked.
+    fn effect_tiles(&self, ui: &mut egui::Ui, list: &[u8], support: Support) -> Option<u8> {
+        let base = self
+            .settings
+            .keyboard
+            .selected()
+            .cloned()
+            .unwrap_or_default();
         let keys = self.settings.keyboard.key_colors();
         let now = self.clock.elapsed().as_secs_f64();
         let gap = 10.0;
-        let columns = (ui.available_width() / 138.0).floor().max(2.0);
-        let w = (ui.available_width() - gap * (columns - 1.0)) / columns;
-        let mini_size = vec2(w - 16.0, board::miniature_height(w - 16.0));
-        // "Off" is not an animation: with none, the keyboard is already dark.
-        let list: Vec<u8> = std::iter::once(PER_KEY)
-            .chain(1..EFFECTS)
-            .chain([effects::SOUND])
-            .collect();
+        let width = ui.available_width();
+        let per_row = ((width + gap) / (120.0 + gap)).floor().max(1.0);
+        let w = (width - gap * (per_row - 1.0)) / per_row;
+        let mini = vec2(w - 16.0, board::miniature_height(w - 16.0));
         let mut chosen = None;
-        for row in list.chunks(columns as usize) {
+        for row in list.chunks(per_row as usize) {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = gap;
                 for &effect in row {
-                    let reacts = effects::reactions().contains(&effect);
-                    let name = effect_name(effect);
                     let enabled = !needs_full(effect) || support_allows(support);
                     let sense = if enabled {
                         Sense::click()
                     } else {
                         Sense::hover()
                     };
-                    let (rect, response) =
-                        ui.allocate_exact_size(vec2(w, mini_size.y + 40.0), sense);
+                    let (rect, response) = ui.allocate_exact_size(vec2(w, mini.y + 40.0), sense);
                     let p = ui.painter();
-                    let round = CornerRadius::same(6);
                     let fill = if enabled && response.hovered() {
                         theme::raised()
                     } else {
-                        theme::panel()
+                        theme::bg()
                     };
-                    p.rect_filled(rect, round, fill);
+                    p.rect_filled(rect, CornerRadius::same(8), fill);
                     let lights = if enabled {
-                        let mini = Lighting {
+                        let sample = SavedLight {
                             effect,
                             brightness: MAX_BRIGHTNESS,
                             speed: 2,
-                            ..l
+                            key_colors: if effect == PER_KEY {
+                                keys.to_vec()
+                            } else {
+                                Vec::new()
+                            },
+                            gradient: crate::gradient::Gradient::wave_default(),
+                            ..base.clone()
                         };
-                        effects::colors(&mini, &keys, now)
+                        layers::eye(layers::layer_frame(&sample, now))
                     } else {
                         [Color32::BLACK; LEDS]
                     };
-                    let board = egui::Rect::from_min_size(rect.min + vec2(8.0, 9.0), mini_size);
+                    let board = egui::Rect::from_min_size(rect.min + vec2(8.0, 9.0), mini);
                     board::miniature(p, board, &lights);
                     p.text(
                         egui::pos2(rect.left() + 9.0, rect.bottom() - 13.0),
                         Align2::LEFT_CENTER,
-                        name,
+                        if effect == PER_KEY {
+                            t("Personalizar")
+                        } else {
+                            effect_name(effect)
+                        },
                         theme::legend(14.0),
                         if enabled {
                             theme::text()
@@ -550,137 +1103,125 @@ impl GmkApp {
                             theme::line()
                         },
                     );
-                    if response.clicked() {
+                    if enabled && response.clicked() {
                         chosen = Some(effect);
                     }
                     if !enabled {
                         response.on_hover_text(t("Precisa do firmware do projeto v6"));
-                    } else if reacts {
+                    } else if effects::reacts(effect) {
                         response.on_hover_text(t("Reage às teclas que você aperta"));
-                    } else if effects::drawn_by_app(effect) {
+                    } else if effect == effects::SOUND {
                         response.on_hover_text(t("Reage ao som do computador"));
                     } else {
                         response.on_hover_cursor(egui::CursorIcon::PointingHand);
                     }
                 }
             });
+            ui.add_space(gap - ui.spacing().item_spacing.y);
         }
         chosen
     }
 
-    fn light_controls(&mut self, ui: &mut egui::Ui, support: Support, l: &mut Lighting) {
-        let per_key = l.effect == PER_KEY;
-        let drawn = effects::drawn_by_app(l.effect);
-        theme::card().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            if per_key {
-                self.paint_tools(ui);
-                return;
-            }
-            if drawn {
-                ui.label(t(
-                    "As teclas seguem o som que sai do computador, como barras de volume.",
-                ));
-                if support == Support::Full {
-                    ui.weak(t("Desenhado pelo app: só funciona com ele aberto."));
-                } else {
-                    ui.colored_label(theme::orange(), t("Precisa do firmware do projeto v6"));
-                }
-                return;
-            }
-            theme::steps(ui, t("Velocidade"), &mut l.speed, 0..=MAX_SPEED);
-        });
-        ui.add_space(8.0);
-        self.saved_note(ui);
-        match (&self.keyboard_error, support) {
-            (Some(e), _) => {
-                ui.colored_label(theme::red(), tr!("O teclado não aceitou: {e}", e = e))
-            }
-            (None, Support::None) => ui.colored_label(
-                theme::orange(),
-                t("Sem teclado: a escolha vale assim que ele conectar."),
-            ),
-            (None, Support::Config) => ui.weak(t("Gravado no teclado pelo cabo.")),
-            (None, _) if matches!(self.conn, Conn::Project { features2, .. } if features2.save()) => {
-                ui.weak(t(
-                    "Salvo no teclado alguns segundos depois da última mudança.",
-                ))
-            }
-            (None, _) => ui.weak(t(
-                "O teclado esquece isto ao desligar. Com o app aberto, ele volta sozinho.",
-            )),
-        };
-    }
-
-    /// Side LED, below Page Down.
-    fn side_controls(&mut self, ui: &mut egui::Ui, support: Support) {
+    /// "LED" tab, laid out like the effects one: the mode on the left, then the brightness and
+    /// the color.
+    fn side_tab(&mut self, ui: &mut egui::Ui, support: Support) {
+        // The card is always in view now: nothing to scroll to.
+        self.side_focus = false;
         let before = self.settings.keyboard.side;
         let mut s = before;
-        let response = theme::card().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                let (rect, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
-                theme::icon(ui.painter(), rect, theme::Icon::Side, theme::muted());
-                ui.label(egui::RichText::new(t("LED lateral")).font(theme::legend(15.5)));
-                ui.label(egui::RichText::new(t("embaixo do Page Down")).small().color(theme::muted()));
-            });
-            ui.horizontal_wrapped(|ui| {
-                for (mode, name) in SIDE_MODES {
-                    ui.selectable_value(&mut s.mode, mode, t(name));
-                }
-            });
-            if s.mode != SIDE_OFF {
-                if s.mode == SIDE_STEADY && !s.rainbow {
-                    ui.weak(t("No modo fixo com uma cor, o brilho é o das teclas."));
-                } else {
-                    theme::steps(ui, t("Brilho"), &mut s.brightness, 0..=MAX_BRIGHTNESS);
-                }
-            }
-            if s.mode != SIDE_OFF && s.mode != SIDE_SPECTRUM {
-                ui.horizontal(|ui| {
-                    ui.selectable_value(&mut s.rainbow, false, t("Uma cor"));
-                    ui.selectable_value(&mut s.rainbow, true, t("Arco-íris"));
-                });
-                if s.rainbow {
-                    ui.weak(match s.mode {
-                        SIDE_WAVE => t("O arco-íris passa pelos 3 LEDs."),
-                        SIDE_BREATHING => t("A cor muda a cada respiração."),
-                        _ => t("Os 3 LEDs ficam com cores diferentes."),
+        let lit = s.mode != SIDE_OFF;
+        let colored = lit && s.mode != SIDE_SPECTRUM;
+        let mut mins = vec![COL_LAYERS];
+        if lit {
+            mins.push(COL_LEVELS);
+        }
+        if colored {
+            mins.push(COL_COLOR);
+        }
+        let notes = self.side_notes(support);
+        full_card(ui, |ui| {
+            let h = ui.available_height();
+            match spread(ui.available_width(), &mins) {
+                Some(w) => {
+                    ui.horizontal_top(|ui| {
+                        column(ui, w[0], h, None, |ui| side_modes(ui, &mut s, &notes, true));
+                        if lit {
+                            vertical_line(ui, h);
+                            column(ui, w[1], h, Some("led_brilho"), |ui| {
+                                side_brightness(ui, &mut s);
+                            });
+                        }
+                        if colored {
+                            vertical_line(ui, h);
+                            column(ui, w[w.len() - 1], h, Some("led_cor"), |ui| {
+                                self.side_color_column(ui, &mut s);
+                            });
+                        }
                     });
-                } else {
-                    let mut color = s.color;
-                    if swatches(ui, &mut color) {
-                        s.color = color;
-                    }
                 }
-            }
-            match (&self.side_error, support) {
-                (Some(e), _) => {
-                    ui.colored_label(theme::red(), tr!("O teclado não aceitou: {e}", e = e));
+                None => {
+                    egui::ScrollArea::vertical()
+                        .id_salt("led_empilhado")
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            side_modes(ui, &mut s, &notes, false);
+                            if lit {
+                                ui.add_space(COL_GAP);
+                                hline(ui);
+                                ui.add_space(COL_GAP);
+                                side_brightness(ui, &mut s);
+                            }
+                            if colored {
+                                ui.add_space(COL_GAP);
+                                hline(ui);
+                                ui.add_space(COL_GAP);
+                                self.side_color_column(ui, &mut s);
+                            }
+                        });
                 }
-                (None, Support::Config) => {
-                    ui.weak(t(
-                        "Gravado na config pelo cabo; pode só aparecer depois de religar o teclado.",
-                    ));
-                }
-                (None, Support::Full | Support::Basic) if !self.side_live() => {
-                    ui.colored_label(
-                        theme::orange(),
-                        t("Este firmware do projeto não muda o LED lateral (precisa da v7). A \
-                         escolha fica guardada; no teclado, use Fn+Page Up e Fn+Page Down."),
-                    );
-                }
-                _ => {}
             }
         });
-        if std::mem::take(&mut self.side_focus) {
-            response.response.scroll_to_me(Some(egui::Align::Center));
-            response.response.highlight();
-        }
         if s != before {
             s.set = true;
             self.settings.keyboard.side = s;
             self.keyboard_dirty = true;
+        }
+    }
+
+    /// Side LED color: the same picker as the effects, with the rainbow dot.
+    fn side_color_column(&mut self, ui: &mut egui::Ui, s: &mut SideSettings) {
+        let mut color = s.color;
+        let mut rainbow = s.rainbow;
+        self.color_picker(ui, true, &mut color, Some(&mut rainbow));
+        (s.color, s.rainbow) = (color, rainbow);
+        if s.rainbow {
+            ui.add_space(6.0);
+            ui.weak(match s.mode {
+                SIDE_WAVE => t("O arco-íris passa pelos 3 LEDs."),
+                SIDE_BREATHING => t("A cor muda a cada respiração."),
+                _ => t("Os 3 LEDs ficam com cores diferentes."),
+            });
+        }
+    }
+
+    /// Messages of the side LED: errors and what this connection does with the choice.
+    fn side_notes(&self, support: Support) -> Vec<Note> {
+        match (&self.side_error, support) {
+            (Some(e), _) => vec![(Tone::Error, tr!("O teclado não aceitou: {e}", e = e))],
+            (None, Support::Config) => vec![(
+                Tone::Weak,
+                t("Gravado na config pelo cabo; pode só aparecer depois de religar o teclado.")
+                    .to_string(),
+            )],
+            (None, Support::Full | Support::Basic) if !self.side_live() => vec![(
+                Tone::Warn,
+                t(
+                    "Este firmware do projeto não muda o LED lateral (precisa da v7). A \
+                 escolha fica guardada; no teclado, use Fn+Page Up e Fn+Page Down.",
+                )
+                .to_string(),
+            )],
+            _ => Vec::new(),
         }
     }
 
@@ -846,7 +1387,7 @@ fn swatches(ui: &mut egui::Ui, color: &mut Rgb) -> bool {
     *color != before
 }
 
-/// Tabs of the "Lights" page.
+/// Tabs of the "Lighting" page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LightsTab {
     Animations,
@@ -858,13 +1399,16 @@ pub fn effect_name(effect: u8) -> &'static str {
     match effect {
         PER_KEY => t("Cor por tecla"),
         effects::SOUND => t("Som"),
+        effects::WAVE => t("Onda com degradê"),
+        effects::SOLID => t("Cor única"),
         e => t(effects::NAMES[usize::from(e.min(EFFECTS - 1))].0),
     }
 }
 
-/// Effects that only exist with project firmware v6 (per-key mode).
+/// Effects that only exist with project firmware v6 (per-key mode). The gradient wave is not
+/// here: without v6 the keyboard shows its own wave in its place.
 fn needs_full(effect: u8) -> bool {
-    effect == PER_KEY || effects::drawn_by_app(effect)
+    matches!(effect, PER_KEY | effects::SOUND | effects::SOLID)
 }
 
 /// Whether the connection runs per-key mode (or will, once a keyboard connects).
@@ -872,220 +1416,303 @@ fn support_allows(support: Support) -> bool {
     !matches!(support, Support::Basic | Support::Config)
 }
 
-/// Row of effect buttons; the current one stays marked. Returns the one clicked.
-fn effect_chips(
+/// Direction column of the wave: where the colors travel.
+fn direction(ui: &mut egui::Ui, a: &mut SavedLight) {
+    const ALL: [(Direction, bool, &str); 8] = [
+        (Direction::Horizontal, false, "Para a direita"),
+        (Direction::Horizontal, true, "Para a esquerda"),
+        (Direction::Vertical, false, "Para baixo"),
+        (Direction::Vertical, true, "Para cima"),
+        (Direction::Diagonal, false, "Diagonal"),
+        (Direction::Diagonal, true, "Diagonal inversa"),
+        (Direction::Center, false, "Para fora"),
+        (Direction::Center, true, "Para dentro"),
+    ];
+    theme::eyebrow(ui, t("Direção"));
+    ui.add_space(4.0);
+    for (direction, reverse, name) in ALL {
+        let on = a.gradient.direction == direction && a.gradient.reverse == reverse;
+        if ui
+            .add_sized(
+                vec2(ui.available_width(), 28.0),
+                egui::Button::selectable(on, t(name)),
+            )
+            .clicked()
+        {
+            a.gradient.direction = direction;
+            a.gradient.reverse = reverse;
+        }
+    }
+}
+
+/// How many colors the "+" of the color panel keeps.
+const MAX_CUSTOM_COLORS: usize = 8;
+
+/// Card that fills the page down to the footer, leaving below it the same space as at the
+/// sides. Returns its rect.
+pub fn full_card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) -> egui::Rect {
+    let height = (ui.available_height() - PAGE_BOTTOM).max(MIN_CARD);
+    theme::card()
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.set_height(height - 2.0 * CARD_MARGIN);
+            add(ui);
+        })
+        .response
+        .rect
+}
+
+/// Widths of columns side by side in `total`, with a line between each two: the space is shared
+/// in proportion to the smallest widths. `None` when even those do not fit.
+fn spread(total: f32, mins: &[f32]) -> Option<Vec<f32>> {
+    let lines = mins.len().saturating_sub(1) as f32 * (2.0 * COL_GAP + 1.0);
+    let free = total - lines;
+    let sum: f32 = mins.iter().sum();
+    (free >= sum).then(|| mins.iter().map(|m| m * free / sum).collect())
+}
+
+/// Like [`spread`], with a first column of fixed width.
+fn spread_after(total: f32, first: f32, rest: &[f32]) -> Option<Vec<f32>> {
+    let mut widths = spread(total - first - (2.0 * COL_GAP + 1.0), rest)?;
+    widths.insert(0, first);
+    Some(widths)
+}
+
+/// Column of a given size inside a horizontal layout; with `scroll`, its content scrolls on its
+/// own (the id tells the scroll positions apart).
+fn column(
     ui: &mut egui::Ui,
-    list: &[u8],
-    current: Option<u8>,
-    support: Support,
-) -> Option<u8> {
-    let mut chosen = None;
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-        ui.spacing_mut().button_padding = vec2(10.0, 5.0);
-        for &effect in list {
-            let enabled = !needs_full(effect) || support_allows(support);
-            let response = ui.add_enabled(
-                enabled,
-                egui::Button::new(effect_name(effect))
-                    .selected(current == Some(effect))
-                    .min_size(vec2(0.0, 28.0)),
-            );
-            let response = if !enabled {
-                response.on_disabled_hover_text(t("Precisa do firmware do projeto v6"))
-            } else if effects::drawn_by_app(effect) {
-                response.on_hover_text(t("Reage ao som do computador"))
-            } else {
-                response
-            };
-            if response.clicked() {
-                chosen = Some(effect);
+    width: f32,
+    height: f32,
+    scroll: Option<&str>,
+    add: impl FnOnce(&mut egui::Ui),
+) {
+    let layout = egui::Layout::top_down(egui::Align::Min);
+    ui.allocate_ui_with_layout(vec2(width, height), layout, |ui| {
+        ui.set_width(width);
+        ui.set_height(height);
+        match scroll {
+            Some(id) => {
+                egui::ScrollArea::vertical()
+                    .id_salt(id)
+                    .auto_shrink([false, false])
+                    .show(ui, add);
             }
+            None => add(ui),
         }
     });
-    chosen
 }
 
-/// Saturation and brightness square, hue bar and the R, G, B fields. `hsv` keeps the hue when
-/// the color is gray. Returns whether the color changed.
-fn color_picker(ui: &mut egui::Ui, color: &mut Rgb, hsv: &mut [f32; 3]) -> bool {
-    let before = *color;
-    let width = ui.available_width();
-    let to32 = |c: Rgb| Color32::from_rgb(c[0], c[1], c[2]);
-
-    // Square: saturation to the right, brightness upward.
-    let (rect, response) = ui.allocate_exact_size(vec2(width, 150.0), Sense::click_and_drag());
-    let n = 16;
-    let mut mesh = egui::Mesh::default();
-    for iy in 0..=n {
-        for ix in 0..=n {
-            let (s, v) = (ix as f32 / n as f32, 1.0 - iy as f32 / n as f32);
-            let pos = rect.lerp_inside(vec2(ix as f32 / n as f32, iy as f32 / n as f32));
-            mesh.colored_vertex(pos, to32(hsv_to_rgb([hsv[0], s, v])));
-        }
-    }
-    for iy in 0..n {
-        for ix in 0..n {
-            let i = (iy * (n + 1) + ix) as u32;
-            let below = i + n as u32 + 1;
-            mesh.add_triangle(i, i + 1, below);
-            mesh.add_triangle(i + 1, below + 1, below);
-        }
-    }
-    let p = ui.painter();
-    p.add(mesh);
-    p.rect_stroke(
-        rect,
-        2.0,
-        Stroke::new(1.0, theme::line()),
-        StrokeKind::Outside,
-    );
-    if let Some(at) = response.interact_pointer_pos() {
-        hsv[1] = ((at.x - rect.left()) / rect.width()).clamp(0.0, 1.0);
-        hsv[2] = (1.0 - (at.y - rect.top()) / rect.height()).clamp(0.0, 1.0);
-        *color = hsv_to_rgb(*hsv);
-    }
-    let marker = rect.lerp_inside(vec2(hsv[1], 1.0 - hsv[2]));
-    let p = ui.painter();
-    p.circle_stroke(marker, 6.0, Stroke::new(2.5, Color32::BLACK));
-    p.circle_stroke(marker, 6.0, Stroke::new(1.5, Color32::WHITE));
-    response.on_hover_cursor(egui::CursorIcon::Crosshair);
-
-    // Hue bar.
-    ui.add_space(8.0);
-    let (rect, response) = ui.allocate_exact_size(vec2(width, 18.0), Sense::click_and_drag());
-    let segments = 36;
-    let mut mesh = egui::Mesh::default();
-    for k in 0..=segments {
-        let f = k as f32 / segments as f32;
-        let c = to32(crate::gradient::hue(f * 360.0));
-        let x = rect.left() + rect.width() * f;
-        mesh.colored_vertex(egui::pos2(x, rect.top()), c);
-        mesh.colored_vertex(egui::pos2(x, rect.bottom()), c);
-    }
-    for k in 0..segments as u32 {
-        let i = 2 * k;
-        mesh.add_triangle(i, i + 1, i + 2);
-        mesh.add_triangle(i + 1, i + 3, i + 2);
-    }
-    let p = ui.painter();
-    p.add(mesh);
-    p.rect_stroke(
-        rect,
-        2.0,
-        Stroke::new(1.0, theme::line()),
-        StrokeKind::Outside,
-    );
-    if let Some(at) = response.interact_pointer_pos() {
-        hsv[0] = ((at.x - rect.left()) / rect.width()).clamp(0.0, 1.0) * 360.0;
-        // A gray turns into the picked hue right away.
-        if hsv[1] < 0.05 {
-            hsv[1] = 1.0;
-        }
-        if hsv[2] < 0.05 {
-            hsv[2] = 1.0;
-        }
-        *color = hsv_to_rgb(*hsv);
-    }
-    let x = rect.left() + rect.width() * hsv[0] / 360.0;
-    let handle = egui::Rect::from_center_size(egui::pos2(x, rect.center().y), vec2(6.0, 24.0));
-    let p = ui.painter();
-    p.rect_filled(handle, 2.0, Color32::WHITE);
-    p.rect_stroke(
-        handle,
-        2.0,
-        Stroke::new(1.0, Color32::BLACK),
-        StrokeKind::Outside,
-    );
-    response.on_hover_cursor(egui::CursorIcon::PointingHand);
-
-    // Chosen color and the R, G, B fields.
-    ui.add_space(10.0);
-    ui.horizontal(|ui| {
-        let (rect, _) = ui.allocate_exact_size(vec2(30.0, 24.0), Sense::hover());
-        color_swatch(ui.painter(), rect, *color, false);
-        ui.add_space(4.0);
-        let mut typed = *color;
-        for (i, name) in ["R", "G", "B"].into_iter().enumerate() {
-            ui.label(egui::RichText::new(name).color(theme::muted()));
-            ui.add(
-                egui::DragValue::new(&mut typed[i])
-                    .range(0..=255)
-                    .speed(1.0),
-            );
-        }
-        if typed != *color {
-            *color = typed;
-            *hsv = rgb_to_hsv(typed);
-        }
-    });
-    *color != before
+/// Line between two columns, the whole height of the card, with `COL_GAP` on each side.
+fn vertical_line(ui: &mut egui::Ui, height: f32) {
+    let gap = COL_GAP - 2.0 * ui.spacing().item_spacing.x;
+    ui.add_space(gap);
+    let (rect, _) = ui.allocate_exact_size(vec2(1.0, height), Sense::hover());
+    ui.painter().rect_filled(rect, 0.0, theme::line());
+    ui.add_space(gap);
 }
 
-fn color_swatch(p: &egui::Painter, rect: egui::Rect, c: Rgb, selected: bool) {
-    p.rect_filled(rect, 5.0, Color32::from_rgb(c[0], c[1], c[2]));
-    // Thin border: white does not vanish on the light card.
-    p.rect_stroke(
-        rect,
-        5.0,
-        Stroke::new(1.0, theme::line()),
-        StrokeKind::Inside,
-    );
-    if selected {
-        let stroke = Stroke::new(2.0, theme::text());
-        p.rect_stroke(rect.expand(1.5), 6.0, stroke, StrokeKind::Outside);
-    }
+/// Thin line across the width.
+fn hline(ui: &mut egui::Ui) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+    ui.painter().rect_filled(rect, 0.0, theme::line());
 }
 
-/// Preset that turns on the effect's own rainbow.
-fn rainbow_swatch(p: &egui::Painter, rect: egui::Rect, selected: bool) {
-    let bands = 6;
-    for k in 0..bands {
-        let c = crate::gradient::hue(k as f32 * 300.0 / (bands - 1) as f32);
-        let x0 = rect.left() + rect.width() * k as f32 / bands as f32;
-        let x1 = rect.left() + rect.width() * (k + 1) as f32 / bands as f32;
-        let band = egui::Rect::from_x_y_ranges(x0..=x1, rect.y_range());
-        p.rect_filled(band, 0.0, Color32::from_rgb(c[0], c[1], c[2]));
-    }
-    p.rect_stroke(
-        rect,
-        3.0,
-        Stroke::new(1.0, theme::line()),
-        StrokeKind::Inside,
+/// Gray text in the middle of an empty space `height` tall.
+fn placeholder(ui: &mut egui::Ui, height: f32, text: &str) {
+    let size = vec2(ui.available_width(), height.max(40.0));
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    ui.painter().text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        text,
+        theme::legend(14.0),
+        theme::muted(),
     );
-    if selected {
-        let stroke = Stroke::new(2.0, theme::text());
-        p.rect_stroke(rect.expand(1.5), 6.0, stroke, StrokeKind::Outside);
-    }
 }
 
-/// Hue (0–360), saturation and value (0–1).
-fn rgb_to_hsv(c: Rgb) -> [f32; 3] {
-    let [r, g, b] = c.map(|v| f32::from(v) / 255.0);
-    let max = r.max(g).max(b);
-    let min = r.min(g).min(b);
-    let d = max - min;
-    let h = if d == 0.0 {
-        0.0
-    } else if max == r {
-        60.0 * ((g - b) / d).rem_euclid(6.0)
-    } else if max == g {
-        60.0 * ((b - r) / d + 2.0)
-    } else {
-        60.0 * ((r - g) / d + 4.0)
+fn note(ui: &mut egui::Ui, (tone, text): &Note) {
+    let color = match tone {
+        Tone::Weak => theme::muted(),
+        Tone::Warn => theme::orange(),
+        Tone::Error => theme::red(),
     };
-    let s = if max == 0.0 { 0.0 } else { d / max };
-    [h, s, max]
+    ui.add(egui::Label::new(egui::RichText::new(text).color(color)).wrap());
 }
 
-fn hsv_to_rgb([h, s, v]: [f32; 3]) -> Rgb {
-    let pure = crate::gradient::hue(h).map(|c| f32::from(c) / 255.0);
-    pure.map(|c| ((1.0 - s + s * c) * v * 255.0).round() as u8)
+/// Title of a group of the effect list.
+fn group_title(ui: &mut egui::Ui, title: &str) {
+    ui.label(egui::RichText::new(title).font(theme::legend(15.5)));
+    ui.add_space(8.0);
+}
+
+/// Sparks: reacts to the keys, but sits with the animations in the list.
+const SPARKS: u8 = 10;
+
+/// The kinds of the effect list and their effects: single colors (painting key by key first),
+/// animations and reactive ones.
+fn effect_kinds() -> [(&'static str, Vec<u8>); 3] {
+    let reactive = |e: u8| effects::reacts(e) && e != SPARKS;
+    [
+        ("Sólido", vec![PER_KEY, effects::SOLID]),
+        (
+            "Animações",
+            std::iter::once(effects::WAVE)
+                .chain((1..EFFECTS).filter(|&e| !reactive(e)))
+                .collect(),
+        ),
+        (
+            "Reativos",
+            (1..EFFECTS)
+                .filter(|&e| reactive(e))
+                .chain([effects::SOUND])
+                .collect(),
+        ),
+    ]
+}
+
+/// "+ text" button, the width of the column.
+fn add_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
+    let p = ui.painter();
+    let fill = if response.hovered() {
+        theme::raised()
+    } else {
+        theme::bg()
+    };
+    p.rect_filled(rect, 8.0, fill);
+    p.rect_stroke(
+        rect,
+        8.0,
+        Stroke::new(1.0, theme::line()),
+        StrokeKind::Inside,
+    );
+    let plus = rect.left_center() + vec2(20.0, 0.0);
+    let s = Stroke::new(1.6, theme::accent());
+    p.line_segment([plus - vec2(6.0, 0.0), plus + vec2(6.0, 0.0)], s);
+    p.line_segment([plus - vec2(0.0, 6.0), plus + vec2(0.0, 6.0)], s);
+    p.text(
+        rect.left_center() + vec2(38.0, 0.0),
+        Align2::LEFT_CENTER,
+        text,
+        theme::legend(14.0),
+        theme::text(),
+    );
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// Background of a list row: selected (with the accent bar on the left) or under the mouse.
+fn row_background(p: &egui::Painter, rect: egui::Rect, selected: bool, hovered: bool) {
+    let round = CornerRadius::same(7);
+    if selected {
+        p.rect_filled(rect, round, theme::raised());
+        p.rect_filled(
+            egui::Rect::from_min_size(rect.min, vec2(3.0, rect.height())),
+            round,
+            theme::accent(),
+        );
+    } else if hovered {
+        p.rect_filled(rect, round, theme::hover());
+    }
+}
+
+/// An "x" of half-size `k` centered on `c`.
+fn cross(p: &egui::Painter, c: egui::Pos2, k: f32, color: Color32) {
+    let s = Stroke::new(1.6, color);
+    p.line_segment([c - vec2(k, k), c + vec2(k, k)], s);
+    p.line_segment([c + vec2(-k, k), c + vec2(k, -k)], s);
+}
+
+/// Brightness slider with the percentage beside it.
+fn brightness_slider(ui: &mut egui::Ui, value: &mut u8) {
+    percent_slider(ui, value, MAX_BRIGHTNESS);
+}
+
+/// Slider from 0 to `max` with the percentage beside it.
+fn percent_slider(ui: &mut egui::Ui, value: &mut u8, max: u8) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().slider_width = (ui.available_width() - 54.0).max(60.0);
+        ui.add(egui::Slider::new(value, 0..=max).show_value(false));
+        let percent = u32::from(*value) * 100 / u32::from(max);
+        ui.label(egui::RichText::new(format!("{percent} %")).font(theme::legend(14.5)));
+    });
+}
+
+/// Mode column of the LED tab: one row per mode, like the effect list; the messages at the
+/// bottom (with `fill`, at the bottom of the column).
+fn side_modes(ui: &mut egui::Ui, s: &mut SideSettings, notes: &[Note], fill: bool) {
+    theme::eyebrow(ui, t("Modo"));
+    ui.add_space(4.0);
+    ui.spacing_mut().item_spacing.y = 3.0;
+    for (mode, name) in SIDE_MODES {
+        let (rect, response) =
+            ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());
+        let selected = s.mode == mode;
+        let p = ui.painter();
+        row_background(p, rect, selected, response.hovered());
+        let ink = if selected {
+            theme::text()
+        } else {
+            theme::nav_text()
+        };
+        let icon =
+            egui::Rect::from_center_size(rect.left_center() + vec2(22.0, 0.0), vec2(18.0, 18.0));
+        side_icon(p, icon, mode, ink);
+        p.text(
+            rect.left_center() + vec2(42.0, 0.0),
+            Align2::LEFT_CENTER,
+            t(name),
+            theme::legend(14.0),
+            ink,
+        );
+        if response
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked()
+        {
+            s.mode = mode;
+        }
+    }
+    ui.spacing_mut().item_spacing.y = ui.style().spacing.item_spacing.y;
+    if fill {
+        ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+            for n in notes.iter().rev() {
+                note(ui, n);
+            }
+        });
+    } else {
+        ui.add_space(6.0);
+        for n in notes {
+            note(ui, n);
+        }
+    }
+}
+
+/// Brightness column of the LED tab.
+fn side_brightness(ui: &mut egui::Ui, s: &mut SideSettings) {
+    theme::eyebrow(ui, t("Brilho"));
+    ui.add_space(2.0);
+    if s.mode == SIDE_STEADY && !s.rainbow {
+        ui.weak(t("No modo fixo com uma cor, o brilho é o das teclas."));
+    } else {
+        brightness_slider(ui, &mut s.brightness);
+    }
+}
+
+/// Icon of a side LED mode, drawn like the effects that look the same.
+fn side_icon(p: &egui::Painter, rect: egui::Rect, mode: u8, color: Color32) {
+    match mode {
+        SIDE_STEADY => theme::icon(p, rect, theme::Icon::Light, color),
+        SIDE_BREATHING => light_widgets::effect_icon(p, rect, 5, color),
+        SIDE_WAVE => light_widgets::effect_icon(p, rect, 1, color),
+        SIDE_SPECTRUM => light_widgets::effect_icon(p, rect, 4, color),
+        _ => light_widgets::effect_icon(p, rect, 0, color),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::light_widgets::hsv_to_rgb;
 
     #[test]
     fn hsv_round_trips_the_preset_colors() {
@@ -1097,12 +1724,35 @@ mod tests {
     }
 
     #[test]
-    fn every_effect_is_in_one_group_only() {
-        let (base, reactions) = (effects::base(), effects::reactions());
-        assert!(base.contains(&effects::SOUND));
-        assert_eq!(reactions, [7, 8, 9, 10]);
-        for e in 1..EFFECTS {
-            assert!(base.contains(&e) != reactions.contains(&e), "efeito {e}");
-        }
+    fn every_effect_is_in_one_kind_only() {
+        let all: Vec<u8> = effect_kinds().into_iter().flat_map(|(_, l)| l).collect();
+        let mut expected: Vec<u8> = (1..EFFECTS)
+            .chain([PER_KEY, effects::SOLID, effects::WAVE, effects::SOUND])
+            .collect();
+        let mut sorted = all.clone();
+        sorted.sort_unstable();
+        expected.sort_unstable();
+        assert_eq!(sorted, expected);
+        let [_, animations, reactive] = effect_kinds();
+        assert!(animations.1.contains(&SPARKS) && animations.1.contains(&effects::WAVE));
+        assert_eq!(reactive.1, [7, 8, 9, effects::SOUND]);
+    }
+
+    #[test]
+    fn every_direction_label_is_unique() {
+        let names = [
+            "Para a direita",
+            "Para a esquerda",
+            "Para baixo",
+            "Para cima",
+            "Diagonal",
+            "Diagonal inversa",
+            "Para fora",
+            "Para dentro",
+        ];
+        let mut sorted = names.to_vec();
+        sorted.sort_unstable();
+        sorted.dedup();
+        assert_eq!(sorted.len(), names.len());
     }
 }

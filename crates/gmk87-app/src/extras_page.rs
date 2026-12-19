@@ -1,4 +1,4 @@
-//! "Extras" page: key test, typing test and minigames.
+//! "Extras" page: key test, typing test and minigames (`games_page.rs`).
 //!
 //! Key test: with the page open, each pressed key shows as sunken in the drawing. With
 //! "Testar teclado" (test keyboard), keys already tested turn green in the drawing and, with the
@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Color32, RichText};
-use gmk87_proto::lighting::{LEDS, MAX_BRIGHTNESS, MAX_SPEED, PER_KEY};
+use gmk87_proto::lighting::{Lighting, LEDS, MAX_BRIGHTNESS, MAX_SPEED, PER_KEY};
 
 use crate::app::{green, GmkApp};
 use crate::i18n::t;
@@ -32,6 +32,9 @@ const WAVE: u8 = 1;
 const UNTESTED: [u8; 3] = [40, 40, 40];
 const TESTED: [u8; 3] = [0, 255, 40];
 
+/// A key reached the focused window and the hook saw nothing for this long: the hook died.
+const HOOK_SILENCE: Duration = Duration::from_secs(1);
+
 /// Rotary knob codes: press, turn right and turn left.
 const KNOB_PRESS: u16 = 0xA8;
 const KNOB_UP: u16 = 0xA9;
@@ -44,10 +47,15 @@ pub struct KeyTest {
     pub hook_error: Option<String>,
     /// Keys pressed right now (positions).
     pub held: BTreeSet<u8>,
+    /// Hook health: the count of keys it had seen and when that count last moved.
+    heard: u64,
+    heard_at: Option<Instant>,
     /// Knob rotation: where it is heading and where it is in the drawing (radians).
     knob_target: f32,
     pub knob_angle: f32,
     last_frame: Option<Instant>,
+    /// Last key pressed while the Keys page waits for the new function (taken by the page).
+    pub pressed: Option<u16>,
     /// Last key and how many were pressed on the page.
     last: Option<u16>,
     presses: u32,
@@ -85,13 +93,21 @@ impl GmkApp {
     /// Installs the keyboard hook only while the test tab is open; on leaving, removes it and
     /// restores the lights.
     pub fn sync_key_hook(&mut self, ctx: &egui::Context) {
-        // Every page with the drawn keyboard shows the pressed keys and the knob turning.
+        // Every page with the drawn keyboard shows the pressed keys and the knob turning; the
+        // minigames read their keys through it too.
+        let extras = self.page == crate::app::Page::Extras;
+        let games = extras && self.extras_tab == ExtrasTab::Games;
+        if games && self.key_test.started.is_some() {
+            self.stop_key_test();
+        }
         let want = matches!(self.page, crate::app::Page::Lights | crate::app::Page::Keys)
-            || (self.page == crate::app::Page::Extras && self.extras_tab == ExtrasTab::KeyTest);
+            || (extras && self.extras_tab == ExtrasTab::KeyTest)
+            || games;
         if want && !self.key_test.hooked {
             match keyhook::start(ctx) {
                 Ok(()) => {
                     self.key_test.hooked = true;
+                    self.key_test.heard_at = None;
                     self.key_test.hook_error = None;
                 }
                 Err(e) => self.key_test.hook_error = Some(e),
@@ -104,9 +120,59 @@ impl GmkApp {
                 self.stop_key_test();
             }
         }
+        // Waiting for the key to be pressed: the computer must not act on it (Win, Alt+Tab...).
+        // A running minigame too (Esc pauses it, and then the keys are free again).
+        let swallow = self.key_test.hooked
+            && ((!self.key_test.testing() && self.waiting_for_target())
+                || (games && self.arcade.wants_keys()));
+        if swallow != self.remap_swallow {
+            self.remap_swallow = swallow;
+            keyhook::set_swallow(swallow);
+        }
         if self.key_test.hooked {
-            self.read_keys();
-            self.turn_knob(ctx);
+            self.revive_key_hook(ctx);
+            if games {
+                self.game_keys();
+            } else {
+                self.read_keys();
+                self.turn_knob(ctx);
+            }
+        }
+    }
+
+    /// Windows removes a low-level hook without notice when it answers late. If the focused
+    /// window gets a key that the hook did not see, the hook is dead: install it again.
+    fn revive_key_hook(&mut self, ctx: &egui::Context) {
+        let now = Instant::now();
+        let heard = keyhook::heard();
+        let k = &mut self.key_test;
+        if heard != k.heard || k.heard_at.is_none() {
+            k.heard = heard;
+            k.heard_at = Some(now);
+        }
+        let typed = ctx.input(|i| {
+            i.focused
+                && i.events.iter().any(|e| {
+                    matches!(
+                        e,
+                        egui::Event::Key {
+                            pressed: true,
+                            repeat: false,
+                            ..
+                        }
+                    )
+                })
+        });
+        // The hook sees each key before the window does: a second with nothing is enough.
+        let silent = k
+            .heard_at
+            .is_some_and(|t| now.duration_since(t) > HOOK_SILENCE);
+        if typed && silent {
+            tracing::warn!("o gancho de teclas parou de receber; instalando de novo");
+            k.heard_at = Some(now);
+            if let Err(e) = keyhook::restart(ctx) {
+                self.key_test.hook_error = Some(e);
+            }
         }
     }
 
@@ -134,7 +200,10 @@ impl GmkApp {
         let layout = egui::Layout::right_to_left(egui::Align::Center);
         ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 26.0), layout, |ui| {
             let mut color = self.settings.board_color;
-            for (c, name) in [(BoardColor::White, t("Branco")), (BoardColor::Black, t("Preto"))] {
+            for (c, name) in [
+                (BoardColor::White, t("Branco")),
+                (BoardColor::Black, t("Preto")),
+            ] {
                 ui.selectable_value(&mut color, c, name);
             }
             ui.weak(t("Cor do teclado"));
@@ -171,6 +240,9 @@ impl GmkApp {
                 }
                 KNOB_UP | KNOB_DOWN => continue,
                 _ => {}
+            }
+            if e.down && self.waiting_for_target() {
+                self.key_test.pressed = Some(e.hid);
             }
             let position = self.position_of(e.hid).or_else(|| {
                 // Rotary knob press, even if another key has the function.
@@ -210,8 +282,11 @@ impl GmkApp {
     }
 
     /// Can the keyboard light key by key over this connection?
-    fn per_key_live(&self) -> bool {
-        matches!(self.conn, Conn::Project { lights: true, .. } | Conn::Simulated)
+    pub fn per_key_live(&self) -> bool {
+        matches!(
+            self.conn,
+            Conn::Project { lights: true, .. } | Conn::Simulated
+        )
     }
 
     fn start_key_test(&mut self) {
@@ -243,24 +318,35 @@ impl GmkApp {
             if since.elapsed() >= CELEBRATION {
                 return None;
             }
-            s.effect = WAVE;
-            s.rainbow = true;
-            s.brightness = MAX_BRIGHTNESS;
-            s.speed = MAX_SPEED;
+            s.forced = Some((
+                Lighting {
+                    effect: WAVE,
+                    rainbow: true,
+                    brightness: MAX_BRIGHTNESS,
+                    speed: MAX_SPEED,
+                    ..Lighting::default()
+                },
+                [[0; 3]; LEDS],
+            ));
             return Some(s);
         }
         if !self.key_test.testing() || !self.per_key_live() {
             return None;
         }
-        s.effect = PER_KEY;
-        s.brightness = MAX_BRIGHTNESS;
+        let mut keys = [UNTESTED; LEDS];
         for key in board::keys() {
             if let Some(led) = key.led {
                 let done = self.key_test.tested.contains(&key.position)
                     || (key.position == board::KNOB && self.key_test.knob[0]);
-                s.paint(led, if done { TESTED } else { UNTESTED });
+                keys[usize::from(led)] = if done { TESTED } else { UNTESTED };
             }
         }
+        let light = Lighting {
+            effect: PER_KEY,
+            brightness: MAX_BRIGHTNESS,
+            ..Lighting::default()
+        };
+        s.forced = Some((light, keys));
         Some(s)
     }
 
@@ -268,7 +354,7 @@ impl GmkApp {
         match self.extras_tab {
             ExtrasTab::KeyTest => self.key_test_page(ui, ctx),
             ExtrasTab::Typing => self.typing_page(ui, ctx),
-            ExtrasTab::Games => games_page(ui),
+            ExtrasTab::Games => self.games_page(ui),
         }
     }
 
@@ -285,7 +371,10 @@ impl GmkApp {
         }
 
         if let Some(e) = &self.key_test.hook_error {
-            ui.colored_label(theme::red(), tr!("Não deu para ler as teclas: {erro}", erro = e));
+            ui.colored_label(
+                theme::red(),
+                tr!("Não deu para ler as teclas: {erro}", erro = e),
+            );
         }
         ui.horizontal(|ui| {
             if self.key_test.testing() {
@@ -349,6 +438,7 @@ impl GmkApp {
             lights: &lights,
             labels: &label,
             selected: None,
+            locked: false,
             changed: &changed,
             held: &is_held,
             screen: None,
@@ -388,7 +478,11 @@ impl GmkApp {
                         t("girar para a esquerda"),
                     ]) {
                         let text = RichText::new(name);
-                        ui.label(if *ok { text.color(green()) } else { text.color(theme::muted()) });
+                        ui.label(if *ok {
+                            text.color(green())
+                        } else {
+                            text.color(theme::muted())
+                        });
                     }
                 }
                 if self.key_test.testing() || self.key_test.finished.is_some() {
@@ -403,7 +497,9 @@ impl GmkApp {
                     None => ui.weak(t("Nenhuma tecla apertada ainda.")),
                 };
             });
-            ui.weak(t("O Fn não é testado: o teclado não manda essa tecla para o computador."));
+            ui.weak(t(
+                "O Fn não é testado: o teclado não manda essa tecla para o computador.",
+            ));
             if self.key_test.testing() && !self.per_key_live() {
                 ui.weak(t(
                     "As teclas acendem em verde no teclado só com o firmware do projeto v6 em \
@@ -412,13 +508,4 @@ impl GmkApp {
             }
         });
     }
-}
-
-fn games_page(ui: &mut egui::Ui) {
-    ui.add_space(30.0);
-    ui.vertical_centered(|ui| {
-        ui.label(RichText::new(t("Minigames")).font(theme::legend(26.0)));
-        ui.add_space(6.0);
-        ui.weak(t("Em breve: jogos para jogar no teclado e na tela dele."));
-    });
 }

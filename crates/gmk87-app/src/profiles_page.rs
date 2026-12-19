@@ -6,6 +6,7 @@ use eframe::egui::{self, vec2, RichText};
 use serde::{Deserialize, Serialize};
 
 use crate::app::{green, red, GmkApp, Message};
+use crate::claude::AppSettings;
 use crate::i18n::t;
 use crate::keyboard_settings::KeyboardSettings;
 use crate::{theme, tr};
@@ -23,15 +24,23 @@ impl Profile {
     fn new(name: String, keyboard: &KeyboardSettings) -> Self {
         Self {
             name,
-            saved: chrono::Local::now().format("%d/%m/%Y %H:%M").to_string(),
+            saved: stamp(),
             keyboard: keyboard.clone(),
         }
     }
 
-    /// Name of the profile's lighting effect.
+    /// Name of the effect on top of the profile's lighting (or "off").
     fn effect(&self) -> &'static str {
-        crate::lights_page::effect_name(self.keyboard.lighting().effect)
+        self.keyboard
+            .visible()
+            .next()
+            .map_or(t("Apagado"), |a| crate::lights_page::effect_name(a.effect))
     }
+}
+
+/// Date and time shown on a profile card.
+fn stamp() -> String {
+    chrono::Local::now().format("%d/%m/%Y %H:%M").to_string()
 }
 
 /// A name not yet in the list: "Perfil 1", "Perfil 2"...
@@ -40,6 +49,33 @@ fn free_name(list: &[Profile]) -> String {
         .map(|n| tr!("Perfil {n}", n = n))
         .find(|name| list.iter().all(|p| &p.name != name))
         .unwrap_or_default()
+}
+
+impl AppSettings {
+    /// Saves the current lights and keys into the profile in use. With none yet, the first real
+    /// edit (`may_create`) makes "Perfil N", so nothing is ever lost.
+    pub fn sync_profile(&mut self, may_create: bool) {
+        let active = self
+            .profile
+            .as_deref()
+            .and_then(|name| self.profiles.iter().position(|p| p.name == name));
+        match active {
+            Some(i) => {
+                let p = &mut self.profiles[i];
+                if p.keyboard != self.keyboard {
+                    p.keyboard = self.keyboard.clone();
+                    p.saved = stamp();
+                }
+            }
+            None if may_create => {
+                let name = free_name(&self.profiles);
+                self.profiles
+                    .push(Profile::new(name.clone(), &self.keyboard));
+                self.profile = Some(name);
+            }
+            None => {}
+        }
+    }
 }
 
 /// Action requested on a card, performed after drawing.
@@ -70,7 +106,7 @@ impl GmkApp {
                 if ui
                     .add_enabled(
                         !name.is_empty() && !taken,
-                        theme::primary(t("Salvar os ajustes de agora")),
+                        theme::primary(t("Novo perfil a partir do atual")),
                     )
                     .on_disabled_hover_text(t("Escolha um nome que ainda não existe"))
                     .clicked()
@@ -134,6 +170,60 @@ impl GmkApp {
         }
         if let Some(a) = action {
             self.profile_action(a);
+        }
+    }
+
+    /// See [`AppSettings::sync_profile`]; the key test lights the keyboard on its own, and those
+    /// changes are not the user's.
+    pub fn sync_active_profile(&mut self) {
+        if self.keyboard_override.is_some() {
+            return;
+        }
+        let editing = matches!(self.page, crate::app::Page::Lights | crate::app::Page::Keys);
+        self.settings.sync_profile(editing);
+    }
+
+    /// Footer of the lights and keys pages: the profile that receives the edits.
+    pub fn profile_footer(&mut self, ui: &mut egui::Ui) {
+        let mut apply = None;
+        let mut new = false;
+        ui.horizontal(|ui| {
+            theme::eyebrow(ui, t("Perfil"));
+            let current = self.settings.profile.clone();
+            let text = current
+                .clone()
+                .unwrap_or_else(|| t("Novo (criado na primeira edição)").to_string());
+            egui::ComboBox::from_id_salt("perfil_rodape")
+                .selected_text(text)
+                .width(220.0)
+                .show_ui(ui, |ui| {
+                    for (i, p) in self.settings.profiles.iter().enumerate() {
+                        let on = current.as_deref() == Some(p.name.as_str());
+                        if ui.selectable_label(on, &p.name).clicked() && !on {
+                            apply = Some(i);
+                        }
+                    }
+                });
+            if ui
+                .button(t("+ Novo"))
+                .on_hover_text(t(
+                    "Cria um perfil com os ajustes de agora e passa a editá-lo",
+                ))
+                .clicked()
+            {
+                new = true;
+            }
+        });
+        if new {
+            let name = free_name(&self.settings.profiles);
+            let profile = Profile::new(name.clone(), &self.settings.keyboard);
+            self.settings.profiles.push(profile);
+            self.settings.profile = Some(name);
+            self.save_settings();
+        } else if let Some(i) = apply {
+            // What is pending goes into the profile being left before switching.
+            self.sync_active_profile();
+            self.profile_action(Action::Apply(i));
         }
     }
 
@@ -333,6 +423,7 @@ impl GmkApp {
             .and_then(|s| serde_json::from_str::<Profile>(&s).map_err(|e| e.to_string()));
         self.profile_note = Some(match result {
             Ok(mut p) => {
+                p.keyboard.migrate_layers();
                 if self.settings.profiles.iter().any(|o| o.name == p.name) {
                     p.name = tr!("{nome} (importado)", nome = p.name);
                 }
@@ -346,5 +437,38 @@ impl GmkApp {
                 text: tr!("Arquivo recusado: {erro}", erro = e),
             },
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn first_edit_creates_a_profile_and_the_next_ones_update_it() {
+        let mut s = AppSettings::default();
+        s.sync_profile(false);
+        assert!(
+            s.profiles.is_empty(),
+            "sem edição nas páginas, nada é criado"
+        );
+        s.keyboard.brightness = 2;
+        s.sync_profile(true);
+        assert_eq!(s.profiles.len(), 1);
+        assert_eq!(s.profile.as_deref(), Some(s.profiles[0].name.as_str()));
+        s.keyboard.brightness = 4;
+        s.sync_profile(false);
+        assert_eq!(s.profiles.len(), 1);
+        assert_eq!(s.profiles[0].keyboard.brightness, 4);
+    }
+
+    #[test]
+    fn a_deleted_profile_is_not_recreated_outside_the_edit_pages() {
+        let mut s = AppSettings {
+            profile: Some("sumiu".into()),
+            ..AppSettings::default()
+        };
+        s.sync_profile(false);
+        assert!(s.profiles.is_empty());
     }
 }

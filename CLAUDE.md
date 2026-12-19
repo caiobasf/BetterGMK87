@@ -53,7 +53,7 @@ tem o estado e as chaves de pareamento do teclado.
 - `crates/gmk87-cli` — binário `gmk87` (`list`, `info`, `time`, `show`, `backup`, `upload`). `--sim`
   roda sem teclado; `upload --preview PASTA` salva os quadros convertidos sem enviar.
 - `lighting.rs` (proto): luzes e troca de teclas. `video.rs`: vídeo na tela pelo cabo (firmware v6, ainda
-  não gravado; o app não usa).
+  não gravado; o app usa nos minigames, e o `mock.rs` responde a ele).
 - `project_upload.rs`/`frame_codec.rs` (proto) enviam quadros comprimidos ao firmware do projeto v3; o
   app guarda o CRC dos 90 quadros em `sent.quadros.json` e manda só os diferentes.
 - `crates/gmk87-app` — binário `gmk87-claude` (GUI egui; a janela se chama "GMK87 Screen", mas
@@ -65,8 +65,10 @@ tem o estado e as chaves de pareamento do teclado.
   começa, `apply`/`locate`), `sent.rs` a cópia do último envio (sem ela, ou se não combinar com
   a config lida, só há os dois slots), `slot.rs` carrega e reduz imagens, `library.rs` cuida de
   `%APPDATA%\gmk87-claude\library`.
-  Páginas: `app.rs` (janela, topo, rodapé de envio), `lights_page.rs`, `keys_page.rs`,
-  `screens_page.rs`, `other_pages.rs` (relógios e atalhos), `claude_page.rs`. Visual em `theme.rs`;
+  Páginas (nomes no menu entre parênteses; `--page` aceita os novos e os antigos): `app.rs` (janela,
+  topo, rodapé de envio e rodapé de perfil), `lights_page.rs` (Iluminação), `keys_page.rs`
+  (Remapeamento e macros), `screens_page.rs` e `other_pages.rs` (Tela: telas, relógios e atalhos),
+  `hooks_page.rs` (Hooks: por ora só o do Claude Code, já pronto). Visual em `theme.rs`;
   o teclado desenhado em `board.rs`.
   Luzes e teclas: `keyboard_settings.rs` guarda as escolhas, o worker (`drive_keyboard`) manda só o que
   mudou e reaplica ao reconectar. `effects.rs` mostra as cores de `assets/luzes/efeitos.png`, tiradas
@@ -74,17 +76,35 @@ tem o estado e as chaves de pareamento do teclado.
   Efeito "Som" (`sound.rs`, número `0x60`, só do app): lê o pico da saída de áudio padrão
   (`IAudioMeterInformation`, sem gravar nada) e o worker (`drive_frames`) manda um quadro por
   tecla a cada 40 ms (70 ms no 2.4G) em modo cor por tecla. Precisa do firmware v6 e do app aberto.
-  Quadros não disparam o salvamento na flash. Na página, os efeitos ficam em "Camada base" e
-  "Reação", e só um fica ativo por vez (decisão do usuário, 2026-12-18).
+  Quadros não disparam o salvamento na flash.
+  Camadas (decisão do usuário, 2026-12-19, trocou a regra de "um efeito por vez"): a lista de efeitos
+  é uma pilha, a de cima prevalece, cada uma com olho, opacidade, brilho e velocidade.
+  `KeyboardSettings::plan()` decide o envio: uma camada visível de efeito do firmware vai direto ao
+  teclado (funciona sem o app); duas ou mais, ou um efeito do app, o app mistura (`layers.rs`) e manda
+  quadros (firmware v6 e app aberto). Efeitos reativos só funcionam sozinhos. "Onda com degradê"
+  (`wave.rs`, número `0x61`, só do app) tem degradê editável; sem firmware v6 vira a Onda do firmware.
+  Sem configuração guardada, o primeiro uso cria essa onda arco-íris. O rodapé de perfil
+  (Iluminação e Remapeamento) grava sozinho no perfil em uso (cria "Perfil N" na primeira edição).
+  Minigames (Extras > Minigames; decisões e a opção de rodar no firmware em `docs/MINIGAMES.md`):
+  `minigame.rs` é a base (tela em índices de paleta, botões, repetição, trait `Game`), `gmblock.rs` o
+  GMblocK (campo 10×16, casas de 8 px alinhadas aos blocos 4×4 de 2 cores do vídeo; nome e visual
+  próprios, não usar "Tetris" nem nomes parecidos), `games_page.rs` a aba. O jogo roda no app; o
+  worker (`drive_game`) manda os quadros pelo vídeo (firmware v6+, só cabo), pausa as trocas de tela
+  enquanto isso e devolve a tela ao sair da aba ou após 30 s sem quadro novo. Teclas pelo gancho,
+  engolidas só com o jogo rodando e o app em foco.
   Relógios: `clock.rs` desenha as 12 horas em 12 a 72 quadros e o worker (`drive_clock`)
   escolhe o quadro da hora; a hora é aproximada. O relógio do firmware são imagens que só o
   comando `0x24` regrava, sem volta: não enviar (`docs/PESQUISA_HARDWARE.md`).
-  Atalhos: `shortcuts.rs` (modelo) e `hotkey.rs` (registro no Windows).
+  Atalhos: `shortcuts.rs` (modelo) e `hotkey.rs` (registro no Windows); aparecem na página Tela.
   Integração com o Claude Code: `ipc.rs` é o named pipe (uma instância só; recebe
   `event`/`show`), `hooks.rs` instala/remove os hooks em `~/.claude/settings.json` (só os
   nossos, com backup), `autoswitch.rs` decide quando trocar a tela (intervalo mínimo, só o
   último estado vale), `claude.rs` tem os estados e `%APPDATA%\gmk87-claude\settings.json`,
-  `tray.rs` é o ícone da bandeja. `gmk87-claude event <estado>` é o que os hooks chamam.
+  `tray.rs` é o ícone da bandeja. A página Hooks é uma loja (`hooks_page.rs`, cartões com a tela de
+  demonstração). Hook do Spotify: `nowplaying.rs` lê a sessão de mídia do Windows (sem login) numa
+  thread e manda quadros ao worker como vídeo ao vivo (`Request::LiveFrame`, paleta própria; firmware
+  v6, cabo); o minigame tem prioridade e um evento do Claude Code o pausa por 10 s. Discord: "Em breve"
+  (precisa da API local do Discord, com app do usuário). `gmk87-claude event <estado>` é o que os hooks chamam.
   Tela de status: `statusline.rs` (comando da status line + instalação, encadeando a status
   line anterior), `status.rs` (números de uso e desenho 240×135), `font.rs` (fonte 5×7).
   Animações: `mascot.rs` desenha o mascote de pixel do Claude Code em código. Mudou a arte?

@@ -7,8 +7,13 @@ use eframe::egui::Color32;
 use gmk87_proto::lighting::{Lighting, Rgb, EFFECTS, LEDS, MAX_BRIGHTNESS, MAX_SPEED, PER_KEY};
 
 pub use crate::sound::SOUND;
+pub use crate::wave::WAVE;
 
 const ROWS: usize = 200;
+
+/// "Single color": every key the same color. The keyboard shows it in per-key mode (project
+/// firmware v6), so it runs without the app.
+pub const SOLID: u8 = 0x62;
 
 /// Descriptive name and whether the effect reacts to keypresses.
 pub const NAMES: [(&str, bool); EFFECTS as usize] = [
@@ -38,22 +43,15 @@ pub fn own_colors(effect: u8) -> bool {
     matches!(effect, 4 | 11 | 12 | 17 | 18)
 }
 
-/// Base layer: effects that run on their own, plus the app's sound effect.
-pub fn base() -> Vec<u8> {
-    (1..EFFECTS)
-        .filter(|&e| !NAMES[usize::from(e)].1)
-        .chain([SOUND])
-        .collect()
-}
-
-/// Reaction: effects that light up the keys being pressed.
-pub fn reactions() -> Vec<u8> {
-    (1..EFFECTS).filter(|&e| NAMES[usize::from(e)].1).collect()
+/// Whether the effect lights the keys that are being pressed. It only works alone, since the
+/// firmware does not blend it with other layers.
+pub fn reacts(effect: u8) -> bool {
+    effect < EFFECTS && NAMES[usize::from(effect)].1
 }
 
 /// Effects drawn by the app frame by frame (in per-key mode on the keyboard).
 pub fn drawn_by_app(effect: u8) -> bool {
-    effect == SOUND
+    effect == SOUND || effect == WAVE
 }
 
 fn atlas() -> &'static [u8] {
@@ -83,8 +81,16 @@ pub fn colors(l: &Lighting, keys: &[Rgb; LEDS], t: f64) -> [Color32; LEDS] {
     if l.effect == PER_KEY {
         return std::array::from_fn(|i| scale(keys[i]));
     }
+    if l.effect == SOLID {
+        return [scale(l.color); LEDS];
+    }
     if l.effect == SOUND {
         let frame = crate::sound::frame(l.color, l.rainbow);
+        return std::array::from_fn(|i| scale(frame[i]));
+    }
+    if l.effect == WAVE {
+        // The page draws the real wave from the layer's gradient; this is the default one.
+        let frame = crate::wave::frame(&crate::gradient::Gradient::wave_default(), l.speed, t);
         return std::array::from_fn(|i| scale(frame[i]));
     }
     let rows_per_second = 83.0 / f64::from(MAX_SPEED - l.speed.min(MAX_SPEED) + 1);

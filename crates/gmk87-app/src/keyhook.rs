@@ -3,9 +3,18 @@
 //! which does not depend on the layout (ABNT2, US...), and translates it to the HID code the
 //! firmware uses. In test mode, with the app window focused, it swallows the keys so Windows
 //! does not react (Win, Alt+Tab, volume, Print).
+//!
+//! With the app focused, the hook only hears keys if the keyboard is not registered for raw
+//! input in this process (winit registers it): see `drop_raw_keyboard`.
+//!
+//! The hook procedure never waits on anything: Windows silently removes a low-level hook that
+//! answers late. So the procedure only hands the key to a relay thread, which stores it and
+//! asks for a repaint. If the hook dies anyway, [`heard`] stops counting and the page
+//! reinstalls it.
 
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{self, Sender};
+use std::sync::{Mutex, OnceLock};
 
 use eframe::egui;
 
@@ -111,6 +120,40 @@ fn hid_from_vk(vk: u32) -> Option<u16> {
 static EVENTS: Mutex<Vec<KeyEvent>> = Mutex::new(Vec::new());
 static CTX: Mutex<Option<egui::Context>> = Mutex::new(None);
 static SWALLOW: AtomicBool = AtomicBool::new(false);
+/// Keys the hook has seen since the app started (to tell whether it is still alive).
+static HEARD: AtomicU64 = AtomicU64::new(0);
+/// Hook procedure -> relay thread.
+static RELAY: OnceLock<Sender<KeyEvent>> = OnceLock::new();
+
+/// Starts the relay thread once: it receives the keys from the hook, stores them and asks the
+/// window for a repaint. Waiting here (on egui's lock) does not delay the hook.
+fn relay() -> &'static Sender<KeyEvent> {
+    RELAY.get_or_init(|| {
+        let (tx, rx) = mpsc::channel::<KeyEvent>();
+        let spawned = std::thread::Builder::new()
+            .name("teclas-repasse".into())
+            .spawn(move || {
+                for event in rx {
+                    if let Ok(mut events) = EVENTS.lock() {
+                        events.push(event);
+                    }
+                    let ctx = CTX.lock().ok().and_then(|c| c.clone());
+                    if let Some(ctx) = ctx {
+                        ctx.request_repaint();
+                    }
+                }
+            });
+        if let Err(e) = spawned {
+            tracing::warn!(error = %e, "sem a thread de repasse das teclas");
+        }
+        tx
+    })
+}
+
+/// How many keys the hook has seen so far (any key, pressed or released).
+pub fn heard() -> u64 {
+    HEARD.load(Ordering::Relaxed)
+}
 
 /// Swallows the keys (Windows does not receive them) while the app window is focused.
 pub fn set_swallow(on: bool) {
@@ -137,7 +180,7 @@ mod imp {
         LLKHF_EXTENDED, LLKHF_INJECTED, LLKHF_UP, MSG, WH_KEYBOARD_LL, WM_QUIT,
     };
 
-    use super::{hid_from_scan, hid_from_vk, KeyEvent, CTX, EVENTS, SWALLOW};
+    use super::{hid_from_scan, hid_from_vk, KeyEvent, HEARD, RELAY, SWALLOW};
 
     /// Hook thread (0: off).
     static THREAD: AtomicU32 = AtomicU32::new(0);
@@ -159,23 +202,21 @@ mod imp {
         if code == HC_ACTION as i32 {
             // SAFETY: with HC_ACTION, Windows passes a valid KBDLLHOOKSTRUCT in `lparam`.
             let info = unsafe { &*(lparam as *const KBDLLHOOKSTRUCT) };
+            // Any call shows the hook is alive, injected keys included.
+            HEARD.fetch_add(1, Ordering::Relaxed);
             // The fake Ctrl that AltGr sends (code 0x21D) and keys injected by programs are
-            // left out.
-            let fake = info.scanCode & 0x200 != 0 || info.flags & LLKHF_INJECTED != 0;
+            // left out. Media keys (the knob) are the exception: Windows itself generates them
+            // from the keyboard's consumer-control interface, marked as injected.
+            let media = hid_from_vk(info.vkCode);
+            let injected = info.flags & LLKHF_INJECTED != 0;
+            let fake = info.scanCode & 0x200 != 0 || (injected && media.is_none());
             if !fake {
                 let extended = info.flags & LLKHF_EXTENDED != 0;
-                let hid =
-                    hid_from_vk(info.vkCode).or_else(|| hid_from_scan(info.scanCode, extended));
-                if let Some(hid) = hid {
+                let hid = media.or_else(|| hid_from_scan(info.scanCode, extended));
+                if let (Some(hid), Some(relay)) = (hid, RELAY.get()) {
                     let down = info.flags & LLKHF_UP == 0;
-                    if let Ok(mut events) = EVENTS.lock() {
-                        events.push(KeyEvent { hid, down });
-                    }
-                    if let Ok(ctx) = CTX.lock() {
-                        if let Some(ctx) = ctx.as_ref() {
-                            ctx.request_repaint();
-                        }
-                    }
+                    // Never blocks: the channel has no limit.
+                    let _ = relay.send(KeyEvent { hid, down });
                 }
             }
             if SWALLOW.load(Ordering::Relaxed) && app_in_focus() {
@@ -186,13 +227,39 @@ mod imp {
         unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) }
     }
 
-    /// Installs the hook on a dedicated thread that only waits for keys. On the window thread,
-    /// Windows dropped the hook when that thread was busy drawing (with the app focused, keys
-    /// were lost).
+    /// winit registers the keyboard for raw input (`WM_INPUT`, only for `DeviceEvent::Key`,
+    /// which egui does not use). While a window of a process with that registration is
+    /// focused, Windows does not call the process's own low-level hook: the keys only reached
+    /// the hook with the app in the background. Removing the keyboard registration (the
+    /// mouse one stays) brings them back. Tested on Windows 11 with a bare window: with the
+    /// registration the hook heard nothing while focused, without it every key.
+    fn drop_raw_keyboard() {
+        use windows_sys::Win32::UI::Input::{RegisterRawInputDevices, RAWINPUTDEVICE, RIDEV_REMOVE};
+        let device = RAWINPUTDEVICE {
+            usUsagePage: 0x01, // generic desktop
+            usUsage: 0x06,     // keyboard
+            dwFlags: RIDEV_REMOVE,
+            hwndTarget: std::ptr::null_mut(),
+        };
+        // SAFETY: one valid RAWINPUTDEVICE and its size; RIDEV_REMOVE takes a null target.
+        let ok = unsafe {
+            RegisterRawInputDevices(&device, 1, std::mem::size_of::<RAWINPUTDEVICE>() as u32)
+        };
+        if ok == 0 {
+            tracing::warn!(
+                error = %std::io::Error::last_os_error(),
+                "não deu para tirar o teclado do raw input; com o app em foco o gancho pode não ouvir"
+            );
+        }
+    }
+
+    /// Installs the hook on a dedicated thread that only waits for keys, so it never waits on
+    /// the window thread.
     pub fn start() -> Result<(), String> {
         if THREAD.load(Ordering::Relaxed) != 0 {
             return Ok(());
         }
+        drop_raw_keyboard();
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::Builder::new()
             .name("gancho-teclas".into())
@@ -238,6 +305,7 @@ pub fn start(ctx: &egui::Context) -> Result<(), String> {
     if let Ok(mut c) = CTX.lock() {
         *c = Some(ctx.clone());
     }
+    relay();
     #[cfg(windows)]
     {
         imp::start()
@@ -246,6 +314,14 @@ pub fn start(ctx: &egui::Context) -> Result<(), String> {
     {
         Err("só no Windows".into())
     }
+}
+
+/// Installs the hook again, keeping the swallow choice and the keys not read yet. For when
+/// Windows removed it without notice.
+pub fn restart(ctx: &egui::Context) -> Result<(), String> {
+    #[cfg(windows)]
+    imp::stop();
+    start(ctx)
 }
 
 /// Removes the hook and stops swallowing keys.
@@ -285,7 +361,11 @@ mod tests {
             if key.position == crate::board::FN {
                 continue;
             }
-            assert!(heard.contains(&code), "posição {} ({code:#x})", key.position);
+            assert!(
+                heard.contains(&code),
+                "posição {} ({code:#x})",
+                key.position
+            );
         }
     }
 }

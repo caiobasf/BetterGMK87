@@ -57,6 +57,7 @@ pub enum Page {
     Macros,
     Profiles,
     Screens,
+    Hooks,
     Extras,
     Updates,
     Report,
@@ -65,22 +66,24 @@ pub enum Page {
 
 impl Page {
     /// Keyboard configuration pages, at the top of the sidebar.
-    const MAIN: [Self; 6] = [
+    const MAIN: [Self; 7] = [
         Self::Lights,
         Self::Keys,
         Self::Macros,
         Self::Screens,
+        Self::Hooks,
         Self::Profiles,
         Self::Extras,
     ];
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Lights => t("Luzes"),
-            Self::Keys => t("Teclas"),
+            Self::Lights => t("Iluminação"),
+            Self::Keys => t("Remapeamento"),
             Self::Macros => t("Macros"),
             Self::Profiles => t("Perfis"),
-            Self::Screens => t("Telas"),
+            Self::Screens => t("Tela"),
+            Self::Hooks => t("Hooks"),
             Self::Extras => t("Extras"),
             Self::Updates => t("Atualizações"),
             Self::Report => t("Reportar problema"),
@@ -95,6 +98,7 @@ impl Page {
             Self::Macros => Icon::Macro,
             Self::Profiles => Icon::Profiles,
             Self::Screens => Icon::Screen,
+            Self::Hooks => Icon::Hook,
             Self::Extras => Icon::Extras,
             Self::Updates => Icon::Update,
             Self::Report => Icon::Bug,
@@ -119,8 +123,6 @@ impl Page {
 pub enum ScreenTab {
     List,
     Clocks,
-    Claude,
-    Shortcuts,
 }
 
 /// Tabs of the "Settings" page.
@@ -137,14 +139,14 @@ type Route = (Page, Option<ScreenTab>, Option<SettingsTab>);
 fn route(name: &str) -> Option<Route> {
     let name = name.trim().to_lowercase();
     Some(match name.as_str() {
-        "luzes" => (Page::Lights, None, None),
-        "teclas" => (Page::Keys, None, None),
+        "iluminação" | "iluminacao" | "luzes" => (Page::Lights, None, None),
+        "remapeamento" | "teclas" => (Page::Keys, None, None),
         "macros" => (Page::Macros, None, None),
         "perfis" => (Page::Profiles, None, None),
         "tela" | "telas" => (Page::Screens, Some(ScreenTab::List), None),
         "relógios" | "relogios" => (Page::Screens, Some(ScreenTab::Clocks), None),
-        "claude" | "claude code" => (Page::Screens, Some(ScreenTab::Claude), None),
-        "atalhos" => (Page::Screens, Some(ScreenTab::Shortcuts), None),
+        "hooks" | "claude" | "claude code" => (Page::Hooks, None, None),
+        "atalhos" => (Page::Screens, Some(ScreenTab::List), None),
         "extras" | "testar" | "typing" | "minigames" => (Page::Extras, None, None),
         "firmware" | "atualizações" | "atualizacoes" => (Page::Updates, None, None),
         "teclado" | "dispositivo" => (Page::Settings, None, Some(SettingsTab::Keyboard)),
@@ -157,6 +159,10 @@ fn route(name: &str) -> Option<Route> {
 
 /// Sidebar width.
 const SIDEBAR_WIDTH: f32 = 224.0;
+/// Width of the collapsed sidebar: only the icons.
+const SIDEBAR_FOLDED: f32 = 64.0;
+/// Below this window width the sidebar collapses on its own.
+const NARROW_WINDOW: f32 = 1000.0;
 /// Height of the title bar (drag, minimize, maximize, close).
 const TITLE_HEIGHT: f32 = 38.0;
 /// Width of the window border strip used for resizing.
@@ -206,11 +212,15 @@ pub struct GmkApp {
     pub settings_tab: SettingsTab,
     pub extras_tab: ExtrasTab,
     pub lights_tab: LightsTab,
-    /// The window for choosing the new animation's type is open.
+    /// The effect list (Lighting > Add effect) is open.
     pub adding_animation: bool,
+    /// Sidebar opened by hand while the window is narrow (it collapses on its own then).
+    sidebar_peek: bool,
     /// Key test and typing test (Extras page).
     pub key_test: KeyTest,
     pub typing: Option<crate::typing::Test>,
+    /// Minigame in progress (Extras page).
+    pub arcade: crate::games_page::Arcade,
     /// Lights sent in place of the user's own (key test).
     pub keyboard_override: Option<crate::keyboard_settings::KeyboardSettings>,
     /// Window edge under the cursor (resizes on click).
@@ -265,9 +275,29 @@ pub struct GmkApp {
     /// Lighting color picker: the color and its hue/saturation/value, so the hue is not lost
     /// when the color turns gray or black.
     pub light_hsv: Option<(Rgb, [f32; 3])>,
+    /// Function picked as the new one for the chosen key, waiting for the user's confirmation.
+    pub remap_target: Option<u16>,
+    /// Color of the wave's gradient being edited, and the layer being dragged to a new place.
+    pub gradient_stop: usize,
+    pub layer_drag: Option<usize>,
+    /// Hook whose settings are open (Hooks page), and the last one shown (it slides away).
+    pub hook_open: Option<crate::hooks_page::HookKind>,
+    pub hook_shown: crate::hooks_page::HookKind,
+    /// Demo screens of the hook store, made on the first visit.
+    pub hook_demos: Option<crate::hooks_page::HookDemos>,
+    /// The Spotify hook's reading thread.
+    pub spotify: std::sync::Arc<crate::nowplaying::Shared>,
+    /// Distance from the top of the dragged layer row to where it was grabbed.
+    pub layer_grab: f32,
+    /// Where each layer row is drawn (it eases into place after a reorder).
+    pub layer_y: Vec<f32>,
+    /// The hook is swallowing keys while the page waits for the key to be pressed.
+    pub remap_swallow: bool,
     /// Chosen key and layer, on the "Keys" page.
     pub key: Option<u8>,
     pub layer: u8,
+    /// Remap page on its Macros tab (the layer is chosen in the card).
+    pub keys_macros: bool,
     /// Functions read from the keyboard, per layer.
     pub keymap: Option<Vec<Vec<u16>>>,
     pub keyboard_error: Option<String>,
@@ -334,6 +364,7 @@ impl GmkApp {
             page,
         } = startup;
         theme::apply(&cc.egui_ctx, settings.appearance);
+        let spotify = crate::nowplaying::spawn(worker.sender(), settings.spotify);
         let mut app = Self {
             worker,
             settings,
@@ -347,8 +378,10 @@ impl GmkApp {
             extras_tab: ExtrasTab::KeyTest,
             lights_tab: LightsTab::Animations,
             adding_animation: false,
+            sidebar_peek: false,
             key_test: KeyTest::default(),
             typing: None,
+            arcade: crate::games_page::Arcade::default(),
             keyboard_override: None,
             edge: None,
             report_text: String::new(),
@@ -389,6 +422,17 @@ impl GmkApp {
             light_hsv: None,
             key: None,
             layer: 0,
+            keys_macros: false,
+            remap_target: None,
+            gradient_stop: 0,
+            layer_drag: None,
+            hook_open: None,
+            hook_shown: crate::hooks_page::HookKind::Claude,
+            hook_demos: None,
+            spotify,
+            layer_grab: 0.0,
+            layer_y: Vec::new(),
+            remap_swallow: false,
             keymap: None,
             keyboard_error: None,
             keyboard_dirty: false,
@@ -601,6 +645,7 @@ impl GmkApp {
                     });
                 }
                 Event::Devices(list) => self.devices = Some(list),
+                Event::Game(screen) => self.arcade.screen = Some(screen),
                 Event::Config(config) => {
                     if let Some(state) = &mut self.state {
                         state.config = config;
@@ -746,16 +791,16 @@ impl GmkApp {
 
     /// Sidebar: device, keyboard pages and, at the bottom, problem report and settings.
     /// With no recognized keyboard, only the device and the problem report.
-    fn sidebar(&mut self, ui: &mut egui::Ui) {
+    fn sidebar(&mut self, ui: &mut egui::Ui, fold: f32) {
         ui.add_space(10.0);
-        self.device_block(ui);
+        self.device_block(ui, fold);
         ui.add_space(14.0);
         let ready = self.keyboard_ready();
         ui.spacing_mut().item_spacing.y = 3.0;
         if ready {
             for page in Page::MAIN {
                 let selected = self.page == page;
-                if theme::nav_item(ui, selected, true, page.icon(), page.label()).clicked() {
+                if theme::nav_item(ui, selected, true, page.icon(), page.label(), fold).clicked() {
                     self.page = page;
                 }
             }
@@ -770,9 +815,12 @@ impl GmkApp {
             let badge = self.update_available();
             for &page in footer {
                 let selected = self.page == page;
-                let item = theme::nav_item(ui, selected, true, page.icon(), page.label());
+                let item = theme::nav_item(ui, selected, true, page.icon(), page.label(), fold);
                 if page == Page::Updates && badge {
-                    let at = egui::pos2(item.rect.right() - 16.0, item.rect.center().y);
+                    // Right end of the item; collapsed, on the icon's corner.
+                    let open = egui::pos2(item.rect.right() - 16.0, item.rect.center().y);
+                    let folded = egui::pos2(item.rect.left() + 29.0, item.rect.top() + 10.0);
+                    let at = open.lerp(folded, fold);
                     ui.painter().circle_filled(at, 4.0, theme::accent());
                 }
                 if item.clicked() {
@@ -804,9 +852,10 @@ impl GmkApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
         }
 
+        self.menu_button(ui, rect);
         let p = ui.painter();
         let name = p.text(
-            egui::pos2(rect.left() + 22.0, rect.center().y),
+            egui::pos2(rect.left() + 52.0, rect.center().y),
             egui::Align2::LEFT_CENTER,
             "GMK87",
             theme::legend(17.0),
@@ -867,6 +916,55 @@ impl GmkApp {
         );
         ui.painter().rect_filled(line, 0.0, theme::line());
         self.title_tools(ui, rect, right - 6.0);
+    }
+
+    /// Whether the sidebar shows only the icons: the user's choice or, in a narrow window,
+    /// collapsed unless opened by hand.
+    fn sidebar_folded(&self, ctx: &egui::Context) -> bool {
+        if ctx.content_rect().width() < NARROW_WINDOW {
+            !self.sidebar_peek
+        } else {
+            self.settings.sidebar_collapsed
+        }
+    }
+
+    /// Button at the left of the title bar that collapses and expands the sidebar.
+    fn menu_button(&mut self, ui: &mut egui::Ui, bar: egui::Rect) {
+        let ctx = ui.ctx().clone();
+        let r = egui::Rect::from_center_size(
+            egui::pos2(bar.left() + 26.0, bar.center().y),
+            Vec2::splat(30.0),
+        );
+        let response = ui.interact(r, egui::Id::unique("menu_lateral"), Sense::click());
+        let p = ui.painter();
+        if response.hovered() {
+            p.rect_filled(r, 7.0, theme::raised());
+        }
+        let color = if response.hovered() {
+            theme::text()
+        } else {
+            theme::muted()
+        };
+        let mark = egui::Rect::from_center_size(r.center(), Vec2::splat(15.0));
+        theme::icon(p, mark, Icon::Menu, color);
+        let folded = self.sidebar_folded(&ctx);
+        let tip = if folded {
+            t("Expandir menu")
+        } else {
+            t("Recolher menu")
+        };
+        if response
+            .on_hover_text(tip)
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked()
+        {
+            if ctx.content_rect().width() < NARROW_WINDOW {
+                self.sidebar_peek = folded;
+            } else {
+                self.settings.sidebar_collapsed = !folded;
+                self.save_settings();
+            }
+        }
     }
 
     /// Settings, language and theme, in the title bar, to the left of its buttons.
@@ -1005,7 +1103,7 @@ impl GmkApp {
 
     /// Device card, at the top of the sidebar: the connection icon (USB, 2.4 GHz or Bluetooth),
     /// the battery and the name. Opens the device picker.
-    fn device_block(&mut self, ui: &mut egui::Ui) {
+    fn device_block(&mut self, ui: &mut egui::Ui, fold: f32) {
         let (color, text, hint) = self.connection();
         let name = match (&self.conn, self.settings.device) {
             (Conn::Simulated, _) => t("GMK87 simulado").to_string(),
@@ -1031,49 +1129,67 @@ impl GmkApp {
             theme::panel()
         };
         p.rect_filled(rect, 8.0, fill);
-        let top = rect.top() + 18.0;
         let mut battery_note = String::new();
-        match link {
-            Some(icon) => {
-                // Connection icon, in the status color (orange: receiver not answering).
-                let mark = egui::Rect::from_center_size(
-                    egui::pos2(rect.left() + 19.0, top),
-                    Vec2::splat(14.0),
-                );
-                theme::icon(p, mark, icon, color);
-                let at = egui::pos2(rect.left() + 34.0, top);
-                let percent = self.battery.map(|b| b.percent);
-                battery_note = battery(p, at, percent, charging);
+        if fold > 0.5 {
+            // Collapsed: the connection icon and, below it, the battery, without text.
+            let cx = rect.center().x;
+            match link {
+                Some(icon) => {
+                    let mark = egui::Rect::from_center_size(
+                        egui::pos2(cx, rect.top() + 20.0),
+                        Vec2::splat(15.0),
+                    );
+                    theme::icon(p, mark, icon, color);
+                    let at = egui::pos2(cx - 12.0, rect.top() + 40.0);
+                    let percent = self.battery.map(|b| b.percent);
+                    battery_note = battery(p, at, percent, charging, false);
+                }
+                None => theme::dot(p, rect.center(), color),
             }
-            None => {
-                theme::dot(p, egui::pos2(rect.left() + 16.0, top), color);
-                p.text(
-                    egui::pos2(rect.left() + 26.0, top),
-                    egui::Align2::LEFT_CENTER,
-                    text,
-                    egui::FontId::proportional(12.0),
-                    theme::muted(),
-                );
+        } else {
+            let top = rect.top() + 18.0;
+            match link {
+                Some(icon) => {
+                    // Connection icon, in the status color (orange: receiver not answering).
+                    let mark = egui::Rect::from_center_size(
+                        egui::pos2(rect.left() + 19.0, top),
+                        Vec2::splat(14.0),
+                    );
+                    theme::icon(p, mark, icon, color);
+                    let at = egui::pos2(rect.left() + 34.0, top);
+                    let percent = self.battery.map(|b| b.percent);
+                    battery_note = battery(p, at, percent, charging, true);
+                }
+                None => {
+                    theme::dot(p, egui::pos2(rect.left() + 16.0, top), color);
+                    p.text(
+                        egui::pos2(rect.left() + 26.0, top),
+                        egui::Align2::LEFT_CENTER,
+                        text,
+                        egui::FontId::proportional(12.0),
+                        theme::muted(),
+                    );
+                }
             }
-        }
-        p.text(
-            egui::pos2(rect.left() + 12.0, rect.top() + 39.0),
-            egui::Align2::LEFT_CENTER,
-            &name,
-            egui::FontId::proportional(14.5),
-            theme::text(),
-        );
-        let chevron = egui::Rect::from_center_size(
-            egui::pos2(rect.right() - 18.0, rect.center().y),
-            Vec2::splat(14.0),
-        );
-        theme::icon(p, chevron, Icon::Chevron, theme::muted());
-        if self.busy.is_some() && !self.uploading() {
-            let spin = egui::Rect::from_center_size(
-                egui::pos2(rect.right() - 40.0, rect.center().y),
+            p.text(
+                egui::pos2(rect.left() + 12.0, rect.top() + 39.0),
+                egui::Align2::LEFT_CENTER,
+                &name,
+                egui::FontId::proportional(14.5),
+                theme::text(),
+            );
+            let chevron = egui::Rect::from_center_size(
+                egui::pos2(rect.right() - 18.0, rect.center().y),
                 Vec2::splat(14.0),
             );
-            ui.put(spin, egui::Spinner::new().size(12.0));
+            theme::icon(p, chevron, Icon::Chevron, theme::muted());
+            if self.busy.is_some() && !self.uploading() {
+                let spin = egui::Rect::from_center_size(
+                    egui::pos2(rect.right() - 40.0, rect.center().y),
+                    Vec2::splat(14.0),
+                );
+                ui.put(spin, egui::Spinner::new().size(12.0));
+            }
         }
         let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
         let mut tip = vec![text.to_string()];
@@ -1323,52 +1439,9 @@ impl GmkApp {
     }
 
     /// Short explanation of the open page (and tab).
-    fn note(&self) -> &'static str {
-        match self.page {
-            Page::Lights => match self.lights_tab {
-                LightsTab::Animations => t("As animações das teclas: uma de cada vez."),
-                LightsTab::Side => t("Os 3 LEDs embaixo do Page Down."),
-            },
-            Page::Keys => t("Troque a função de qualquer tecla, em cada camada."),
-            Page::Macros => t("Textos que uma tecla digita sozinha."),
-            Page::Profiles => {
-                t("Conjuntos de luzes e teclas guardados, para trocar com um clique.")
-            }
-            Page::Screens => match self.screen_tab {
-                ScreenTab::List => t("Imagens e animações gravadas na tela do teclado."),
-                ScreenTab::Clocks => {
-                    t("O relógio do próprio teclado: não gasta quadros das telas.")
-                }
-                ScreenTab::Claude => t("A tela acompanha o que o Claude Code está fazendo."),
-                ScreenTab::Shortcuts => {
-                    t("Combinações que trocam a tela, com qualquer programa em foco.")
-                }
-            },
-            Page::Extras => match self.extras_tab {
-                ExtrasTab::KeyTest => t("Confira se cada tecla do teclado funciona."),
-                ExtrasTab::Typing => t("Quantas palavras por minuto você digita?"),
-                ExtrasTab::Games => t("Joguinhos com o teclado."),
-            },
-            Page::Updates => {
-                t("O firmware do teclado, sempre conferido com a versão mais recente.")
-            }
-            Page::Report => t("Algo deu errado? Junte as informações e mande para o projeto."),
-            Page::Settings => match self.settings_tab {
-                SettingsTab::Keyboard => {
-                    t("A ficha do teclado e a volta às configurações de fábrica.")
-                }
-                SettingsTab::App => t("Aparência e informações do app."),
-            },
-        }
-    }
-
-    /// Page title with the explanation beside it and, below, its tabs.
+    /// Page title and, below, its tabs.
     fn page_header(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(self.page.label()).font(theme::legend(22.0)));
-            ui.add_space(6.0);
-            ui.label(RichText::new(self.note()).color(theme::muted()));
-        });
+        ui.label(RichText::new(self.page.label()).font(theme::legend(22.0)));
         ui.add_space(4.0);
         match self.page {
             Page::Screens => theme::tabs(
@@ -1377,8 +1450,6 @@ impl GmkApp {
                 &[
                     (ScreenTab::List, t("Telas")),
                     (ScreenTab::Clocks, t("Relógios")),
-                    (ScreenTab::Claude, "Claude Code"),
-                    (ScreenTab::Shortcuts, t("Atalhos")),
                 ],
             ),
             Page::Settings => theme::tabs(
@@ -1387,14 +1458,6 @@ impl GmkApp {
                 &[
                     (SettingsTab::Keyboard, t("Teclado")),
                     (SettingsTab::App, t("App")),
-                ],
-            ),
-            Page::Lights => theme::tabs(
-                ui,
-                &mut self.lights_tab,
-                &[
-                    (LightsTab::Animations, t("Animações")),
-                    (LightsTab::Side, t("LED lateral")),
                 ],
             ),
             Page::Extras => theme::tabs(
@@ -1406,7 +1469,13 @@ impl GmkApp {
                     (ExtrasTab::Games, t("Minigames")),
                 ],
             ),
-            Page::Keys | Page::Macros | Page::Profiles | Page::Updates | Page::Report => {}
+            Page::Lights
+            | Page::Keys
+            | Page::Hooks
+            | Page::Macros
+            | Page::Profiles
+            | Page::Updates
+            | Page::Report => {}
         }
         ui.add_space(6.0);
     }
@@ -1483,6 +1552,35 @@ impl GmkApp {
 
     /// The drawn keyboard, on the pages where it is the control.
     fn keyboard_view(&mut self, ui: &mut egui::Ui) {
+        // The tabs of the page sit centered above the drawing.
+        match self.page {
+            Page::Lights => theme::tabs_centered(
+                ui,
+                &mut self.lights_tab,
+                &[
+                    (LightsTab::Animations, t("Animações")),
+                    (LightsTab::Side, "LED"),
+                ],
+            ),
+            _ => {
+                // Keyboard, Fn layer and macros; on the macros tab the layer is picked in the card.
+                let before = if self.keys_macros { 2 } else { self.layer };
+                let mut tab = before;
+                theme::tabs_centered(
+                    ui,
+                    &mut tab,
+                    &[(0, t("Teclado")), (1, t("Camada FN")), (2, t("Macros"))],
+                );
+                if tab != before {
+                    self.keys_macros = tab == 2;
+                    if tab < 2 {
+                        self.layer = tab;
+                    }
+                    self.remap_target = None;
+                }
+            }
+        }
+        ui.add_space(8.0);
         // Leaves room for the controls below.
         // Smaller than the page: the keyboard is a reference, the settings stay in view.
         let room = ui.ctx().content_rect().height() * 0.36;
@@ -1493,11 +1591,7 @@ impl GmkApp {
         let (lights, layer) = (self.light_colors(), self.layer);
         let pressed = self.key_test.held.clone();
         let held = |p: u8| pressed.contains(&p);
-        // On the Lights page the colors are the effects': the keyboard's own color is chosen
-        // elsewhere.
-        if self.page != Page::Lights {
-            self.board_color_picker(ui);
-        }
+        // The drawing's color is chosen only in Settings > Keyboard.
         let touch = {
             let label = |p: u8| keycodes::short(self.key_code(if keys { layer } else { 0 }, p));
             let changed = |p: u8| keys && self.settings.keyboard.remap(layer, p).is_some();
@@ -1505,6 +1599,7 @@ impl GmkApp {
                 lights: &lights,
                 labels: &label,
                 selected: self.key.filter(|_| keys),
+                locked: keys,
                 changed: &changed,
                 held: &held,
                 color: self.settings.board_color,
@@ -1541,6 +1636,7 @@ impl GmkApp {
         }
         if self.keyboard_unsaved && !ctx.input(|i| i.pointer.any_down()) {
             self.keyboard_unsaved = false;
+            self.sync_active_profile();
             if let Err(e) = self.settings.save() {
                 self.keyboard_error =
                     Some(tr!("não deu para salvar a configuração: {erro}", erro = e));
@@ -1787,12 +1883,19 @@ impl eframe::App for GmkApp {
         let board = ready && (self.page == Page::Lights || self.page == Page::Keys);
         self.find_edge(&ctx);
         self.sync_key_hook(&ctx);
+        self.sync_game(&ctx);
         egui::Panel::top("janela")
             .frame(egui::Frame::new().fill(theme::sidebar()))
             .exact_size(TITLE_HEIGHT)
             .resizable(false)
             .show_separator_line(false)
             .show(ui, |ui| self.title_bar(ui));
+        if ctx.content_rect().width() >= NARROW_WINDOW {
+            self.sidebar_peek = false;
+        }
+        let folded = self.sidebar_folded(&ctx);
+        let fold = ctx.animate_bool_with_time(egui::Id::unique("menu_recolhido"), folded, 0.18);
+        let fold = fold * fold * (3.0 - 2.0 * fold);
         egui::Panel::left("nav")
             .frame(
                 egui::Frame::new()
@@ -1800,9 +1903,9 @@ impl eframe::App for GmkApp {
                     .inner_margin(space(12, 0)),
             )
             .resizable(false)
-            .exact_size(SIDEBAR_WIDTH)
+            .exact_size(SIDEBAR_WIDTH + (SIDEBAR_FOLDED - SIDEBAR_WIDTH) * fold)
             .show_separator_line(false)
-            .show(ui, |ui| self.sidebar(ui));
+            .show(ui, |ui| self.sidebar(ui, fold));
         let bar = egui::Frame::new().fill(theme::sidebar());
         // Screen upload: the progress is shown in the Screens page card.
         let shown_in_card = list && self.busy.as_ref().is_some_and(|b| b.what == UPLOAD);
@@ -1811,6 +1914,13 @@ impl eframe::App for GmkApp {
                 .frame(bar.inner_margin(space(24, 8)))
                 .show_separator_line(false)
                 .show(ui, |ui| self.progress_bar(ui));
+        }
+        // The profile being edited, on the pages that change what a profile stores.
+        if !locked && matches!(self.page, Page::Lights | Page::Keys) {
+            egui::Panel::bottom("perfil")
+                .frame(bar.inner_margin(space(24, 8)))
+                .show_separator_line(false)
+                .show(ui, |ui| self.profile_footer(ui));
         }
         let back = egui::Frame::new().fill(theme::bg());
         if !locked {
@@ -1844,6 +1954,14 @@ impl eframe::App for GmkApp {
                 self.no_keyboard(ui);
                 return;
             }
+            // These pages fill the window and scroll inside: the lighting card down to the
+            // footer, the hook store under its settings panel.
+            match self.page {
+                Page::Lights => return self.lights_page(ui),
+                Page::Keys => return self.keys_page(ui),
+                Page::Hooks => return self.hooks_page(ui, &ctx),
+                _ => {}
+            }
             if self.page.fixed() {
                 // Information and settings: everything in view, no scrolling.
                 match self.page {
@@ -1861,8 +1979,6 @@ impl eframe::App for GmkApp {
                 .id_salt(format!("{id:?}"))
                 .auto_shrink([false, false])
                 .show(ui, |ui| match self.page {
-                    Page::Lights => self.lights_page(ui),
-                    Page::Keys => self.keys_page(ui),
                     Page::Macros => self.macros_section(ui),
                     Page::Profiles => self.profiles_page(ui),
                     Page::Extras => self.extras_page(ui, &ctx),
@@ -1871,12 +1987,22 @@ impl eframe::App for GmkApp {
                             self.keyboard_card(ui, total);
                             ui.add_space(10.0);
                             self.screens_page(ui, &ctx);
+                            ui.add_space(14.0);
+                            theme::section(
+                                ui,
+                                t("Atalhos"),
+                                t("combinações que trocam a tela, com qualquer programa em foco"),
+                            );
+                            self.shortcuts_page(ui);
                         }
                         ScreenTab::Clocks => self.clocks_page(ui, &ctx),
-                        ScreenTab::Claude => self.claude_page(ui, &ctx),
-                        ScreenTab::Shortcuts => self.shortcuts_page(ui),
                     },
-                    Page::Updates | Page::Report | Page::Settings => {}
+                    Page::Lights
+                    | Page::Keys
+                    | Page::Hooks
+                    | Page::Updates
+                    | Page::Report
+                    | Page::Settings => {}
                 });
         });
 
@@ -1886,6 +2012,7 @@ impl eframe::App for GmkApp {
         self.reset_dialog(&ctx);
         self.confirm_dialog(&ctx, total);
         self.editor_dialog(&ctx);
+        self.remap_dialog(&ctx);
         self.toast(&ctx);
         self.drive_keyboard(&ctx);
         self.resize_window(&ctx);
@@ -1936,7 +2063,13 @@ fn format_duration(d: Duration) -> String {
 
 /// Battery drawn from `at` (left center): the outline, the level and the %, or the charging
 /// bolt. Returns the explanation for the tooltip.
-fn battery(p: &egui::Painter, at: egui::Pos2, percent: Option<u8>, charging: bool) -> String {
+fn battery(
+    p: &egui::Painter,
+    at: egui::Pos2,
+    percent: Option<u8>,
+    charging: bool,
+    show_label: bool,
+) -> String {
     let body = egui::Rect::from_min_size(egui::pos2(at.x, at.y - 5.5), Vec2::new(21.0, 11.0));
     let nub = egui::Rect::from_min_size(
         egui::pos2(body.right() + 0.5, at.y - 2.5),
@@ -1988,7 +2121,7 @@ fn battery(p: &egui::Painter, at: egui::Pos2, percent: Option<u8>, charging: boo
         (None, true) => t("carregando").to_string(),
         (None, false) => String::new(),
     };
-    if !label.is_empty() {
+    if show_label && !label.is_empty() {
         p.text(
             egui::pos2(nub.right() + 6.0, at.y),
             egui::Align2::LEFT_CENTER,
@@ -2002,5 +2135,24 @@ fn battery(p: &egui::Painter, at: egui::Pos2, percent: Option<u8>, charging: boo
         (Some(n), false) => tr!("Bateria em {n}%", n = n),
         (None, true) => t("Carregando pelo cabo").to_string(),
         (None, false) => t("O teclado ainda não informa o nível da bateria").to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn menu_names_old_and_new_open_the_same_pages() {
+        let page = |n| route(n).map(|r| r.0);
+        assert_eq!(page("Iluminação"), Some(Page::Lights));
+        assert_eq!(page("luzes"), Some(Page::Lights));
+        assert_eq!(page("remapeamento"), Some(Page::Keys));
+        assert_eq!(page("teclas"), Some(Page::Keys));
+        assert_eq!(page("tela"), Some(Page::Screens));
+        assert_eq!(page("atalhos"), Some(Page::Screens));
+        assert_eq!(page("hooks"), Some(Page::Hooks));
+        assert_eq!(page("claude code"), Some(Page::Hooks));
+        assert_eq!(page("não existe"), None);
     }
 }
