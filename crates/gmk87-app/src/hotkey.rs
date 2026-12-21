@@ -30,7 +30,7 @@ impl Hotkeys {
         let (tx, rx) = mpsc::channel::<Update>();
         let (id_tx, id_rx) = mpsc::channel();
         std::thread::Builder::new()
-            .name("gmk87-atalhos".into())
+            .name("gmk87-hotkeys".into())
             .spawn(move || {
                 let mut msg: MSG = unsafe { std::mem::zeroed() };
                 // Create the message queue before publishing the id, so no wake-up is lost.
@@ -58,7 +58,7 @@ impl Hotkeys {
 
     #[cfg(not(windows))]
     pub fn start(_on_press: impl Fn(Action) + Send + 'static) -> Result<Self, String> {
-        Err("atalhos globais só no Windows".into())
+        Err("global shortcuts only on Windows".into())
     }
 
     /// Replaces all hotkeys.
@@ -67,7 +67,7 @@ impl Hotkeys {
         let sent = self.tx.send((list.to_vec(), tx)).is_ok() && wake(self.thread_id);
         sent.then(|| rx.recv_timeout(Duration::from_secs(2)).ok())
             .flatten()
-            .unwrap_or_else(|| vec![Err("os atalhos não responderam".into()); list.len()])
+            .unwrap_or_else(|| vec![Err("the shortcuts did not respond".into()); list.len()])
     }
 }
 
@@ -110,7 +110,7 @@ fn replace(old: &[Shortcut], new: &[Shortcut]) -> Registered {
             let key = s.virtual_key().unwrap_or(0);
             let ok = unsafe { RegisterHotKey(std::ptr::null_mut(), id as i32, mods, key) } != 0;
             ok.then_some(())
-                .ok_or_else(|| format!("{} já está em uso", s.label()))
+                .ok_or_else(|| format!("{} is already in use", s.label()))
         })
         .collect()
 }

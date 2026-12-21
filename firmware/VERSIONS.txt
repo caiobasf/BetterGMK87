@@ -1,0 +1,79 @@
+GMK87 FIRMWARE VERSIONS
+
+The binaries are the manufacturer's or derived from it: they are here only because the repository is private.
+Remove them from the history before making it public.
+Always check the CRC32 (the last 4 bytes of the file) and the SHA-256 before using one.
+
+
+OFFICIAL (BOYI/Zuoya) - firmware/official/
+
+V0105  official/v0105/gmk87_v0105.bin
+  CRC32 7A1BC5FC, 0x203B4 bytes
+  SHA-256 7aa8d2abb19db50064e2d635ac8bcaa7eaac7affe4f208f6d2476b14117255c6
+  Shipped with the keyboard. Copied from the chip on 2026-12-16; not found on the internet.
+  It is the copy used to go back.
+
+V0111  official/v0111/gmk87_v0111.bin
+  CRC32 B8904DD7, 0x22254 bytes
+  SHA-256 8ef278b3c990d29f21b4b9610f247da92226f6e2ae26026bcc8c3aae9317a6dd
+  Extracted from the BOYI updater of 2026-01-21 (project CSEF48). Base of our versions.
+  DO NOT install directly: at power-up it erases the V0105 stored in the other bank.
+  Updater: official/v0111/ZUOYA-GMK87-New-Firmware.zip (no digital signature)
+  SHA-256 273c0085ca6dcb64a65c896b255fa94122f0255753c086ca44e1da3864f29782
+
+
+PROJECT (V0111 + firmware/patches) - firmware/project/
+
+Up to v7, all of them keep the V0105 stored in the chip and only roll back to it. v8 rolls back to any
+intact firmware in the other bank (A/B update). The keyboard shows up on USB as revision 0111.
+
+v9   project/gmk87_project_v9_9A0FF193.bin       not flashed yet, only tested in the simulator
+  SHA-256 da26c595e3962126932b2c9350c74963073f2a20f3ae55851ebd0b4bf14fb017
+  Same as v8, plus the battery: 04 28 answers the level in % and the charge state (0 discharging, 1
+  charging, 2 full), read from the variables used by the battery icon routine (gp+1068 and gp+1502,
+  0x2001CA60). Features 2 = 0x3F (bit 5 = battery).
+
+v8   project/gmk87_project_v8_2EE78D02.bin       not flashed yet, only tested in the simulator
+  SHA-256 8ec785676bbab5d7f185d3e0d748e3de1c44de2591f45630577b8dd2ecb4fa04
+  Same as v7, plus: confirm and roll back with any intact firmware in the other bank (updating without
+  going through the V0105); settings saved in the chip's flash (0xC0000/0xC1000, 04 23-04 25); time
+  over the cable and over 2.4G (04 26); bank state (04 27); macros and layers read and written in RAM.
+
+v7   project/gmk87_project_v7_47C153FA.bin       not flashed yet, only tested in the simulator
+  SHA-256 9ce7e852ac3057658cd35492440ebaefb51a2cfd0b4923e64e849eae3b27074c
+  Same as v6, plus the side LED at the clock time (04 1F/04 20), rewriting the system drawings
+  (clock and icons, 04 21/04 22) and protection against a corrupted drawing header.
+
+v6   project/gmk87_project_v6_5E68635B.bin       not flashed yet, only tested in the simulator
+  SHA-256 9390954d4157cc38f1abae035dc54870e92347721658caabe1bae08e1f28be4b
+  Same as v5, plus full lighting (per-key color and rainbow) and video on the screen over the cable.
+
+v5   project/gmk87_project_v5_05DA387E.bin       <- ON THE KEYBOARD since 2026-12-16, confirmed
+  SHA-256 b7d4edf1c94bad57a978c327260964583d6ce482ecce647fa5855d2893259c31
+  Same as v4, plus reading the image memory, to copy the original drawings.
+
+v4   project/gmk87_project_v4_1F149D6A.bin       used on 2026-12-16
+  SHA-256 4e8e9b5429480ddc195e8fb5332d859492c160d63d85c84b88fbbacfef09f4d4
+  F1-F12 as multimedia without Fn; lights and screen read from the V0105 config.
+
+v3   project/gmk87_project_v3_1FFDDDED.bin       never flashed
+  SHA-256 7eb89464b998cf33ce6de93238815e0fcb954c2c7d96412ee1c755889be6ce79
+  Image and GIF upload over 2.4G and over the cable.
+
+v2   project/gmk87_project_v2_D1D7DE5F.bin       used on 2026-12-16
+  SHA-256 87a6d6f96990326e7f604be6cc92149014598f696f463bf37f6ab82b926578b5
+  Confirm and roll back commands; first screen switch over 2.4G.
+
+v1b  project/gmk87_project_v1b_350F4A91.bin      used on 2026-12-16 (answers version 1)
+  SHA-256 c1b486c7d20490a169a40eb33d1c1e174e5a458bb1f12dcc1e1c5a472993c762
+  Fixes the Fn key and the shortcuts.
+
+v1   project/gmk87_project_v1_5DCC7862.bin       used on 2026-12-16
+  SHA-256 a85b2a2d3f3335c18295a1725f733dbe0f7418693bc2382aaac6e4448f28bb93
+  Automatic rollback to the V0105, chip reading and screen switching. Defect: Fn does not work.
+
+The code in git builds v9:
+  python firmware/patches/build_image.py firmware/official/v0111/gmk87_v0111.bin OUTPUT.bin
+and the exact v7 (with firmware/patches/v7/rollback.rs and v7/screen.rs):
+  python firmware/patches/build_image.py firmware/official/v0111/gmk87_v0111.bin OUTPUT.bin --v7
+The earlier ones only exist as the files in this folder.

@@ -55,7 +55,7 @@ pub fn init(verbose: u8) -> Option<WorkerGuard> {
             (Some(layer), Some(guard))
         }
         Err(e) => {
-            eprintln!("aviso: sem log em arquivo ({}): {e}", dir.display());
+            eprintln!("warning: no log file ({}): {e}", dir.display());
             (None, None)
         }
     };
@@ -64,6 +64,6 @@ pub fn init(verbose: u8) -> Option<WorkerGuard> {
         .with(console)
         .with(file_layer)
         .init();
-    tracing::debug!(args = ?std::env::args().collect::<Vec<_>>(), "início");
+    tracing::debug!(args = ?std::env::args().collect::<Vec<_>>(), "start");
     guard
 }

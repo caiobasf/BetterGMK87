@@ -1,5 +1,5 @@
 //! Preview of the lighting effects. The colors were taken from the firmware itself, running in
-//! the simulator (`simulador --luzes` and `firmware/ferramentas/luzes_png.py`).
+//! the simulator (`simulator --lights` and `firmware/tools/lights_png.py`).
 
 use std::sync::OnceLock;
 
@@ -17,25 +17,25 @@ pub const SOLID: u8 = 0x62;
 
 /// Descriptive name and whether the effect reacts to keypresses.
 pub const NAMES: [(&str, bool); EFFECTS as usize] = [
-    ("Apagado", false),
-    ("Onda", false),
-    ("Varredura", false),
-    ("Serpente", false),
-    ("Ciclo de cores", false),
-    ("Respiração", false),
-    ("Expansão", false),
-    ("Rastro", true),
-    ("Ondulação", true),
-    ("Fileira", true),
-    ("Faíscas", true),
-    ("Mosaico", false),
-    ("Cascata", false),
-    ("Leque", false),
-    ("Cometas", false),
-    ("Estrelas", false),
+    ("Off", false),
+    ("Wave", false),
+    ("Sweep", false),
+    ("Snake", false),
+    ("Color cycle", false),
+    ("Breathing", false),
+    ("Expand", false),
+    ("Trail", true),
+    ("Ripple", true),
+    ("Row", true),
+    ("Sparks", true),
+    ("Mosaic", false),
+    ("Cascade", false),
+    ("Fan", false),
+    ("Comets", false),
+    ("Stars", false),
     ("Diagonal", false),
-    ("Pulso", false),
-    ("Anéis", false),
+    ("Pulse", false),
+    ("Rings", false),
 ];
 
 /// These ignore the chosen color.
@@ -57,9 +57,9 @@ pub fn drawn_by_app(effect: u8) -> bool {
 fn atlas() -> &'static [u8] {
     static ATLAS: OnceLock<Vec<u8>> = OnceLock::new();
     ATLAS.get_or_init(|| {
-        let png = include_bytes!("../../../assets/luzes/efeitos.png");
+        let png = include_bytes!("../../../assets/lights/effects.png");
         let img = image::load_from_memory(png)
-            .expect("assets/luzes/efeitos.png")
+            .expect("assets/lights/effects.png")
             .into_rgb8();
         assert_eq!(
             img.dimensions(),
@@ -140,7 +140,7 @@ mod tests {
                     .iter()
                     .any(|c| *c != Color32::BLACK)
             });
-            assert!(any, "efeito {effect} sempre apagado");
+            assert!(any, "effect {effect} always off");
         }
     }
 }

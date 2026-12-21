@@ -21,6 +21,11 @@ use crate::status::Usage;
 
 /// Where the status line that existed before ours is kept.
 fn previous_path() -> PathBuf {
+    crate::claude::app_dir().join("previous-statusline.json")
+}
+
+/// Name used before the English rename; still read (and removed with the new one).
+fn legacy_previous_path() -> PathBuf {
     crate::claude::app_dir().join("statusline-anterior.json")
 }
 
@@ -66,7 +71,7 @@ pub fn status(settings: &Value, exe: &Path) -> Status {
 pub fn install(settings: &mut Value, exe: &Path) -> io::Result<Option<Value>> {
     let root = settings
         .as_object_mut()
-        .ok_or_else(|| io::Error::other(crate::i18n::t("settings.json não é um objeto JSON")))?;
+        .ok_or_else(|| io::Error::other(crate::i18n::t("settings.json is not a JSON object")))?;
     let previous = root
         .get("statusLine")
         .filter(|s| !s.is_null() && !is_ours(s))
@@ -98,7 +103,7 @@ pub fn remove(settings: &mut Value, previous: Option<Value>) {
 /// Installs into the user's file, saving the previous status line.
 pub fn install_file(exe: &Path) -> io::Result<()> {
     let path = hooks::settings_path()
-        .ok_or_else(|| io::Error::other(crate::i18n::t("sem pasta do usuário")))?;
+        .ok_or_else(|| io::Error::other(crate::i18n::t("no user folder")))?;
     let mut settings = hooks::read(&path)?;
     if let Some(previous) = install(&mut settings, exe)? {
         let file = previous_path();
@@ -115,23 +120,27 @@ pub fn install_file(exe: &Path) -> io::Result<()> {
 
 pub fn remove_file() -> io::Result<()> {
     let path = hooks::settings_path()
-        .ok_or_else(|| io::Error::other(crate::i18n::t("sem pasta do usuário")))?;
+        .ok_or_else(|| io::Error::other(crate::i18n::t("no user folder")))?;
     let mut settings = hooks::read(&path)?;
     let previous = load_previous();
     remove(&mut settings, previous);
     hooks::write(&path, &settings)?;
     let _ = std::fs::remove_file(previous_path());
+    let _ = std::fs::remove_file(legacy_previous_path());
     Ok(())
 }
 
 pub fn file_status(exe: &Path) -> io::Result<Status> {
     let path = hooks::settings_path()
-        .ok_or_else(|| io::Error::other(crate::i18n::t("sem pasta do usuário")))?;
+        .ok_or_else(|| io::Error::other(crate::i18n::t("no user folder")))?;
     Ok(status(&hooks::read(&path)?, exe))
 }
 
 fn load_previous() -> Option<Value> {
-    serde_json::from_str(&std::fs::read_to_string(previous_path()).ok()?).ok()
+    let text = std::fs::read_to_string(previous_path())
+        .or_else(|_| std::fs::read_to_string(legacy_previous_path()))
+        .ok()?;
+    serde_json::from_str(&text).ok()
 }
 
 /// The status line command. Always exits with 0 (otherwise Claude Code leaves the bar blank).
@@ -230,7 +239,7 @@ mod tests {
 
     #[test]
     fn install_keeps_previous_and_remove_restores_it() {
-        let theirs = json!({"type": "command", "command": "~/.claude/minha.sh", "padding": 0});
+        let theirs = json!({"type": "command", "command": "~/.claude/mine.sh", "padding": 0});
         let mut s = json!({"model": "opus", "statusLine": theirs.clone()});
         assert_eq!(status(&s, &exe()), Status::Other);
 

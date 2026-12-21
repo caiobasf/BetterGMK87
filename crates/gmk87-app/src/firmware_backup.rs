@@ -2,7 +2,7 @@
 //! firmware banks, the config, the key mappings and the pairings), each firmware found in the
 //! banks and the system graphics (background and clock).
 //!
-//! Each backup lives in a folder with a `manifesto.json` holding the CRC32 of each file; a
+//! Each backup lives in a folder with a `manifest.json` holding the CRC32 of each file; a
 //! backup only counts as valid ("verified") if its files still match it. The factory firmware is
 //! identified by CRC, not by name: each keyboard may have shipped with a different version.
 //!
@@ -15,42 +15,63 @@ use gmk87_proto::project_upload::checksum;
 use gmk87_proto::system_image::SYSTEM_LEN;
 use serde::{Deserialize, Serialize};
 
-pub const MANIFEST: &str = "manifesto.json";
+pub const MANIFEST: &str = "manifest.json";
+/// Name of the manifest in backups made before the English rename; still read, never written.
+const LEGACY_MANIFEST: &str = "manifesto.json";
 const FLASH_FILE: &str = "flash_1mb.bin";
-const SYSTEM_FILE: &str = "sistema_000000.bin";
+const SYSTEM_FILE: &str = "system_000000.bin";
 
-/// Backups folder.
+/// Backups folder. Backups made by earlier versions lived in `firmware\copias`; that folder is
+/// renamed once, with everything inside it.
 pub fn root() -> PathBuf {
-    crate::claude::app_dir().join("firmware").join("copias")
+    let firmware = crate::claude::app_dir().join("firmware");
+    let root = firmware.join("backups");
+    let legacy = firmware.join("copias");
+    if !root.exists() && legacy.is_dir() {
+        let _ = std::fs::rename(&legacy, &root);
+    }
+    root
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BankEntry {
-    pub inicio: usize,
-    pub arquivo: String,
+    #[serde(alias = "inicio")]
+    pub start: usize,
+    #[serde(alias = "arquivo")]
+    pub file: String,
     pub crc32: String,
-    pub nome: String,
-    pub fabrica: bool,
-    pub ativo: bool,
+    #[serde(alias = "nome")]
+    pub name: String,
+    #[serde(alias = "fabrica")]
+    pub factory: bool,
+    #[serde(alias = "ativo")]
+    pub active: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileEntry {
-    pub arquivo: String,
+    #[serde(alias = "arquivo")]
+    pub file: String,
     pub bytes: usize,
     pub crc32: String,
 }
 
-/// The `manifesto.json` of a backup.
+/// The `manifest.json` of a backup (`manifesto.json`, with Portuguese field names, in backups
+/// made by earlier versions: the aliases read them).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Manifest {
-    pub feita_em: String,
-    /// "lida do teclado" (read from the keyboard) or "importada de PASTA" (imported from FOLDER).
-    pub origem: String,
-    pub revisao_usb: Option<String>,
-    pub bancos: Vec<BankEntry>,
+    #[serde(alias = "feita_em")]
+    pub made_at: String,
+    /// "read from the keyboard" or "imported from FOLDER" (older backups have it in Portuguese).
+    #[serde(alias = "origem")]
+    pub origin: String,
+    #[serde(alias = "revisao_usb")]
+    pub usb_revision: Option<String>,
+    #[serde(alias = "bancos")]
+    pub banks: Vec<BankEntry>,
     pub flash: Option<FileEntry>,
-    pub sistema: Option<FileEntry>,
+    #[serde(alias = "sistema")]
+    pub system: Option<FileEntry>,
 }
 
 /// A backup found on disk, already verified.
@@ -64,11 +85,11 @@ pub struct Backup {
 
 impl Backup {
     pub fn has_factory(&self) -> bool {
-        self.verified.is_ok() && self.manifest.bancos.iter().any(|b| b.fabrica)
+        self.verified.is_ok() && self.manifest.banks.iter().any(|b| b.factory)
     }
 
     pub fn has_system(&self) -> bool {
-        self.verified.is_ok() && self.manifest.sistema.is_some()
+        self.verified.is_ok() && self.manifest.system.is_some()
     }
 
     pub fn has_flash(&self) -> bool {
@@ -76,7 +97,7 @@ impl Backup {
     }
 
     pub fn system(&self) -> Option<Vec<u8>> {
-        std::fs::read(self.dir.join(&self.manifest.sistema.as_ref()?.arquivo)).ok()
+        std::fs::read(self.dir.join(&self.manifest.system.as_ref()?.file)).ok()
     }
 }
 
@@ -112,31 +133,31 @@ fn save_in(root: &Path, contents: &Contents, origin: &str) -> Result<PathBuf, St
     let write = |name: &str, data: &[u8]| -> Result<FileEntry, String> {
         std::fs::write(dir.join(name), data).map_err(|e| format!("{name}: {e}"))?;
         Ok(FileEntry {
-            arquivo: name.into(),
+            file: name.into(),
             bytes: data.len(),
             crc32: crc_text(data),
         })
     };
 
-    let mut bancos = Vec::new();
+    let mut banks = Vec::new();
     let mut seen = Vec::new();
-    let mut add_image = |img: &[u8], inicio: usize, ativo: bool| -> Result<(), String> {
+    let mut add_image = |img: &[u8], start: usize, active: bool| -> Result<(), String> {
         let crc = check_image(img).map_err(|e| e.to_string())?;
         if seen.contains(&crc) {
             return Ok(());
         }
         seen.push(crc);
-        let (nome, origin) = identify_firmware(crc);
-        let arquivo = format!("firmware_{crc:08X}.bin");
-        write(&arquivo, img)?;
-        bancos.push(BankEntry {
-            inicio,
-            arquivo,
+        let (name, origin) = identify_firmware(crc);
+        let file = format!("firmware_{crc:08X}.bin");
+        write(&file, img)?;
+        banks.push(BankEntry {
+            start,
+            file,
             crc32: format!("{crc:08X}"),
-            nome,
+            name,
             // Unknown counts as factory: it is what must not be lost.
-            fabrica: origin != Origin::Project,
-            ativo,
+            factory: origin != Origin::Project,
+            active,
         });
         Ok(())
     };
@@ -155,22 +176,22 @@ fn save_in(root: &Path, contents: &Contents, origin: &str) -> Result<PathBuf, St
         .as_deref()
         .map(|f| write(FLASH_FILE, f))
         .transpose()?;
-    let sistema = contents
+    let system = contents
         .system
         .as_deref()
         .map(|s| write(SYSTEM_FILE, s))
         .transpose()?;
-    if flash.is_none() && sistema.is_none() && bancos.is_empty() {
+    if flash.is_none() && system.is_none() && banks.is_empty() {
         let _ = std::fs::remove_dir(&dir);
-        return Err(crate::i18n::t("nada para guardar").into());
+        return Err(crate::i18n::t("nothing to save").into());
     }
     let manifest = Manifest {
-        feita_em: now.format("%d/%m/%Y %H:%M").to_string(),
-        origem: origin.into(),
-        revisao_usb: contents.revision.map(|r| format!("{r:04X}")),
-        bancos,
+        made_at: now.format("%d/%m/%Y %H:%M").to_string(),
+        origin: origin.into(),
+        usb_revision: contents.revision.map(|r| format!("{r:04X}")),
+        banks,
         flash,
-        sistema,
+        system,
     };
     let json = serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?;
     std::fs::write(dir.join(MANIFEST), json).map_err(|e| e.to_string())?;
@@ -183,23 +204,23 @@ pub fn verify(dir: &Path, m: &Manifest) -> Result<(), String> {
     let check = |name: &str, crc: &str, len: Option<usize>| -> Result<(), String> {
         let data = std::fs::read(dir.join(name)).map_err(|e| format!("{name}: {e}"))?;
         if len.is_some_and(|l| l != data.len()) || crc_text(&data) != crc {
-            return Err(crate::tr!("{name} mudou depois da cópia", name = name));
+            return Err(crate::tr!("{name} changed after the backup", name = name));
         }
         Ok(())
     };
-    for b in &m.bancos {
+    for b in &m.banks {
         // A firmware's CRC is the one inside the image, checked by the image itself.
-        let img = std::fs::read(dir.join(&b.arquivo)).map_err(|e| format!("{}: {e}", b.arquivo))?;
-        let crc = check_image(&img).map_err(|e| format!("{}: {e}", b.arquivo))?;
+        let img = std::fs::read(dir.join(&b.file)).map_err(|e| format!("{}: {e}", b.file))?;
+        let crc = check_image(&img).map_err(|e| format!("{}: {e}", b.file))?;
         if format!("{crc:08X}") != b.crc32 {
-            return Err(crate::tr!("{name} mudou depois da cópia", name = b.arquivo));
+            return Err(crate::tr!("{name} changed after the backup", name = b.file));
         }
     }
     if let Some(f) = &m.flash {
-        check(&f.arquivo, &f.crc32, Some(FLASH_LEN))?;
+        check(&f.file, &f.crc32, Some(FLASH_LEN))?;
     }
-    if let Some(s) = &m.sistema {
-        check(&s.arquivo, &s.crc32, Some(SYSTEM_LEN))?;
+    if let Some(s) = &m.system {
+        check(&s.file, &s.crc32, Some(SYSTEM_LEN))?;
     }
     Ok(())
 }
@@ -217,7 +238,9 @@ fn list_in(root: &Path) -> Vec<Backup> {
         .flatten()
         .filter_map(|e| {
             let dir = e.path();
-            let text = std::fs::read_to_string(dir.join(MANIFEST)).ok()?;
+            let text = std::fs::read_to_string(dir.join(MANIFEST))
+                .or_else(|_| std::fs::read_to_string(dir.join(LEGACY_MANIFEST)))
+                .ok()?;
             let manifest: Manifest = serde_json::from_str(&text).ok()?;
             let verified = verify(&dir, &manifest);
             Some(Backup {
@@ -232,7 +255,7 @@ fn list_in(root: &Path) -> Vec<Backup> {
 }
 
 /// Gathers whatever is useful in a folder (for example the project's `backup\v0105` and
-/// `backup\desenhos-originais`): the flash, whole firmware images and the system graphics.
+/// `backup\original-artwork`): the flash, whole firmware images and the system graphics.
 pub fn scan_folder(dir: &Path) -> Result<Contents, String> {
     let mut c = Contents::default();
     let list = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -257,7 +280,7 @@ pub fn scan_folder(dir: &Path) -> Result<Contents, String> {
     }
     if c.flash.is_none() && c.system.is_none() && c.images.is_empty() {
         return Err(crate::tr!(
-            "nenhum arquivo de cópia em {dir} (flash de 1 MB, firmware ou desenhos)",
+            "no backup files in {dir} (1 MB flash, firmware or drawings)",
             dir = dir.display()
         ));
     }
@@ -279,7 +302,7 @@ mod tests {
 
     #[test]
     fn saved_copy_is_verified_and_tampering_is_caught() {
-        let root = std::env::temp_dir().join(format!("gmk87-copias-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("gmk87-backups-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let mut flash = vec![0xFF; FLASH_LEN];
         let factory = image(0x1_0004, 0x33);
@@ -291,15 +314,15 @@ mod tests {
             system: None,
             revision: Some(0x0111),
         };
-        let dir = save_in(&root, &contents, "teste").unwrap();
+        let dir = save_in(&root, &contents, "test").unwrap();
         let list = list_in(&root);
         assert_eq!(list.len(), 1);
         let b = &list[0];
         assert!(b.verified.is_ok() && b.has_factory() && b.has_flash() && !b.has_system());
-        assert_eq!(b.manifest.bancos.len(), 1);
-        assert!(!b.manifest.bancos[0].ativo);
-        let bank = &b.manifest.bancos[0];
-        assert_eq!(std::fs::read(b.dir.join(&bank.arquivo)).unwrap(), factory);
+        assert_eq!(b.manifest.banks.len(), 1);
+        assert!(!b.manifest.banks[0].active);
+        let bank = &b.manifest.banks[0];
+        assert_eq!(std::fs::read(b.dir.join(&bank.file)).unwrap(), factory);
         // A single flipped byte in the flash invalidates the backup.
         let path = dir.join(FLASH_FILE);
         let mut data = std::fs::read(&path).unwrap();
@@ -316,15 +339,37 @@ mod tests {
         if let Ok(c) = scan_folder(&base.join("v0105")) {
             let flash = c.flash.expect("flash_1mb.bin");
             let banks: Vec<_> = BANKS.iter().filter_map(|&b| bank_in(&flash, b)).collect();
-            assert!(banks.iter().any(|b| b.crc == 0x7A1B_C5FC), "V0105 na flash");
+            assert!(
+                banks.iter().any(|b| b.crc == 0x7A1B_C5FC),
+                "V0105 in the flash"
+            );
             assert!(c
                 .images
                 .iter()
                 .any(|i| check_image(i).ok() == Some(0x7A1B_C5FC)));
         }
-        if let Ok(c) = scan_folder(&base.join("desenhos-originais")) {
+        if let Ok(c) = scan_folder(&base.join("original-artwork")) {
             assert!(c.system.is_some());
         }
+    }
+
+    /// Backups made before the English rename (Portuguese field names, `manifesto.json`) still load.
+    #[test]
+    fn legacy_manifest_still_loads() {
+        let old = r#"{
+          "feita_em": "17/12/2026 21:05", "origem": "lida do teclado, pelo cabo",
+          "revisao_usb": "0111",
+          "bancos": [{"inicio": 0, "arquivo": "firmware_7A1BC5FC.bin", "crc32": "7A1BC5FC",
+                      "nome": "V0105 (fábrica)", "fabrica": true, "ativo": false}],
+          "flash": {"arquivo": "flash_1mb.bin", "bytes": 1048576, "crc32": "2977EE1E"},
+          "sistema": {"arquivo": "sistema_000000.bin", "bytes": 262144, "crc32": "C7A4466C"}
+        }"#;
+        let m: Manifest = serde_json::from_str(old).unwrap();
+        assert_eq!(m.banks.len(), 1);
+        assert!(m.banks[0].factory && !m.banks[0].active);
+        assert_eq!(m.banks[0].file, "firmware_7A1BC5FC.bin");
+        assert_eq!(m.system.unwrap().file, "sistema_000000.bin");
+        assert_eq!(m.usb_revision.as_deref(), Some("0111"));
     }
 
     #[test]

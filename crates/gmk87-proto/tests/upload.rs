@@ -51,7 +51,7 @@ fn upload_session_matches_capture() {
             normalized += 1;
         }
     }
-    assert_eq!(normalized, 1, "só o último pacote pode ser curto");
+    assert_eq!(normalized, 1, "only the last packet may be short");
 
     let mut kb = Keyboard::new(ScriptedTransport::new(script)).with_commit_delay(Duration::ZERO);
     let mut last = None;
@@ -60,7 +60,11 @@ fn upload_session_matches_capture() {
     })
     .unwrap();
 
-    assert_eq!(kb.transport().remaining(), 0, "sobrou pacote da captura");
+    assert_eq!(
+        kb.transport().remaining(),
+        0,
+        "a packet from the capture was left over"
+    );
     assert_eq!(
         last,
         Some(Progress {
@@ -118,7 +122,7 @@ fn coordinate_image_matches_sniffed_packets() {
         let pos = u32::from_le_bytes([expected[5], expected[6], expected[7], 0]);
         let p = pos as usize;
         let packet = build_packet(Command::FrameData, pos, &frame[p..p + 56]).unwrap();
-        assert_eq!(packet.to_vec(), expected, "pacote na posição 0x{pos:06x}");
+        assert_eq!(packet.to_vec(), expected, "packet at position 0x{pos:06x}");
     }
 }
 
@@ -161,7 +165,11 @@ fn full_upload_sequence_on_simulator() {
     assert_eq!(config.slot1_frames(), 1);
     assert_eq!(config.frame_delay_ms(), 150);
     assert_eq!(config.display_mode(), Some(DisplayMode::Slot0));
-    assert_eq!(&sim.config, config.as_bytes(), "config gravada no teclado");
+    assert_eq!(
+        &sim.config,
+        config.as_bytes(),
+        "config written to the keyboard"
+    );
     // Lighting preserved.
     assert_eq!(&sim.config[..33], &CAPTURED_CONFIG[..33]);
 }
@@ -172,6 +180,6 @@ fn rejects_buffer_that_does_not_match_config() {
     let err = kb
         .upload_raw(&Config::from_bytes(CAPTURED_CONFIG), &[0; 100], |_| {})
         .unwrap_err();
-    assert!(err.to_string().contains("não bate"), "{err}");
-    assert!(kb.transport().history.is_empty(), "nada pode ser enviado");
+    assert!(err.to_string().contains("does not match"), "{err}");
+    assert!(kb.transport().history.is_empty(), "nothing may be sent");
 }

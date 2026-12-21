@@ -1,7 +1,7 @@
 //! "Extras" page: key test, typing test and minigames (`games_page.rs`).
 //!
 //! Key test: with the page open, each pressed key shows as sunken in the drawing. With
-//! "Testar teclado" (test keyboard), keys already tested turn green in the drawing and, with the
+//! "Test keyboard", keys already tested turn green in the drawing and, with the
 //! project firmware that lights keys one by one (v6 onward), on the keyboard too. Once all are
 //! tested, the drawing and the keyboard play a rainbow and the lights return to what they were.
 
@@ -26,7 +26,7 @@ pub enum ExtrasTab {
 
 /// How long the end-of-test rainbow lasts.
 const CELEBRATION: Duration = Duration::from_secs(5);
-/// "Onda" (wave) effect, in rainbow, for the end of the test on the keyboard.
+/// "Wave" effect, in rainbow, for the end of the test on the keyboard.
 const WAVE: u8 = 1;
 /// Color of untested and tested keys, on the keyboard.
 const UNTESTED: [u8; 3] = [40, 40, 40];
@@ -168,7 +168,7 @@ impl GmkApp {
             .heard_at
             .is_some_and(|t| now.duration_since(t) > HOOK_SILENCE);
         if typed && silent {
-            tracing::warn!("o gancho de teclas parou de receber; instalando de novo");
+            tracing::warn!("the key hook stopped receiving; installing it again");
             k.heard_at = Some(now);
             if let Err(e) = keyhook::restart(ctx) {
                 self.key_test.hook_error = Some(e);
@@ -201,12 +201,12 @@ impl GmkApp {
         ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 26.0), layout, |ui| {
             let mut color = self.settings.board_color;
             for (c, name) in [
-                (BoardColor::White, t("Branco")),
-                (BoardColor::Black, t("Preto")),
+                (BoardColor::White, t("White")),
+                (BoardColor::Black, t("Black")),
             ] {
                 ui.selectable_value(&mut color, c, name);
             }
-            ui.weak(t("Cor do teclado"));
+            ui.weak(t("Keyboard color"));
             if color != self.settings.board_color {
                 self.settings.board_color = color;
                 self.save_settings();
@@ -373,26 +373,25 @@ impl GmkApp {
         if let Some(e) = &self.key_test.hook_error {
             ui.colored_label(
                 theme::red(),
-                tr!("Não deu para ler as teclas: {erro}", erro = e),
+                tr!("Could not read the keys: {error}", error = e),
             );
         }
         ui.horizontal(|ui| {
             if self.key_test.testing() {
-                if ui.add(theme::primary(t("Parar o teste"))).clicked() {
+                if ui.add(theme::primary(t("Stop the test"))).clicked() {
                     self.stop_key_test();
                 }
-                if ui.button(t("Recomeçar")).clicked() {
+                if ui.button(t("Restart")).clicked() {
                     self.start_key_test();
                 }
-            } else if ui.add(theme::primary(t("Testar teclado"))).clicked() {
+            } else if ui.add(theme::primary(t("Test keyboard"))).clicked() {
                 self.start_key_test();
             }
             ui.add_space(8.0);
             let note = if self.key_test.testing() {
-                t("Aperte cada tecla uma vez. Enquanto o teste corre, o Windows não recebe as teclas \
-                   (com o app em foco); use o mouse para parar.")
+                t("Press each key once. While the test runs, Windows does not get the keys (with the app in focus); use the mouse to stop.")
             } else {
-                t("Aperte qualquer tecla: ela afunda no desenho se o teclado a mandou certo.")
+                t("Press any key: it sinks in the drawing if the keyboard sent it correctly.")
             };
             ui.weak(note);
         });
@@ -461,7 +460,7 @@ impl GmkApp {
                     ui.colored_label(
                         green(),
                         RichText::new(tr!(
-                            "Todas as teclas funcionaram! Teste feito em {secs} s.",
+                            "Every key worked! Test done in {secs} s.",
                             secs = took.as_secs()
                         ))
                         .strong(),
@@ -469,13 +468,13 @@ impl GmkApp {
                 } else if self.key_test.testing() {
                     let total = testable().count();
                     let done = self.key_test.tested.len();
-                    ui.strong(tr!("{done} de {total} teclas", done = done, total = total));
+                    ui.strong(tr!("{done} of {total} keys", done = done, total = total));
                     ui.separator();
-                    ui.label(t("Botão giratório:"));
+                    ui.label(t("Knob:"));
                     for (ok, name) in self.key_test.knob.iter().zip([
-                        t("apertar"),
-                        t("girar para a direita"),
-                        t("girar para a esquerda"),
+                        t("press"),
+                        t("turn right"),
+                        t("turn left"),
                     ]) {
                         let text = RichText::new(name);
                         ui.label(if *ok {
@@ -490,20 +489,19 @@ impl GmkApp {
                 }
                 match self.key_test.last {
                     Some(code) => ui.label(tr!(
-                        "Última tecla: {nome} · {n} apertadas",
-                        nome = keycodes::long(code),
+                        "Last key: {name} · {n} pressed",
+                        name = keycodes::long(code),
                         n = self.key_test.presses
                     )),
-                    None => ui.weak(t("Nenhuma tecla apertada ainda.")),
+                    None => ui.weak(t("No key pressed yet.")),
                 };
             });
             ui.weak(t(
-                "O Fn não é testado: o teclado não manda essa tecla para o computador.",
+                "Fn is not tested: the keyboard never sends that key to the computer.",
             ));
             if self.key_test.testing() && !self.per_key_live() {
                 ui.weak(t(
-                    "As teclas acendem em verde no teclado só com o firmware do projeto v6 em \
-                     diante; aqui, só no desenho.",
+                    "Keys light up green on the keyboard only with the project firmware v6 or later; here, only in the drawing.",
                 ));
             }
         });

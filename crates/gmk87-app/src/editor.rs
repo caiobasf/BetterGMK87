@@ -90,7 +90,7 @@ impl Editor {
             }
             Err(mpsc::TryRecvError::Empty) => {}
             Err(mpsc::TryRecvError::Disconnected) => {
-                self.error = Some(t("o carregamento parou sem resposta").to_string());
+                self.error = Some(t("loading stopped without an answer").to_string());
                 self.loading = None;
             }
         }
@@ -148,7 +148,7 @@ impl GmkApp {
         let mut choice = None;
         let modal = egui::Modal::new(egui::Id::unique("editor")).show(ctx, |ui| {
             ui.set_width(240.0 * SCALE + 40.0);
-            ui.heading(tr!("Ajustar \"{name}\"", name = editor.name));
+            ui.heading(tr!("Adjust \"{name}\"", name = editor.name));
             ui.add_space(6.0);
             if let Some(e) = &editor.error {
                 ui.colored_label(red(), e);
@@ -158,7 +158,7 @@ impl GmkApp {
                 None if editor.error.is_none() => {
                     ui.horizontal(|ui| {
                         ui.spinner();
-                        ui.weak(t("carregando…"));
+                        ui.weak(t("loading…"));
                     });
                 }
                 None => {}
@@ -167,12 +167,12 @@ impl GmkApp {
             ui.horizontal(|ui| {
                 let ready = editor.source.is_some();
                 if ui
-                    .add_enabled(ready, theme::primary(t("Aplicar")))
+                    .add_enabled(ready, theme::primary(t("Apply")))
                     .clicked()
                 {
                     choice = Some(Choice::Apply);
                 }
-                if ui.button(t("Cancelar")).clicked() {
+                if ui.button(t("Cancel")).clicked() {
                     choice = Some(Choice::Cancel);
                 }
             });
@@ -241,14 +241,14 @@ fn body(ui: &mut egui::Ui, ctx: &egui::Context, e: &mut Editor, source: &Source)
     if response.double_clicked() {
         e.framing.offset = [0.0, 0.0];
     }
-    ui.weak(t("Arraste para posicionar, use a roda do mouse para o zoom e dê dois cliques para centralizar."));
+    ui.weak(t("Drag to position, use the mouse wheel to zoom and double-click to center."));
     ui.add_space(6.0);
 
     egui::Grid::new("editor_grid")
         .num_columns(2)
         .spacing([12.0, 8.0])
         .show(ui, |ui| {
-            ui.label(t("Encaixe"));
+            ui.label(t("Fit"));
             ui.horizontal(|ui| {
                 for fit in [Fit::Cover, Fit::Contain, Fit::Stretch] {
                     ui.selectable_value(&mut e.framing.fit, fit, fit_label(fit));
@@ -264,7 +264,7 @@ fn body(ui: &mut egui::Ui, ctx: &egui::Context, e: &mut Editor, source: &Source)
             );
             ui.end_row();
 
-            ui.label(t("Posição"));
+            ui.label(t("Position"));
             ui.horizontal(|ui| {
                 ui.add(
                     egui::DragValue::new(&mut e.framing.offset[0])
@@ -276,21 +276,21 @@ fn body(ui: &mut egui::Ui, ctx: &egui::Context, e: &mut Editor, source: &Source)
                         .prefix("y ")
                         .speed(1.0),
                 );
-                if ui.button(t("Centralizar")).clicked() {
+                if ui.button(t("Center")).clicked() {
                     e.framing.offset = [0.0, 0.0];
                 }
             });
             ui.end_row();
 
-            ui.label(t("Girar"));
+            ui.label(t("Rotate"));
             ui.horizontal(|ui| {
-                if ui.button(t("90° para a esquerda")).clicked() {
+                if ui.button(t("90° left")).clicked() {
                     e.framing.turns = (e.framing.turns + 3) % 4;
                 }
-                if ui.button(t("90° para a direita")).clicked() {
+                if ui.button(t("90° right")).clicked() {
                     e.framing.turns = (e.framing.turns + 1) % 4;
                 }
-                ui.checkbox(&mut e.framing.mirror, t("Espelhar"));
+                ui.checkbox(&mut e.framing.mirror, t("Mirror"));
             });
             ui.end_row();
         });
@@ -300,17 +300,17 @@ fn body(ui: &mut egui::Ui, ctx: &egui::Context, e: &mut Editor, source: &Source)
         ui.add_space(8.0);
         theme::section(
             ui,
-            t("Trecho do GIF"),
-            t("o que fica de fora não vai para o teclado"),
+            t("GIF section"),
+            t("what is left out is not sent to the keyboard"),
         );
         ui.horizontal(|ui| {
-            let label = if e.playing { t("Pausar") } else { t("Tocar") };
+            let label = if e.playing { t("Pause") } else { t("Play") };
             if ui.button(label).clicked() {
                 e.playing = !e.playing;
                 e.shown_since = Instant::now();
             }
             let mut at = e.at;
-            let slider = egui::Slider::new(&mut at, 0..=total - 1).text(t("quadro"));
+            let slider = egui::Slider::new(&mut at, 0..=total - 1).text(t("frame"));
             if ui.add(slider).changed() {
                 e.at = at;
                 e.playing = false;
@@ -319,17 +319,17 @@ fn body(ui: &mut egui::Ui, ctx: &egui::Context, e: &mut Editor, source: &Source)
         ui.horizontal(|ui| {
             let mut first = e.start + 1;
             let mut last = e.end;
-            ui.label(t("Do quadro"));
+            ui.label(t("From frame"));
             ui.add(egui::DragValue::new(&mut first).range(1..=total));
-            ui.label(t("ao"));
+            ui.label(t("to"));
             ui.add(egui::DragValue::new(&mut last).range(1..=total));
-            if ui.button(t("Começar aqui")).clicked() {
+            if ui.button(t("Start here")).clicked() {
                 first = e.at + 1;
             }
-            if ui.button(t("Terminar aqui")).clicked() {
+            if ui.button(t("End here")).clicked() {
                 last = e.at + 1;
             }
-            if ui.button(t("Tudo")).clicked() {
+            if ui.button(t("Everything")).clicked() {
                 first = 1;
                 last = total;
             }
@@ -344,7 +344,7 @@ fn body(ui: &mut egui::Ui, ctx: &egui::Context, e: &mut Editor, source: &Source)
         let kept = e.end - e.start;
         let ms: u32 = source.delays_ms()[e.start..e.end].iter().sum();
         ui.weak(tr!(
-            "{kept} de {total} quadros · {secs} s",
+            "{kept} of {total} frames · {secs} s",
             kept = kept,
             total = total,
             secs = format!("{:.1}", f64::from(ms) / 1000.0)
@@ -353,8 +353,8 @@ fn body(ui: &mut egui::Ui, ctx: &egui::Context, e: &mut Editor, source: &Source)
 
     ui.add_space(6.0);
     if ui
-        .button(t("Desfazer ajustes"))
-        .on_hover_text(t("Volta ao encaixe, sem zoom, giro, espelho nem corte"))
+        .button(t("Undo adjustments"))
+        .on_hover_text(t("Back to the plain fit, with no zoom, rotation, mirror or cut"))
         .clicked()
     {
         e.framing = Framing::fit(e.framing.fit);

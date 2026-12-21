@@ -85,7 +85,7 @@ impl Usage {
     pub fn summary(&self) -> String {
         let pct = |p: Option<f32>| p.map_or("--".to_string(), |p| format!("{:.0}%", p));
         format!(
-            "contexto {} · 5h {} · 7d {}",
+            "context {} · 5h {} · 7d {}",
             pct(self.context_pct),
             pct(self.five_hour_pct),
             pct(self.seven_day_pct)
@@ -162,13 +162,13 @@ pub fn render(usage: &Usage, now: DateTime<Local>) -> RgbImage {
         })
     };
     let rows = [
-        ("CONTEXTO".to_string(), usage.context_pct),
+        ("CONTEXT".to_string(), usage.context_pct),
         (
-            reset(usage.five_hour_resets).map_or("5 HORAS".into(), |r| format!("5H ATE {r}")),
+            reset(usage.five_hour_resets).map_or("5 HOURS".into(), |r| format!("5H UNTIL {r}")),
             usage.five_hour_pct,
         ),
         (
-            reset(usage.seven_day_resets).map_or("7 DIAS".into(), |r| format!("7D ATE {r}")),
+            reset(usage.seven_day_resets).map_or("7 DAYS".into(), |r| format!("7D UNTIL {r}")),
             usage.seven_day_pct,
         ),
     ];
@@ -229,7 +229,7 @@ mod tests {
         assert_eq!(u.five_hour_resets, Some(1_765_000_000));
         assert_eq!(u.seven_day_resets, Some(1_765_000_000));
         assert_eq!(u.model.as_deref(), Some("Opus"));
-        assert_eq!(u.summary(), "contexto 42% · 5h 13% · 7d 30%");
+        assert_eq!(u.summary(), "context 42% · 5h 13% · 7d 30%");
 
         // Milliseconds too.
         assert_eq!(

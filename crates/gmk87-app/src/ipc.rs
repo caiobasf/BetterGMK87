@@ -41,7 +41,7 @@ pub fn pipe_name() -> String {
             return format!(r"\\.\pipe\{name}");
         }
     }
-    let user = std::env::var("USERNAME").unwrap_or_else(|_| "usuario".into());
+    let user = std::env::var("USERNAME").unwrap_or_else(|_| "user".into());
     let user: String = user
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
@@ -142,7 +142,7 @@ pub fn start_server(on_message: impl Fn(Message) + Send + 'static) -> io::Result
                     // CONNECTED: the client arrived first. NO_DATA: it arrived, wrote and
                     // already closed; what it wrote is still in the buffer to be read.
                     err == ERROR_PIPE_CONNECTED || err == ERROR_NO_DATA || {
-                        tracing::warn!(err, "falha ao aceitar conexão no pipe");
+                        tracing::warn!(err, "failed to accept a connection on the pipe");
                         false
                     }
                 };
@@ -167,7 +167,7 @@ pub fn start_server(on_message: impl Fn(Message) + Send + 'static) -> io::Result
                     } != 0;
                     message.extend_from_slice(&buf[..read as usize]);
                     if message.len() > MAX_MESSAGE {
-                        tracing::warn!("mensagem grande demais no pipe; descartada");
+                        tracing::warn!("message too large on the pipe; dropped");
                         message.clear();
                         break;
                     }
@@ -178,7 +178,7 @@ pub fn start_server(on_message: impl Fn(Message) + Send + 'static) -> io::Result
                     let err = unsafe { GetLastError() };
                     if err != ERROR_MORE_DATA {
                         if err != ERROR_BROKEN_PIPE {
-                            tracing::warn!(err, "erro lendo o pipe");
+                            tracing::warn!(err, "error reading the pipe");
                         }
                         break;
                     }
@@ -190,7 +190,7 @@ pub fn start_server(on_message: impl Fn(Message) + Send + 'static) -> io::Result
                 }
                 match parse(&message) {
                     Ok(m) => on_message(m),
-                    Err(e) => tracing::warn!(error = %e, "mensagem inválida no pipe"),
+                    Err(e) => tracing::warn!(error = %e, "invalid message on the pipe"),
                 }
             }
         })?;
@@ -199,7 +199,7 @@ pub fn start_server(on_message: impl Fn(Message) + Send + 'static) -> io::Result
 
 #[cfg(not(windows))]
 pub fn start_server(_on_message: impl Fn(Message) + Send + 'static) -> io::Result<Server> {
-    Err(io::Error::other("named pipe só existe no Windows"))
+    Err(io::Error::other("named pipes only exist on Windows"))
 }
 
 #[cfg(test)]
@@ -219,14 +219,14 @@ mod tests {
         );
         assert_eq!(parse(text.as_bytes()), Ok(m));
         assert_eq!(parse(br#"{"cmd":"show"}"#), Ok(Message::Show));
-        assert!(parse(b"lixo").is_err());
+        assert!(parse(b"garbage").is_err());
     }
 
     #[cfg(windows)]
     #[test]
     fn pipe_delivers_messages_and_blocks_second_server() {
         // Dedicated name so it does not collide with a running app.
-        std::env::set_var("USERNAME", format!("teste{}", std::process::id()));
+        std::env::set_var("USERNAME", format!("test{}", std::process::id()));
         let (tx, rx) = std::sync::mpsc::channel();
         assert!(matches!(
             start_server(move |m| tx.send(m).unwrap()).unwrap(),
@@ -262,7 +262,7 @@ mod tests {
         for i in 0..100 {
             assert!(
                 rx.recv_timeout(Duration::from_secs(2)).is_ok(),
-                "faltou a mensagem {i}"
+                "message {i} is missing"
             );
         }
     }

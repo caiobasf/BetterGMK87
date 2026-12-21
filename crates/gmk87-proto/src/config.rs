@@ -1,4 +1,4 @@
-//! 48-byte config and 37-byte info block (PROTOCOLO.md §4.2 and §6).
+//! 48-byte config and 37-byte info block (PROTOCOL.md §4.2 and §6).
 
 use std::fmt;
 use std::str::FromStr;
@@ -64,7 +64,7 @@ impl DisplayMode {
 
     pub const fn label(self) -> &'static str {
         match self {
-            Self::Clock => "relógio",
+            Self::Clock => "clock",
             Self::Slot0 => "slot 0",
             Self::Slot1 => "slot 1",
         }
@@ -82,11 +82,11 @@ impl FromStr for DisplayMode {
 
     fn from_str(s: &str) -> Result<Self> {
         match s.trim().to_lowercase().as_str() {
-            "0" | "clock" | "relogio" | "relógio" => Ok(Self::Clock),
+            "0" | "clock" => Ok(Self::Clock),
             "1" | "slot0" => Ok(Self::Slot0),
             "2" | "slot1" => Ok(Self::Slot1),
             other => Err(Error::InvalidValue(format!(
-                "modo de tela '{other}' (use 0/clock, 1/slot0 ou 2/slot1)"
+                "display mode '{other}' (use 0/clock, 1/slot0 or 2/slot1)"
             ))),
         }
     }
@@ -147,7 +147,7 @@ impl Config {
     }
 
     /// Shows any span of the `total` frames already written, changing only the counts and the
-    /// mode (PROTOCOLO.md §7.1). Does not upload images.
+    /// mode (PROTOCOL.md §7.1). Does not upload images.
     pub fn set_window(&mut self, window: Window, total: u8) -> Result<()> {
         let (slot0, slot1) = window.counts(total)?;
         self.set_frame_counts(slot0, slot1);
@@ -169,7 +169,7 @@ impl Config {
     pub fn set_frame_delay_ms(&mut self, ms: u16) -> Result<()> {
         if ms < MIN_FRAME_DELAY_MS {
             return Err(Error::InvalidValue(format!(
-                "delay de {ms} ms (mínimo {MIN_FRAME_DELAY_MS} ms)"
+                "delay of {ms} ms (minimum {MIN_FRAME_DELAY_MS} ms)"
             )));
         }
         self.bytes[offset::FRAME_DELAY..offset::FRAME_DELAY + 2].copy_from_slice(&ms.to_le_bytes());
@@ -254,7 +254,7 @@ impl Window {
         // Both slots need at least 1 frame, and nothing can go past what was written.
         if self.len == 0 || end > u16::from(total) || self.len == total {
             return Err(Error::InvalidValue(format!(
-                "trecho de quadros inválido: {} a partir de {} (gravados: {total})",
+                "invalid frame range: {} starting at {} (written: {total})",
                 self.len, self.start
             )));
         }
@@ -392,7 +392,7 @@ mod tests {
                 offset::FRAME_DELAY + 1,
             ];
             if !touched.contains(&i) {
-                assert_eq!(c.byte(i), original.byte(i), "byte {i} mudou");
+                assert_eq!(c.byte(i), original.byte(i), "byte {i} changed");
             }
         }
         assert_eq!(c.display_mode(), Some(DisplayMode::Slot1));
@@ -412,7 +412,7 @@ mod tests {
         for (s, m) in [
             ("0", DisplayMode::Clock),
             ("clock", DisplayMode::Clock),
-            ("Relógio", DisplayMode::Clock),
+            ("Clock", DisplayMode::Clock),
             ("1", DisplayMode::Slot0),
             ("slot0", DisplayMode::Slot0),
             ("2", DisplayMode::Slot1),

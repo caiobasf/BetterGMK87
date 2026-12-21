@@ -63,7 +63,7 @@ impl Library {
                 return;
             }
             Err(e) => {
-                self.error = Some(tr!("não deu para ler a biblioteca: {error}", error = e));
+                self.error = Some(tr!("couldn't read the library: {error}", error = e));
                 return;
             }
         };
@@ -85,7 +85,7 @@ impl Library {
         let stem = source
             .file_stem()
             .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "imagem".into());
+            .unwrap_or_else(|| "image".into());
         let ext = source
             .extension()
             .map(|e| e.to_string_lossy().to_lowercase())

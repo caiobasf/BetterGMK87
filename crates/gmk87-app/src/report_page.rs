@@ -18,31 +18,31 @@ impl GmkApp {
             Conn::Project {
                 version, wireless, ..
             } => tr!(
-                "projeto v{version} ({link})",
+                "project v{version} ({link})",
                 version = version,
-                link = if *wireless { "2.4 GHz" } else { t("cabo") }
+                link = if *wireless { "2.4 GHz" } else { t("cable") }
             ),
-            Conn::Connected => t("de fábrica (cabo)").into(),
-            Conn::Simulated => t("simulado").into(),
-            _ => t("nenhum").into(),
+            Conn::Connected => t("factory (cable)").into(),
+            Conn::Simulated => t("simulated").into(),
+            _ => t("none").into(),
         };
         let device = self.settings.device.map_or_else(
-            || t("automático").to_string(),
+            || t("automatic").to_string(),
             |d| format!("{:04X}:{:04X}", d.vendor_id, d.product_id),
         );
         [
             tr!(
-                "App: gmk87-claude {versao}",
-                versao = env!("CARGO_PKG_VERSION")
+                "App: gmk87-claude {version}",
+                version = env!("CARGO_PKG_VERSION")
             ),
             tr!(
-                "Sistema: {os} {arch}",
+                "System: {os} {arch}",
                 os = std::env::consts::OS,
                 arch = std::env::consts::ARCH
             ),
-            tr!("Conexão: {conn}", conn = conn),
+            tr!("Connection: {conn}", conn = conn),
             tr!("Firmware: {firmware}", firmware = firmware),
-            tr!("Aparelho: {device}", device = device),
+            tr!("Device: {device}", device = device),
         ]
         .join("\n")
     }
@@ -50,8 +50,8 @@ impl GmkApp {
     pub fn report_page(&mut self, ui: &mut egui::Ui) {
         theme::section(
             ui,
-            t("O que aconteceu?"),
-            t("o que você fez, o que esperava e o que viu"),
+            t("What happened?"),
+            t("what you did, what you expected and what you saw"),
         );
         theme::card().show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -60,7 +60,7 @@ impl GmkApp {
                     .desired_width(f32::INFINITY)
                     .desired_rows(7)
                     .hint_text(t(
-                        "Ex.: ao enviar duas telas pelo 2.4 GHz, a barra parou em 40%…",
+                        "E.g. when sending two screens over 2.4 GHz, the bar stopped at 40%…",
                     )),
             );
         });
@@ -68,8 +68,8 @@ impl GmkApp {
         ui.add_space(14.0);
         theme::section(
             ui,
-            t("Vai junto"),
-            t("nada pessoal: só versões e o estado da conexão"),
+            t("Included"),
+            t("nothing personal: only versions and the connection state"),
         );
         let info = self.diagnostics();
         theme::row().show(ui, |ui| {
@@ -81,7 +81,7 @@ impl GmkApp {
         let body = format!(
             "{}\n\n---\n{info}\n\n{}",
             self.report_text.trim(),
-            t("(anexe o log de hoje, da pasta de logs do app)")
+            t("(attach today's log, from the app's logs folder)")
         );
         ui.horizontal(|ui| {
             let title = self
@@ -93,9 +93,9 @@ impl GmkApp {
                 .take(80)
                 .collect::<String>();
             if ui
-                .add(theme::primary(t("Abrir no GitHub")))
+                .add(theme::primary(t("Open on GitHub")))
                 .on_hover_text(t(
-                    "Abre a página de novo problema do projeto, já preenchida",
+                    "Opens the project's new issue page, already filled in",
                 ))
                 .clicked()
             {
@@ -105,15 +105,15 @@ impl GmkApp {
                     encode(&body)
                 );
                 if let Err(e) = std::process::Command::new("explorer").arg(&url).spawn() {
-                    tracing::warn!(error = %e, "não abriu o navegador");
+                    tracing::warn!(error = %e, "could not open the browser");
                 }
             }
-            if ui.button(t("Copiar texto")).clicked() {
+            if ui.button(t("Copy text")).clicked() {
                 ui.ctx().copy_text(body.clone());
             }
             if ui
-                .button(t("Abrir pasta de logs"))
-                .on_hover_text(t("O log do dia ajuda muito: anexe-o ao relato"))
+                .button(t("Open logs folder"))
+                .on_hover_text(t("Today's log helps a lot: attach it to your report"))
                 .clicked()
             {
                 let dir = crate::logging::log_dir();

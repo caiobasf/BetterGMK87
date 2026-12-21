@@ -30,19 +30,19 @@ impl Direction {
             Self::Horizontal => "Horizontal",
             Self::Vertical => "Vertical",
             Self::Diagonal => "Diagonal",
-            Self::Center => "Do centro",
+            Self::Center => "From center",
         }
     }
 }
 
 /// Preset gradients. The rainbow passes through all the colors.
 pub const PRESETS: [(&str, &[Rgb]); 6] = [
-    ("Arco-íris", &[]),
-    ("Pôr do sol", &[[255, 96, 0], [255, 0, 96], [128, 0, 255]]),
-    ("Oceano", &[[0, 255, 200], [0, 120, 255], [80, 0, 255]]),
-    ("Fogo", &[[255, 0, 0], [255, 96, 0], [255, 220, 0]]),
+    ("Rainbow", &[]),
+    ("Sunset", &[[255, 96, 0], [255, 0, 96], [128, 0, 255]]),
+    ("Ocean", &[[0, 255, 200], [0, 120, 255], [80, 0, 255]]),
+    ("Fire", &[[255, 0, 0], [255, 96, 0], [255, 220, 0]]),
     ("Aurora", &[[0, 255, 80], [0, 230, 255], [180, 0, 255]]),
-    ("Doce", &[[255, 80, 200], [160, 120, 255], [80, 220, 255]]),
+    ("Candy", &[[255, 80, 200], [160, 120, 255], [80, 220, 255]]),
 ];
 
 /// Tool settings; saved for next time.
@@ -73,12 +73,12 @@ pub const RAINBOW_STOPS: [Rgb; 6] = [
 
 /// Presets for the animated wave: all of them loop (the last color blends back into the first).
 pub const WAVE_PRESETS: [(&str, &[Rgb]); 6] = [
-    ("Arco-íris", &RAINBOW_STOPS),
-    ("Pôr do sol", &[[255, 96, 0], [255, 0, 96], [128, 0, 255]]),
-    ("Oceano", &[[0, 255, 200], [0, 120, 255], [80, 0, 255]]),
-    ("Fogo", &[[255, 0, 0], [255, 96, 0], [255, 220, 0]]),
+    ("Rainbow", &RAINBOW_STOPS),
+    ("Sunset", &[[255, 96, 0], [255, 0, 96], [128, 0, 255]]),
+    ("Ocean", &[[0, 255, 200], [0, 120, 255], [80, 0, 255]]),
+    ("Fire", &[[255, 0, 0], [255, 96, 0], [255, 220, 0]]),
     ("Aurora", &[[0, 255, 80], [0, 230, 255], [180, 0, 255]]),
-    ("Doce", &[[255, 80, 200], [160, 120, 255], [80, 220, 255]]),
+    ("Candy", &[[255, 80, 200], [160, 120, 255], [80, 220, 255]]),
 ];
 
 impl Default for Gradient {
@@ -228,7 +228,7 @@ mod tests {
         assert_eq!(
             one.at_loop(0.0),
             [255, 0, 0],
-            "com uma cor só, usa o arco-íris"
+            "with a single color, it uses the rainbow"
         );
     }
 

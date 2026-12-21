@@ -1,5 +1,5 @@
 //! The keyboard's own clock, customized: starts from the copy of the stock graphics
-//! (`backup/desenhos-originais/sistema_000000.bin`), swaps the palette of every graphic and, if
+//! (`backup/original-artwork/system_000000.bin`), swaps the palette of every graphic and, if
 //! the user wants, redraws the digits. Sizes stay the same as the originals, so the firmware
 //! keeps composing the screen the same way.
 //!
@@ -25,7 +25,7 @@ const ORIGINAL: Palette = Palette {
 };
 
 /// Where the clock graphics sit in the copy (header offset). Checked against the copy taken
-/// from the real keyboard (`docs/PESQUISA_HARDWARE.md`).
+/// from the real keyboard (`docs/HARDWARE_RESEARCH.md`).
 mod map {
     pub const BACKGROUND: usize = 0x00000;
     /// Connection icons (2.4G, BT1–3, cable, empty), 88×32 in the corner.
@@ -66,7 +66,7 @@ pub struct Palette {
 pub const PALETTES: [(&str, Palette); 8] = [
     ("Original", ORIGINAL),
     (
-        "Grafite",
+        "Graphite",
         Palette {
             background: [22, 22, 24],
             foreground: [240, 240, 240],
@@ -75,7 +75,7 @@ pub const PALETTES: [(&str, Palette); 8] = [
         },
     ),
     (
-        "Âmbar",
+        "Amber",
         Palette {
             background: [12, 7, 0],
             foreground: [255, 176, 0],
@@ -93,7 +93,7 @@ pub const PALETTES: [(&str, Palette); 8] = [
         },
     ),
     (
-        "Meia-noite",
+        "Midnight",
         Palette {
             background: [12, 16, 50],
             foreground: [175, 205, 255],
@@ -102,7 +102,7 @@ pub const PALETTES: [(&str, Palette); 8] = [
         },
     ),
     (
-        "Vinho",
+        "Wine",
         Palette {
             background: [62, 10, 34],
             foreground: [255, 196, 226],
@@ -111,7 +111,7 @@ pub const PALETTES: [(&str, Palette); 8] = [
         },
     ),
     (
-        "Papel",
+        "Paper",
         Palette {
             background: [236, 230, 214],
             foreground: [36, 36, 42],
@@ -120,7 +120,7 @@ pub const PALETTES: [(&str, Palette); 8] = [
         },
     ),
     (
-        "Laranja",
+        "Orange",
         Palette {
             background: [255, 110, 20],
             foreground: [255, 255, 255],
@@ -157,9 +157,9 @@ impl DigitStyle {
     pub fn label(self) -> &'static str {
         match self {
             Self::Original => t("Original"),
-            Self::Outline => t("Contorno"),
-            Self::Shadow => t("Sombra"),
-            Self::Segments => t("Segmentos"),
+            Self::Outline => t("Outline"),
+            Self::Shadow => t("Shadow"),
+            Self::Segments => t("Segments"),
             Self::Pixel => t("Pixel"),
         }
     }
@@ -188,12 +188,22 @@ impl Default for ClockFace {
 /// Where the app keeps the copy of the stock graphics.
 pub fn original_path() -> PathBuf {
     crate::claude::app_dir()
+        .join("clock")
+        .join("system_original.bin")
+}
+
+/// Where earlier versions kept it (`relogio\sistema_original.bin`); still read if present.
+fn legacy_original_path() -> PathBuf {
+    crate::claude::app_dir()
         .join("relogio")
         .join("sistema_original.bin")
 }
 
 pub fn load_original() -> Option<SystemImage> {
-    SystemImage::parse(std::fs::read(original_path()).ok()?).ok()
+    let bytes = std::fs::read(original_path())
+        .or_else(|_| std::fs::read(legacy_original_path()))
+        .ok()?;
+    SystemImage::parse(bytes).ok()
 }
 
 /// Reads a copy picked by the user and stores it for next time.
@@ -201,7 +211,7 @@ pub fn import_original(from: &std::path::Path) -> Result<SystemImage, String> {
     let bytes = std::fs::read(from).map_err(|e| e.to_string())?;
     let img = SystemImage::parse(bytes.clone()).map_err(|e| e.to_string())?;
     if img.at(map::BIG).is_none() || img.at(map::MONTH).is_none() {
-        return Err(t("não parece a cópia dos desenhos do GMK87 (faltam os algarismos)").into());
+        return Err(t("doesn't look like a copy of the GMK87 drawings (the digits are missing)").into());
     }
     let to = original_path();
     if let Some(dir) = to.parent() {
@@ -509,7 +519,7 @@ mod tests {
             let n = recolor(c, &ORIGINAL);
             assert!(
                 n.iter().zip(c).all(|(a, b)| a.abs_diff(b) <= 1),
-                "{c:?} virou {n:?}"
+                "{c:?} became {n:?}"
             );
         }
     }

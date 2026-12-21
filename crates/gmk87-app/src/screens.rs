@@ -1,5 +1,5 @@
 //! Screens stored on the keyboard: one upload writes several sets of frames in sequence, and the
-//! app picks which one is shown by changing only the counts in the config (PROTOCOLO.md §7.1).
+//! app picks which one is shown by changing only the counts in the config (PROTOCOL.md §7.1).
 
 use chrono::{Local, Timelike};
 use gmk87_proto::{Config, DisplayMode, Error, Result, Window, MIN_FRAME_DELAY_MS};
@@ -67,15 +67,15 @@ impl Layout {
     pub fn label(&self, index: u8) -> String {
         let n = usize::from(index) + 1;
         match self.screens.get(usize::from(index)) {
-            Some(s) if s.name.is_empty() => tr!("Tela {n}", n = n),
+            Some(s) if s.name.is_empty() => tr!("Screen {n}", n = n),
             Some(s) => format!("{n}. {}", s.name),
-            None => tr!("Tela {n} (não gravada)", n = n),
+            None => tr!("Screen {n} (not uploaded)", n = n),
         }
     }
 
     pub fn target_label(&self, target: Target) -> String {
         match target {
-            Target::Clock => t("Relógio do teclado").into(),
+            Target::Clock => t("Keyboard clock").into(),
             Target::Screen(i) => self.label(i),
         }
     }
@@ -161,7 +161,7 @@ impl Layout {
     pub fn apply(&self, config: &mut Config, target: Target, step: u8) -> Result<()> {
         if !self.matches(config) {
             return Err(Error::InvalidValue(
-                t("as imagens do teclado mudaram fora do app; clique em \"Ler de novo\"").into(),
+                t("the keyboard's images were changed outside the app; click \"Read again\"").into(),
             ));
         }
         self.place(config, target, step)
@@ -176,7 +176,7 @@ impl Layout {
                 let index = usize::from(i);
                 let Some(screen) = self.screens.get(index) else {
                     return Err(Error::InvalidValue(tr!(
-                        "a tela {n} não está gravada no teclado",
+                        "screen {n} isn't uploaded to the keyboard",
                         n = index + 1
                     )));
                 };

@@ -88,13 +88,13 @@ pub fn identify(port: &mut impl ViaPort) -> Result<ProjectInfo> {
 pub fn show(port: &mut impl ViaPort, config: &Config) -> Result<()> {
     let mode = config
         .display_mode()
-        .ok_or_else(|| Error::InvalidValue("modo de tela desconhecido".into()))?;
+        .ok_or_else(|| Error::InvalidValue("unknown display mode".into()))?;
     let [lo, hi] = config.frame_delay_ms().to_le_bytes();
     let (a, b) = (config.slot0_frames(), config.slot1_frames());
     let r = request(port, &[COMMAND, SHOW, mode.as_byte(), a, b, lo, hi])?;
     if r[2] != 0 {
         return Err(Error::InvalidValue(format!(
-            "o teclado recusou a tela (modo {}, quadros {a}/{b})",
+            "the keyboard refused the screen (mode {}, frames {a}/{b})",
             mode.as_byte()
         )));
     }
@@ -141,7 +141,7 @@ pub(crate) fn exchange(
             Ok(r) if r[..key] == packet[..key] => return Ok(r),
             // "Unhandled command" from the stock firmware, or a response to another program.
             _ => {
-                warn!("resposta VIA de outro pedido: {}", hex(&reply));
+                warn!("VIA reply to another request: {}", hex(&reply));
                 // Late, but from this firmware: keep waiting for the right one.
                 other |= reply.first() != Some(&COMMAND);
             }

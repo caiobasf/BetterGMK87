@@ -1,7 +1,7 @@
 //! System graphics (pages 0–3 of the image memory): clock background, digits, months,
 //! connection and battery icons. Each graphic has an 8-byte header (x0, y0, x1, y1, big-endian;
 //! size = x1−x0 by y1−y0) and RGB565 pixels with the high byte first
-//! (`docs/PESQUISA_HARDWARE.md`).
+//! (`docs/HARDWARE_RESEARCH.md`).
 //!
 //! Here we only read and change a copy in the computer's memory. Writing to the keyboard is a
 //! separate matter.
@@ -63,11 +63,11 @@ pub fn from_rgb565(v: u16) -> Rgb {
 }
 
 impl SystemImage {
-    /// Reads the copy and finds the graphics by following the headers, like `ver_desenhos.py`.
+    /// Reads the copy and finds the graphics by following the headers, like the flasher's `drawings` tool.
     pub fn parse(bytes: Vec<u8>) -> Result<Self> {
         if bytes.len() != SYSTEM_LEN {
             return Err(Error::InvalidValue(format!(
-                "cópia dos desenhos com {} bytes (esperado {SYSTEM_LEN})",
+                "drawings copy with {} bytes (expected {SYSTEM_LEN})",
                 bytes.len()
             )));
         }
@@ -98,9 +98,7 @@ impl SystemImage {
             p = d.end();
         }
         if drawings.is_empty() {
-            return Err(Error::InvalidValue(
-                "nenhum desenho encontrado na cópia".into(),
-            ));
+            return Err(Error::InvalidValue("no drawing found in the copy".into()));
         }
         Ok(Self { bytes, drawings })
     }
@@ -134,10 +132,12 @@ impl SystemImage {
             .drawings
             .iter()
             .position(|d| d.offset == offset)
-            .ok_or_else(|| Error::InvalidValue(format!("sem desenho em {offset:#x}")))?;
+            .ok_or_else(|| Error::InvalidValue(format!("no drawing at {offset:#x}")))?;
         let d = self.drawings[i];
         if usize::from(x + d.width) > DISPLAY_WIDTH || usize::from(y + d.height) > DISPLAY_HEIGHT {
-            return Err(Error::InvalidValue("desenho sairia da tela".into()));
+            return Err(Error::InvalidValue(
+                "drawing would go off the screen".into(),
+            ));
         }
         for (k, v) in [x, y, x + d.width, y + d.height].into_iter().enumerate() {
             self.bytes[offset + 2 * k..offset + 2 * k + 2].copy_from_slice(&v.to_be_bytes());
@@ -166,10 +166,10 @@ impl SystemImage {
     pub fn replace(&mut self, offset: usize, pixels: &[Rgb]) -> Result<()> {
         let d = self
             .at(offset)
-            .ok_or_else(|| Error::InvalidValue(format!("sem desenho em {offset:#x}")))?;
+            .ok_or_else(|| Error::InvalidValue(format!("no drawing at {offset:#x}")))?;
         if pixels.len() != usize::from(d.width) * usize::from(d.height) {
             return Err(Error::InvalidValue(format!(
-                "desenho {offset:#x} tem {}×{}",
+                "drawing {offset:#x} is {}x{}",
                 d.width, d.height
             )));
         }

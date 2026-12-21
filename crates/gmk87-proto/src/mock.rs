@@ -99,7 +99,7 @@ impl Transport for SimulatedKeyboard {
             Some(_) => {}
             None => {
                 return Err(Error::UnexpectedPacket(format!(
-                    "comando desconhecido 0x{cmd:02x}"
+                    "unknown command 0x{cmd:02x}"
                 )))
             }
         }
@@ -121,7 +121,7 @@ pub struct Exchange {
 
 /// Reads a text fixture: lines `OUT <64-byte hex>` and `IN <hex>`; `#` starts a comment.
 pub fn parse_fixture(text: &str) -> Result<Vec<Exchange>> {
-    let bad = |line: &str| Error::InvalidValue(format!("linha de fixture inválida: {line}"));
+    let bad = |line: &str| Error::InvalidValue(format!("invalid fixture line: {line}"));
     let decode = |s: &str, line: &str| -> Result<Vec<u8>> {
         if !s.len().is_multiple_of(2) {
             return Err(bad(line));
@@ -192,7 +192,7 @@ impl Transport for ScriptedTransport {
         self.sent += 1;
         let Some(expected) = self.script.pop_front() else {
             return Err(Error::UnexpectedPacket(format!(
-                "pacote #{index} além do fim da captura: {}",
+                "packet #{index} past the end of the capture: {}",
                 hex(packet)
             )));
         };
@@ -201,7 +201,7 @@ impl Transport for ScriptedTransport {
                 .filter(|&i| expected.out[i] != packet[i])
                 .collect();
             return Err(Error::UnexpectedPacket(format!(
-                "pacote #{index} difere nos bytes {diff:?}\n  esperado: {}\n  enviado:  {}",
+                "packet #{index} differs at bytes {diff:?}\n  expected: {}\n  sent:     {}",
                 hex(&expected.out),
                 hex(packet)
             )));

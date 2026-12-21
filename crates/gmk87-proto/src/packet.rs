@@ -1,4 +1,4 @@
-//! Building 64-byte packets and parsing 8-byte responses (PROTOCOLO.md §2–§3).
+//! Building 64-byte packets and parsing 8-byte responses (PROTOCOL.md §2–§3).
 
 use std::fmt;
 

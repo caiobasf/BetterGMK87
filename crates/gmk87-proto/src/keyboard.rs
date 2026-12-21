@@ -1,4 +1,4 @@
-//! High-level command sequences (PROTOCOLO.md §4.1).
+//! High-level command sequences (PROTOCOL.md §4.1).
 
 use std::thread;
 use std::time::{Duration, Instant};
@@ -119,12 +119,12 @@ impl<T: Transport> Keyboard<T> {
             match Response::from_bytes(&bytes) {
                 Some(resp) if resp.acknowledges(&packet) => {
                     if command == Command::BeginUpload {
-                        debug!(ms = started.elapsed().as_millis() as u64, "ACK de 0x23");
+                        debug!(ms = started.elapsed().as_millis() as u64, "ACK of 0x23");
                     }
                     return Ok(resp.data());
                 }
                 _ => warn!(
-                    "resposta descartada (esperava ACK de 0x{:02x}): {}",
+                    "reply discarded (expected ACK of 0x{:02x}): {}",
                     command.code(),
                     hex(&bytes)
                 ),
@@ -135,7 +135,7 @@ impl<T: Transport> Keyboard<T> {
     /// Reads the info block and the config, in the official app's sequence:
     /// `01`, `03`×10, `02`, `05`×13.
     pub fn read_state(&mut self) -> Result<DeviceState> {
-        debug!("lendo informações e config");
+        debug!("reading info and config");
         self.send(Command::Init, 0, &[])?;
 
         let mut info = [0u8; INFO_LEN];
@@ -160,7 +160,7 @@ impl<T: Transport> Keyboard<T> {
             info: DeviceInfo::from_bytes(info),
             config: Config::from_bytes(config),
         };
-        debug!(?state, "estado lido");
+        debug!(?state, "state read");
         Ok(state)
     }
 
@@ -172,7 +172,7 @@ impl<T: Transport> Keyboard<T> {
     /// Writes the config: `01`, `06`, `02`. Use only with a config obtained by reading.
     pub fn write_config(&mut self, config: &Config) -> Result<()> {
         self.check_writable()?;
-        debug!(?config, "gravando config");
+        debug!(?config, "writing config");
         self.send(Command::Init, 0, &[])?;
         self.send(Command::WriteConfig, 0, config.as_bytes())?;
         self.send(Command::Commit, 0, &[])?;

@@ -3,7 +3,7 @@
 //!
 //! 32-byte packets in both directions, no report ID; the response repeats the command in the
 //! first byte. Format checked against the V0111 firmware and the GMK87Control app
-//! (`docs/PESQUISA_HARDWARE.md`).
+//! (`docs/HARDWARE_RESEARCH.md`).
 
 use std::time::Duration;
 
@@ -56,7 +56,7 @@ pub fn read_backup(port: &mut impl ViaPort) -> Result<ViaBackup> {
     let layer_count = request(port, ViaRead::LayerCount, &[])?[1];
     if !(1..=8).contains(&layer_count) {
         return Err(Error::InvalidValue(format!(
-            "o teclado informou {layer_count} camadas de teclas"
+            "the keyboard reported {layer_count} key layers"
         )));
     }
     let keys = read_block(
@@ -70,7 +70,7 @@ pub fn read_backup(port: &mut impl ViaPort) -> Result<ViaBackup> {
     let macro_size = usize::from(u16::from_be_bytes([r[1], r[2]]));
     if macro_size > 4096 {
         return Err(Error::InvalidValue(format!(
-            "o teclado informou {macro_size} bytes de macros"
+            "the keyboard reported {macro_size} bytes of macros"
         )));
     }
     let macros = read_block(port, ViaRead::Macros, macro_size)?;
@@ -92,7 +92,7 @@ fn read_block(port: &mut impl ViaPort, command: ViaRead, total: usize) -> Result
         let r = request(port, command, &args)?;
         if r[1..4] != args {
             return Err(Error::UnexpectedPacket(format!(
-                "resposta VIA de outro trecho: {}",
+                "VIA reply for another span: {}",
                 hex(&r)
             )));
         }
@@ -121,7 +121,7 @@ fn request(port: &mut impl ViaPort, command: ViaRead, args: &[u8]) -> Result<[u8
         .ok_or_else(|| {
             // This also happens if another program (VIA) is using the same interface.
             Error::UnexpectedPacket(format!(
-                "resposta VIA inesperada para 0x{code:02x}: {}",
+                "unexpected VIA reply for 0x{code:02x}: {}",
                 hex(&reply)
             ))
         })?;
@@ -169,7 +169,7 @@ mod tests {
                     assert_eq!(pos / LAYER_BYTES, (pos + n - 1) / LAYER_BYTES);
                     r[4..4 + n].copy_from_slice(&self.keys[pos..pos + n]);
                 }
-                other => panic!("comando 0x{other:02x} não é de leitura"),
+                other => panic!("command 0x{other:02x} is not a read command"),
             }
             self.reply = (!self.mute).then_some(r);
             Ok(())

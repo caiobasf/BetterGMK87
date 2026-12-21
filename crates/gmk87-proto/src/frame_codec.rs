@@ -98,7 +98,7 @@ fn encode_with(
     let mut pos = 0;
     let close = |chunk: &mut Vec<u8>, start: usize, chunks: &mut Vec<(u16, [u8; CHUNK])>| {
         chunk.resize(CHUNK, FILL);
-        chunks.push((start as u16, chunk[..].try_into().expect("tamanho fixo")));
+        chunks.push((start as u16, chunk[..].try_into().expect("fixed size")));
         chunk.clear();
     };
     while pos < cur.len() {
@@ -271,7 +271,7 @@ mod tests {
                 decode_chunk(&mut ram, e.palette.as_deref(), *start, ops).unwrap();
             }
         }
-        assert!(ram == frame, "quadro diferente");
+        assert!(ram == frame, "frame differs");
         e.packets()
     }
 

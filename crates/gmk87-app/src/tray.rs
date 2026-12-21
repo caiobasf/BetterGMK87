@@ -25,8 +25,8 @@ impl Tray {
         let now = i18n::current();
         if now != self.language {
             self.language = now;
-            self.open.set_text(t("Abrir GMK87 Screen"));
-            self.exit.set_text(t("Sair"));
+            self.open.set_text(t("Open BetterGMK87"));
+            self.exit.set_text(t("Quit"));
         }
     }
 }
@@ -39,15 +39,15 @@ pub fn show_window(ctx: &egui::Context) {
     ctx.request_repaint();
 }
 
-/// Creates the icon. `quit` becomes `true` when the user chooses "Sair" (closing the window
+/// Creates the icon. `quit` becomes `true` when the user chooses "Quit" (closing the window
 /// only hides it while there is a tray icon).
 pub fn create(
     ctx: &egui::Context,
     icon: &egui::IconData,
     quit: Arc<AtomicBool>,
 ) -> Result<Tray, String> {
-    let open = MenuItem::new(t("Abrir GMK87 Screen"), true, None);
-    let exit = MenuItem::new(t("Sair"), true, None);
+    let open = MenuItem::new(t("Open BetterGMK87"), true, None);
+    let exit = MenuItem::new(t("Quit"), true, None);
     let menu = Menu::new();
     menu.append_items(&[&open, &PredefinedMenuItem::separator(), &exit])
         .map_err(|e| e.to_string())?;
@@ -55,7 +55,7 @@ pub fn create(
     let image =
         Icon::from_rgba(icon.rgba.clone(), icon.width, icon.height).map_err(|e| e.to_string())?;
     let tray = TrayIconBuilder::new()
-        .with_tooltip("GMK87 Screen")
+        .with_tooltip("BetterGMK87")
         .with_icon(image)
         .with_menu(Box::new(menu))
         .with_menu_on_left_click(false)

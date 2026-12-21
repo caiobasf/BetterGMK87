@@ -1,4 +1,4 @@
-//! Translation tables: (Portuguese, English, Simplified Chinese), one per group of pages.
+//! Translation tables: (English, Portuguese, Simplified Chinese), one per group of pages.
 
 mod keyboard;
 mod screens;

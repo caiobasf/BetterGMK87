@@ -29,9 +29,9 @@ impl ClaudeState {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Working => t("Trabalhando"),
-            Self::Waiting => t("Esperando você"),
-            Self::Idle => t("Parado"),
+            Self::Working => t("Working"),
+            Self::Waiting => t("Waiting for you"),
+            Self::Idle => t("Idle"),
         }
     }
 
@@ -55,11 +55,11 @@ impl FromStr for ClaudeState {
 
     fn from_str(s: &str) -> Result<Self, String> {
         match s.trim().to_lowercase().as_str() {
-            "working" | "trabalhando" => Ok(Self::Working),
-            "waiting" | "esperando" => Ok(Self::Waiting),
-            "idle" | "parado" => Ok(Self::Idle),
+            "working" => Ok(Self::Working),
+            "waiting" => Ok(Self::Waiting),
+            "idle" => Ok(Self::Idle),
             other => Err(format!(
-                "estado '{other}' desconhecido (use working, waiting ou idle)"
+                "unknown state '{other}' (use working, waiting or idle)"
             )),
         }
     }
@@ -97,7 +97,7 @@ impl TryFrom<String> for ScreenChoice {
                 .strip_prefix("slot")
                 .and_then(|n| n.parse().ok())
                 .map(Self::Screen)
-                .ok_or_else(|| format!("tela '{other}' desconhecida")),
+                .ok_or_else(|| format!("unknown screen '{other}'")),
         }
     }
 }
@@ -105,7 +105,7 @@ impl TryFrom<String> for ScreenChoice {
 impl ScreenChoice {
     pub fn label(self, layout: &Layout) -> String {
         match self.target() {
-            None => t("não mudar").into(),
+            None => t("don't change").into(),
             Some(t) => layout.target_label(t),
         }
     }
@@ -272,7 +272,7 @@ pub fn app_dir() -> PathBuf {
 impl AppSettings {
     fn path() -> PathBuf {
         // The simulator does not touch the real app's settings.
-        let simulated = std::env::args().any(|a| a == "--sim" || a == "--sim-ausente");
+        let simulated = std::env::args().any(|a| a == "--sim" || a == "--sim-absent");
         app_dir().join(if simulated {
             "settings-sim.json"
         } else {
@@ -285,7 +285,7 @@ impl AppSettings {
         let path = Self::path();
         let loaded = match std::fs::read_to_string(&path) {
             Ok(text) => serde_json::from_str(&text).unwrap_or_else(|e| {
-                tracing::warn!(error = %e, path = %path.display(), "configuração inválida; usando o padrão");
+                tracing::warn!(error = %e, path = %path.display(), "invalid settings; using the defaults");
                 Self::default()
             }),
             Err(_) => Self::default(),
@@ -320,11 +320,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn states_parse_in_both_languages() {
+    fn states_parse_ignoring_case_and_spaces() {
         assert_eq!("working".parse(), Ok(ClaudeState::Working));
-        assert_eq!(" Esperando ".parse(), Ok(ClaudeState::Waiting));
+        assert_eq!(" Waiting ".parse(), Ok(ClaudeState::Waiting));
         assert_eq!("IDLE".parse(), Ok(ClaudeState::Idle));
-        assert!("dormindo".parse::<ClaudeState>().is_err());
+        assert!("sleeping".parse::<ClaudeState>().is_err());
     }
 
     #[test]

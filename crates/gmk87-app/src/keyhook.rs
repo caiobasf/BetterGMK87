@@ -131,7 +131,7 @@ fn relay() -> &'static Sender<KeyEvent> {
     RELAY.get_or_init(|| {
         let (tx, rx) = mpsc::channel::<KeyEvent>();
         let spawned = std::thread::Builder::new()
-            .name("teclas-repasse".into())
+            .name("key-relay".into())
             .spawn(move || {
                 for event in rx {
                     if let Ok(mut events) = EVENTS.lock() {
@@ -144,7 +144,7 @@ fn relay() -> &'static Sender<KeyEvent> {
                 }
             });
         if let Err(e) = spawned {
-            tracing::warn!(error = %e, "sem a thread de repasse das teclas");
+            tracing::warn!(error = %e, "no key relay thread");
         }
         tx
     })
@@ -248,7 +248,7 @@ mod imp {
         if ok == 0 {
             tracing::warn!(
                 error = %std::io::Error::last_os_error(),
-                "não deu para tirar o teclado do raw input; com o app em foco o gancho pode não ouvir"
+                "could not remove the keyboard from raw input; with the app focused the hook may not hear it"
             );
         }
     }
@@ -262,7 +262,7 @@ mod imp {
         drop_raw_keyboard();
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::Builder::new()
-            .name("gancho-teclas".into())
+            .name("key-hook".into())
             .spawn(move || {
                 // SAFETY: global low-level hook, created and removed on this thread.
                 let hook = unsafe {
@@ -284,7 +284,7 @@ mod imp {
             .map_err(|e| e.to_string())?;
         let thread = rx
             .recv()
-            .map_err(|_| "a thread do gancho parou".to_string())??;
+            .map_err(|_| "the hook thread stopped".to_string())??;
         THREAD.store(thread, Ordering::Relaxed);
         Ok(())
     }
@@ -312,7 +312,7 @@ pub fn start(ctx: &egui::Context) -> Result<(), String> {
     }
     #[cfg(not(windows))]
     {
-        Err("só no Windows".into())
+        Err("only on Windows".into())
     }
 }
 
@@ -363,7 +363,7 @@ mod tests {
             }
             assert!(
                 heard.contains(&code),
-                "posição {} ({code:#x})",
+                "position {} ({code:#x})",
                 key.position
             );
         }

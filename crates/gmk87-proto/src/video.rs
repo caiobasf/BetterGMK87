@@ -1,4 +1,4 @@
-//! Video on the screen over the cable, with project firmware v6 (`firmware/remendos/video`).
+//! Video on the screen over the cable, with project firmware v6 (`firmware/patches/video`).
 //! Nothing is written: the frames only pass through the keyboard's RAM.
 //!
 //! Each 4×4-pixel block becomes two palette colors and a mask (5 bytes). Each frame sends the
@@ -264,8 +264,8 @@ mod tests {
             rounds += 1;
             assert!(rounds < 20);
         }
-        assert!(rounds > 1, "o limite de pacotes não foi respeitado");
-        assert_eq!(e.shown, frame, "duas cores por bloco cabem sem perda");
+        assert!(rounds > 1, "the packet limit was not respected");
+        assert_eq!(e.shown, frame, "two colors per block fit without loss");
     }
 
     #[test]

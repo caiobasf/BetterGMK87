@@ -44,11 +44,11 @@ fn set_display_mode_preserves_everything_else() {
     kb.set_display_mode(DisplayMode::Clock, now()).unwrap();
 
     let after = kb.transport().config;
-    assert_eq!(after[33], 0, "modo da tela");
+    assert_eq!(after[33], 0, "display mode");
     assert_eq!(
         &after[35..42],
         &[0x07, 0x31, 0x10, 0x02, 0x08, 0x12, 0x26],
-        "hora"
+        "time"
     );
     for i in (0..48).filter(|i| *i != 33 && !(35..42).contains(i)) {
         assert_eq!(after[i], CAPTURED_CONFIG[i], "byte {i} mudou");
@@ -64,10 +64,10 @@ fn never_sends_forbidden_commands() {
     kb.set_display_mode(DisplayMode::Slot0, now()).unwrap();
 
     let cmds = kb.transport().commands();
-    assert!(!cmds.contains(&0x00), "0x00 nunca pode ser enviado");
+    assert!(!cmds.contains(&0x00), "0x00 must never be sent");
     assert!(
         !cmds.contains(&Command::BeginUpload.code()),
-        "0x23 só na sessão de envio"
+        "0x23 only inside the upload session"
     );
 }
 
@@ -102,7 +102,7 @@ fn missing_ack_is_an_error_without_retry() {
     let err = kb.send(Command::Init, 0, &[]).unwrap_err();
 
     assert!(matches!(err, Error::Timeout { command: 0x01, .. }), "{err}");
-    assert_eq!(kb.transport().writes.borrow().len(), 1, "não pode reenviar");
+    assert_eq!(kb.transport().writes.borrow().len(), 1, "must not resend");
 }
 
 #[test]

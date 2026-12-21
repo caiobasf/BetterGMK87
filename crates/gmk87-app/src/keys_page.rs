@@ -105,10 +105,10 @@ impl GmkApp {
         if n > 0 {
             ui.horizontal(|ui| {
                 ui.label(match n {
-                    1 => t("1 tecla trocada").to_string(),
-                    _ => tr!("{n} teclas trocadas", n = n),
+                    1 => t("1 key changed").to_string(),
+                    _ => tr!("{n} keys changed", n = n),
                 });
-                if ui.button(t("Restaurar todas")).clicked() {
+                if ui.button(t("Restore all")).clicked() {
                     self.settings.keyboard.remaps.clear();
                     self.keyboard_dirty = true;
                 }
@@ -117,20 +117,20 @@ impl GmkApp {
         if !self.can_remap() {
             ui.horizontal(|ui| {
                 if matches!(self.conn, Conn::Project { .. }) {
-                    ui.colored_label(theme::orange(), t("As teclas ainda não foram lidas."));
-                    if ui.button(t("Ler agora")).clicked() {
+                    ui.colored_label(theme::orange(), t("The keys haven't been read yet."));
+                    if ui.button(t("Read now")).clicked() {
                         self.worker.send(Request::ReadKeys);
                     }
                 } else {
                     ui.colored_label(
                         theme::orange(),
-                        t("Trocar teclas precisa do teclado conectado, com o firmware do projeto."),
+                        t("Remapping keys needs the keyboard connected, with the project firmware."),
                     );
                 }
             });
         }
         if let Some(e) = &self.keyboard_error {
-            ui.colored_label(theme::red(), tr!("O teclado não aceitou: {e}", e = e));
+            ui.colored_label(theme::red(), tr!("The keyboard rejected it: {e}", e = e));
         }
         ui.add_space(4.0);
 
@@ -144,15 +144,15 @@ impl GmkApp {
         // The card fills the page down to the footer, like the lighting one; its content scrolls.
         crate::lights_page::full_card(ui, |ui| {
             egui::ScrollArea::vertical()
-                .id_salt("tecla_escolhida")
+                .id_salt("chosen_key")
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     let Some((position, code, is_fn, enabled)) = selected else {
-                        ui.heading(t("Clique em uma tecla"));
+                        ui.heading(t("Click a key"));
                         ui.weak(if self.keys_macros {
-                            t("Depois escolha a macro que ela vai digitar.")
+                            t("Then pick the macro it will type.")
                         } else {
-                            t("Depois clique na tecla cuja função ela vai ter. O ponto marca as teclas trocadas.")
+                            t("Then click the key whose function it should get. The dot marks remapped keys.")
                         });
                         return;
                     };
@@ -160,7 +160,7 @@ impl GmkApp {
                     if is_fn {
                         ui.add_space(8.0);
                         ui.weak(t(
-                            "A tecla Fn não pode ser trocada: sem ela, os atalhos do teclado somem.",
+                            "The Fn key can't be remapped: without it, the keyboard shortcuts disappear.",
                         ));
                     } else if enabled {
                         ui.add_space(16.0);
@@ -200,10 +200,10 @@ impl GmkApp {
     /// Macros tab: the layer the macro goes on and the 16 macros.
     fn macro_picker(&mut self, ui: &mut egui::Ui, code: u16, choice: &mut Option<u16>) {
         ui.horizontal(|ui| {
-            theme::eyebrow(ui, t("Camada"));
+            theme::eyebrow(ui, t("Layer"));
             ui.add_space(8.0);
             ui.selectable_value(&mut self.layer, 0, t("Normal"));
-            ui.selectable_value(&mut self.layer, 1, t("Com Fn"));
+            ui.selectable_value(&mut self.layer, 1, t("With Fn"));
         });
         ui.add_space(10.0);
         theme::eyebrow(ui, t("Macros"));
@@ -233,20 +233,20 @@ impl GmkApp {
     ) {
         ui.horizontal(|ui| {
             ui.heading(if position == board::KNOB {
-                t("Apertar o botão giratório").to_string()
+                t("Press the knob").to_string()
             } else {
                 let factory = keycodes::FACTORY[usize::from(position)];
-                tr!("Tecla {name}", name = keycodes::long(factory))
+                tr!("Key {name}", name = keycodes::long(factory))
             });
-            ui.label(tr!("faz: {name}", name = keycodes::long(code)));
+            ui.label(tr!("does: {name}", name = keycodes::long(code)));
             if let Some(r) = self.settings.keyboard.remap(self.layer, position) {
-                let text = tr!("Restaurar ({name})", name = keycodes::long(r.original));
+                let text = tr!("Restore ({name})", name = keycodes::long(r.original));
                 if ui.add_enabled(enabled, egui::Button::new(text)).clicked() {
                     *choice = Some(r.original);
                 }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button(t("Cancelar")).clicked() {
+                if ui.button(t("Cancel")).clicked() {
                     *cancel = true;
                 }
             });
@@ -285,11 +285,11 @@ impl GmkApp {
             return;
         }
         let hint = if self.remap_target.is_some() {
-            t("Confirme na janela que abriu.")
+            t("Confirm in the window that opened.")
         } else if self.keys_macros {
-            t("Escolha abaixo a macro que ela vai digitar.")
+            t("Pick below the macro it will type.")
         } else {
-            t("Clique no teclado acima na tecla cuja função ela vai ter, ou aperte-a no teclado de verdade.")
+            t("Click, on the keyboard above, the key whose function it should get, or press it on the real keyboard.")
         };
         ui.vertical_centered(|ui| ui.weak(hint));
     }
@@ -302,29 +302,29 @@ impl GmkApp {
         let current = self.key_code(self.layer, position);
         let factory = keycodes::FACTORY[usize::from(position)];
         let from = if position == board::KNOB {
-            t("o botão giratório").to_string()
+            t("the rotary knob").to_string()
         } else {
-            tr!("a tecla {name}", name = keycodes::long(factory))
+            tr!("the {name} key", name = keycodes::long(factory))
         };
         let mut answer = None;
-        let modal = egui::Modal::new(egui::Id::unique("confirmar_remapeamento")).show(ctx, |ui| {
+        let modal = egui::Modal::new(egui::Id::unique("confirm_remap")).show(ctx, |ui| {
             ui.set_width(380.0);
-            ui.heading(t("Remapear esta tecla?"));
+            ui.heading(t("Remap this key?"));
             ui.add_space(6.0);
             ui.label(tr!(
-                "Fazer {from} passar a ser {to}?",
+                "Make {from} become {to}?",
                 from = from,
                 to = keycodes::long(target)
             ));
             if self.layer == 1 {
-                ui.weak(t("Vale só com a tecla Fn apertada."));
+                ui.weak(t("Only applies while Fn is held."));
             }
             ui.add_space(10.0);
             ui.horizontal(|ui| {
-                if ui.add(theme::primary(t("Remapear"))).clicked() {
+                if ui.add(theme::primary(t("Remap"))).clicked() {
                     answer = Some(true);
                 }
-                if ui.button(t("Cancelar")).clicked() {
+                if ui.button(t("Cancel")).clicked() {
                     answer = Some(false);
                 }
             });
@@ -358,7 +358,7 @@ impl GmkApp {
         theme::section(
             ui,
             t("Macros"),
-            t("cada uma digita um texto; ponha \"Macro N\" numa tecla, na página Remapeamento"),
+            t("each one types a text; put \"Macro N\" on a key, in the Remapping page"),
         );
         let editable = self.can_edit_macros();
         let decoded = macros::decode(self.macro_buffer.as_deref().unwrap_or(&[]));
@@ -372,7 +372,7 @@ impl GmkApp {
                             .iter()
                             .map(|p| match p {
                                 Part::Text(t) => t.clone(),
-                                Part::Action(_) => "[ação]".into(),
+                                Part::Action(_) => "[action]".into(),
                             })
                             .collect();
                         (text, only_text)
@@ -386,8 +386,7 @@ impl GmkApp {
             if !editable {
                 ui.colored_label(
                     theme::orange(),
-                    t("Editar macros precisa do firmware do projeto v8. As teclas de macro tocam o \
-                     que está gravado no teclado."),
+                    t("Editing macros needs project firmware v8. Macro keys play what is saved on the keyboard."),
                 );
             }
             let Some(drafts) = self.macro_drafts.as_mut() else {
@@ -402,13 +401,13 @@ impl GmkApp {
                         ui.horizontal(|ui| {
                             let edit = egui::TextEdit::singleline(text)
                                 .desired_width(360.0)
-                                .hint_text(t("vazia"));
+                                .hint_text(t("empty"));
                             ui.add_enabled(editable && *free, edit);
                             if !*free
                                 && ui
-                                    .add_enabled(editable, egui::Button::new(t("Trocar por texto")))
+                                    .add_enabled(editable, egui::Button::new(t("Replace with text")))
                                     .on_hover_text(t(
-                                        "Esta tem ações além de texto (teclas apertadas, esperas)",
+                                        "This one has actions besides text (key presses, waits)",
                                     ))
                                     .clicked()
                             {
@@ -424,12 +423,12 @@ impl GmkApp {
                 write = ui
                     .add_enabled(
                         editable && self.busy.is_none(),
-                        theme::primary(t("Gravar macros")),
+                        theme::primary(t("Save macros")),
                     )
                     .clicked();
                 ui.label(
                     RichText::new(t(
-                        "Só letras sem acento, números e sinais do teclado americano.",
+                        "Only unaccented letters, numbers and US keyboard symbols.",
                     ))
                     .small()
                     .color(theme::muted()),
@@ -485,7 +484,7 @@ impl GmkApp {
                 });
             }
             let off = code == keycodes::NONE;
-            if ui.selectable_label(off, t("Desligar esta tecla")).clicked() {
+            if ui.selectable_label(off, t("Disable this key")).clicked() {
                 *choice = Some(keycodes::NONE);
             }
         }

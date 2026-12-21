@@ -106,7 +106,7 @@ mod tests {
         assert_eq!(
             (out[1], out[2]),
             ([255, 0, 0], [0, 0, 255]),
-            "tecla apagada deixa passar"
+            "an off key lets the layer below through"
         );
     }
 

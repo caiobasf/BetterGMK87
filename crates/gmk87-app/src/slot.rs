@@ -190,7 +190,7 @@ impl Slot {
             }
             Err(mpsc::TryRecvError::Empty) => {}
             Err(mpsc::TryRecvError::Disconnected) => {
-                self.error = Some("o carregamento parou sem resposta".into());
+                self.error = Some("loading stopped without an answer".into());
                 self.pending = None;
             }
         }

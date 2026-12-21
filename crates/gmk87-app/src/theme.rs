@@ -27,9 +27,9 @@ impl ThemeMode {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Dark => crate::i18n::t("Escuro"),
-            Self::Light => crate::i18n::t("Claro"),
-            Self::System => crate::i18n::t("Do Windows"),
+            Self::Dark => crate::i18n::t("Dark"),
+            Self::Light => crate::i18n::t("Light"),
+            Self::System => crate::i18n::t("Same as Windows"),
         }
     }
 }
@@ -56,11 +56,11 @@ impl Accent {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Orange => crate::i18n::t("Laranja"),
-            Self::Blue => crate::i18n::t("Azul"),
-            Self::Green => crate::i18n::t("Verde"),
-            Self::Violet => crate::i18n::t("Violeta"),
-            Self::Rose => crate::i18n::t("Rosa"),
+            Self::Orange => crate::i18n::t("Orange"),
+            Self::Blue => crate::i18n::t("Blue"),
+            Self::Green => crate::i18n::t("Green"),
+            Self::Violet => crate::i18n::t("Violet"),
+            Self::Rose => crate::i18n::t("Pink"),
         }
     }
 
@@ -272,7 +272,7 @@ pub fn sync(ctx: &egui::Context, look: Appearance) {
 
 /// Font for captions and titles (Bahnschrift, similar to the key legends).
 pub fn legend(size: f32) -> FontId {
-    FontId::new(size, FontFamily::Name("legenda".into()))
+    FontId::new(size, FontFamily::Name("legend".into()))
 }
 
 /// Uses the Windows fonts if they exist; without them, egui's default stays.
@@ -291,7 +291,7 @@ fn fonts(cjk: bool) -> FontDefinitions {
         }
         list
     };
-    let mut text = family("texto", "segoeui.ttf");
+    let mut text = family("text", "segoeui.ttf");
     let mut legend = family("bahn", "bahnschrift.ttf");
     // Chinese: Microsoft YaHei, as a fallback behind the others (only loaded if the language needs it).
     if cjk {
@@ -306,7 +306,7 @@ fn fonts(cjk: bool) -> FontDefinitions {
     fonts.families.insert(FontFamily::Proportional, text);
     fonts
         .families
-        .insert(FontFamily::Name("legenda".into()), legend);
+        .insert(FontFamily::Name("legend".into()), legend);
     fonts
 }
 

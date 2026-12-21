@@ -34,7 +34,7 @@ impl Profile {
         self.keyboard
             .visible()
             .next()
-            .map_or(t("Apagado"), |a| crate::lights_page::effect_name(a.effect))
+            .map_or(t("Off"), |a| crate::lights_page::effect_name(a.effect))
     }
 }
 
@@ -43,17 +43,17 @@ fn stamp() -> String {
     chrono::Local::now().format("%d/%m/%Y %H:%M").to_string()
 }
 
-/// A name not yet in the list: "Perfil 1", "Perfil 2"...
+/// A name not yet in the list: "Profile 1", "Profile 2"...
 fn free_name(list: &[Profile]) -> String {
     (1..)
-        .map(|n| tr!("Perfil {n}", n = n))
+        .map(|n| tr!("Profile {n}", n = n))
         .find(|name| list.iter().all(|p| &p.name != name))
         .unwrap_or_default()
 }
 
 impl AppSettings {
     /// Saves the current lights and keys into the profile in use. With none yet, the first real
-    /// edit (`may_create`) makes "Perfil N", so nothing is ever lost.
+    /// edit (`may_create`) makes "Profile N", so nothing is ever lost.
     pub fn sync_profile(&mut self, may_create: bool) {
         let active = self
             .profile
@@ -94,21 +94,21 @@ impl GmkApp {
         }
         theme::card().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            theme::eyebrow(ui, t("Novo perfil"));
+            theme::eyebrow(ui, t("New profile"));
             ui.horizontal(|ui| {
                 ui.add(
                     egui::TextEdit::singleline(&mut self.profile_name)
                         .desired_width(260.0)
-                        .hint_text(t("Nome do perfil")),
+                        .hint_text(t("Profile name")),
                 );
                 let name = self.profile_name.trim().to_string();
                 let taken = self.settings.profiles.iter().any(|p| p.name == name);
                 if ui
                     .add_enabled(
                         !name.is_empty() && !taken,
-                        theme::primary(t("Novo perfil a partir do atual")),
+                        theme::primary(t("New profile from the current settings")),
                     )
-                    .on_disabled_hover_text(t("Escolha um nome que ainda não existe"))
+                    .on_disabled_hover_text(t("Pick a name that does not exist yet"))
                     .clicked()
                 {
                     let profile = Profile::new(name.clone(), &self.settings.keyboard);
@@ -117,14 +117,13 @@ impl GmkApp {
                     self.profile_name.clear();
                     self.save_settings();
                 }
-                if ui.button(t("Importar…")).clicked() {
+                if ui.button(t("Import…")).clicked() {
                     self.import_profile();
                 }
             });
             ui.label(
                 RichText::new(t(
-                    "Um perfil guarda as luzes, o LED lateral e as teclas trocadas. As telas e as \
-                     macros ficam no teclado e não mudam ao trocar de perfil.",
+                    "A profile stores the lights, the side LED and the remapped keys. The screens and macros stay on the keyboard and do not change when you switch profiles.",
                 ))
                 .small()
                 .color(theme::muted()),
@@ -138,11 +137,10 @@ impl GmkApp {
         if self.settings.profiles.is_empty() {
             ui.add_space(30.0);
             ui.vertical_centered(|ui| {
-                ui.label(RichText::new(t("Nenhum perfil ainda")).font(theme::legend(22.0)));
+                ui.label(RichText::new(t("No profiles yet")).font(theme::legend(22.0)));
                 ui.label(
                     RichText::new(t(
-                        "Deixe as luzes e as teclas como quiser e salve aqui. Depois é só um \
-                         clique para voltar a elas.",
+                        "Set the lights and keys the way you like and save them here. Later, one click brings them back.",
                     ))
                     .color(theme::muted()),
                 );
@@ -188,12 +186,12 @@ impl GmkApp {
         let mut apply = None;
         let mut new = false;
         ui.horizontal(|ui| {
-            theme::eyebrow(ui, t("Perfil"));
+            theme::eyebrow(ui, t("Profile"));
             let current = self.settings.profile.clone();
             let text = current
                 .clone()
-                .unwrap_or_else(|| t("Novo (criado na primeira edição)").to_string());
-            egui::ComboBox::from_id_salt("perfil_rodape")
+                .unwrap_or_else(|| t("New (created on the first edit)").to_string());
+            egui::ComboBox::from_id_salt("profile_footer")
                 .selected_text(text)
                 .width(220.0)
                 .show_ui(ui, |ui| {
@@ -205,9 +203,9 @@ impl GmkApp {
                     }
                 });
             if ui
-                .button(t("+ Novo"))
+                .button(t("+ New"))
                 .on_hover_text(t(
-                    "Cria um perfil com os ajustes de agora e passa a editá-lo",
+                    "Creates a profile from the current settings and edits it from now on",
                 ))
                 .clicked()
             {
@@ -248,10 +246,10 @@ impl GmkApp {
         frame.show(ui, |ui| {
             ui.set_width(width - 36.0);
             ui.horizontal(|ui| {
-                theme::eyebrow(ui, t("Perfil"));
+                theme::eyebrow(ui, t("Profile"));
                 if active {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        theme::chip(ui, t("em uso"), theme::accent());
+                        theme::chip(ui, t("in use"), theme::accent());
                     });
                 }
             });
@@ -272,7 +270,7 @@ impl GmkApp {
                         .sense(egui::Sense::click()),
                 );
                 if name
-                    .on_hover_text(t("Clique duas vezes para renomear"))
+                    .on_hover_text(t("Double-click to rename"))
                     .double_clicked()
                 {
                     self.profile_rename = Some(i);
@@ -280,7 +278,7 @@ impl GmkApp {
                 }
             }
             ui.label(
-                RichText::new(tr!("salvo em {data}", data = profile.saved))
+                RichText::new(tr!("saved on {data}", data = profile.saved))
                     .small()
                     .color(theme::muted()),
             );
@@ -290,37 +288,37 @@ impl GmkApp {
                 theme::chip(ui, profile.effect(), theme::muted());
                 let n = profile.keyboard.remaps.len();
                 let keys = match n {
-                    0 => t("teclas originais").to_string(),
-                    1 => t("1 tecla trocada").to_string(),
-                    _ => tr!("{n} teclas trocadas", n = n),
+                    0 => t("original keys").to_string(),
+                    1 => t("1 key changed").to_string(),
+                    _ => tr!("{n} keys changed", n = n),
                 };
                 theme::chip(ui, &keys, theme::muted());
             });
             ui.add_space(10.0);
             ui.horizontal(|ui| {
                 if ui
-                    .add_enabled(!active, theme::primary(t("Aplicar")))
+                    .add_enabled(!active, theme::primary(t("Apply")))
                     .clicked()
                 {
                     action = Some(Action::Apply(i));
                 }
                 if ui
-                    .button(t("Atualizar"))
-                    .on_hover_text(t("Troca o que está guardado pelos ajustes de agora"))
+                    .button(t("Refresh"))
+                    .on_hover_text(t("Replaces what is saved with the current settings"))
                     .clicked()
                 {
                     action = Some(Action::Overwrite(i));
                 }
                 ui.menu_button("···", |ui| {
-                    if ui.button(t("Renomear")).clicked() {
+                    if ui.button(t("Rename")).clicked() {
                         self.profile_rename = Some(i);
                         self.profile_rename_text = profile.name.clone();
                     }
-                    if ui.button(t("Exportar…")).clicked() {
+                    if ui.button(t("Export…")).clicked() {
                         action = Some(Action::Export(i));
                     }
                     if ui
-                        .button(RichText::new(t("Excluir")).color(red()))
+                        .button(RichText::new(t("Delete")).color(red()))
                         .clicked()
                     {
                         action = Some(Action::Delete(i));
@@ -346,7 +344,7 @@ impl GmkApp {
                 self.keyboard_dirty = true;
                 self.profile_note = Some(Message {
                     ok: true,
-                    text: tr!("Perfil \"{nome}\" aplicado.", nome = p.name),
+                    text: tr!("Profile \"{name}\" applied.", name = p.name),
                 });
             }
             Action::Overwrite(i) => {
@@ -379,7 +377,7 @@ impl GmkApp {
                     return;
                 };
                 if let Some(file) = rfd::FileDialog::new()
-                    .add_filter(t("Perfil do GMK87"), &["json"])
+                    .add_filter(t("GMK87 profile"), &["json"])
                     .set_file_name(format!("{}.json", p.name))
                     .save_file()
                 {
@@ -389,11 +387,11 @@ impl GmkApp {
                     self.profile_note = Some(match result {
                         Ok(()) => Message {
                             ok: true,
-                            text: tr!("Perfil salvo em {arquivo}.", arquivo = file.display()),
+                            text: tr!("Profile saved to {file}.", file = file.display()),
                         },
                         Err(e) => Message {
                             ok: false,
-                            text: tr!("Não deu para exportar: {erro}", erro = e),
+                            text: tr!("Could not export: {error}", error = e),
                         },
                     });
                 }
@@ -413,7 +411,7 @@ impl GmkApp {
 
     fn import_profile(&mut self) {
         let Some(file) = rfd::FileDialog::new()
-            .add_filter(t("Perfil do GMK87"), &["json"])
+            .add_filter(t("GMK87 profile"), &["json"])
             .pick_file()
         else {
             return;
@@ -425,16 +423,16 @@ impl GmkApp {
             Ok(mut p) => {
                 p.keyboard.migrate_layers();
                 if self.settings.profiles.iter().any(|o| o.name == p.name) {
-                    p.name = tr!("{nome} (importado)", nome = p.name);
+                    p.name = tr!("{name} (imported)", name = p.name);
                 }
-                let text = tr!("Perfil \"{nome}\" importado.", nome = p.name);
+                let text = tr!("Profile \"{name}\" imported.", name = p.name);
                 self.settings.profiles.push(p);
                 self.save_settings();
                 Message { ok: true, text }
             }
             Err(e) => Message {
                 ok: false,
-                text: tr!("Arquivo recusado: {erro}", erro = e),
+                text: tr!("File rejected: {error}", error = e),
             },
         });
     }
@@ -450,7 +448,7 @@ mod tests {
         s.sync_profile(false);
         assert!(
             s.profiles.is_empty(),
-            "sem edição nas páginas, nada é criado"
+            "without edits on the pages, nothing is created"
         );
         s.keyboard.brightness = 2;
         s.sync_profile(true);
@@ -465,7 +463,7 @@ mod tests {
     #[test]
     fn a_deleted_profile_is_not_recreated_outside_the_edit_pages() {
         let mut s = AppSettings {
-            profile: Some("sumiu".into()),
+            profile: Some("vanished".into()),
             ..AppSettings::default()
         };
         s.sync_profile(false);

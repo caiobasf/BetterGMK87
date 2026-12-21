@@ -157,7 +157,7 @@ impl GmkApp {
             .iter_mut()
             .zip(frame_budgets(&sizes, self.auto_reduce))
         {
-            d.slot.prepare(budget, ctx, &format!("tela{}", d.id));
+            d.slot.prepare(budget, ctx, &format!("screen{}", d.id));
         }
         let sum: usize = self.drafts.iter().map(|d| d.slot.frames()).sum();
         sum + usize::from(self.drafts.len() == 1)
@@ -169,7 +169,7 @@ impl GmkApp {
             self.message = Some(Message {
                 ok: false,
                 text: tr!(
-                    "O teclado guarda no máximo {max} quadros.",
+                    "The keyboard holds at most {max} frames.",
                     max = MAX_TOTAL_FRAMES
                 ),
             });
@@ -221,7 +221,7 @@ impl GmkApp {
             self.message = Some(Message {
                 ok: false,
                 text: tr!(
-                    "Formato não suportado: {names} (use {formats})",
+                    "Unsupported format: {names} (use {formats})",
                     names = names.join(", "),
                     formats = library::EXTENSIONS.join(", ")
                 ),
@@ -254,11 +254,11 @@ impl GmkApp {
         self.message = Some(match self.library.add(path) {
             Ok(target) => Message {
                 ok: true,
-                text: tr!("Salvo na biblioteca: {name}", name = file_name(&target)),
+                text: tr!("Saved to the library: {name}", name = file_name(&target)),
             },
             Err(e) => Message {
                 ok: false,
-                text: tr!("Não deu para salvar na biblioteca: {error}", error = e),
+                text: tr!("Couldn't save to the library: {error}", error = e),
             },
         });
     }
@@ -267,19 +267,19 @@ impl GmkApp {
         let busy = self.busy.is_some();
         ui.horizontal_wrapped(|ui| {
             if ui
-                .add_enabled(!busy, egui::Button::new(t("+ Adicionar imagens ou GIFs…")))
+                .add_enabled(!busy, egui::Button::new(t("+ Add images or GIFs…")))
                 .clicked()
             {
                 let files = rfd::FileDialog::new()
-                    .set_title(t("Imagens para o teclado"))
-                    .add_filter(t("Imagens"), library::EXTENSIONS)
+                    .set_title(t("Images for the keyboard"))
+                    .add_filter(t("Images"), library::EXTENSIONS)
                     .pick_files();
                 for path in files.into_iter().flatten() {
                     self.add_file(path, ctx);
                 }
             }
             ui.separator();
-            ui.label(t("Ajuste:"));
+            ui.label(t("Fit:"));
             let before = self.fit;
             ui.add_enabled_ui(!busy, |ui| {
                 egui::ComboBox::from_id_salt("fit")
@@ -300,7 +300,7 @@ impl GmkApp {
                 egui::Checkbox::new(
                     &mut self.auto_reduce,
                     tr!(
-                        "Reduzir GIFs para caber em {max} quadros",
+                        "Shrink GIFs to fit in {max} frames",
                         max = MAX_TOTAL_FRAMES
                     ),
                 ),
@@ -311,16 +311,14 @@ impl GmkApp {
         if self.drafts.is_empty() {
             ui.add_space(30.0);
             ui.vertical_centered(|ui| {
-                ui.heading(t("Arraste imagens ou GIFs para cá"));
+                ui.heading(t("Drag images or GIFs here"));
                 ui.weak(t(
-                    "Cada arquivo vira uma tela. Depois de enviar, você troca entre elas na \
-                     hora, sem enviar de novo.",
+                    "Each file becomes a screen. After sending, you switch between them instantly, without sending again.",
                 ));
                 if !self.layout.screens.is_empty() && !self.recorded {
                     ui.add_space(8.0);
                     ui.weak(t(
-                        "As imagens que já estão no teclado não foram enviadas por esta versão \
-                         do app, então não dá para mostrá-las aqui. Um envio as substitui.",
+                        "The images already on the keyboard weren't sent by this version of the app, so they can't be shown here. Sending will replace them.",
                     ));
                 }
             });
@@ -349,8 +347,8 @@ impl GmkApp {
         match action {
             CardAction::Replace => {
                 let file = rfd::FileDialog::new()
-                    .set_title(tr!("Imagem para a tela {n}", n = i + 1))
-                    .add_filter(t("Imagens"), library::EXTENSIONS)
+                    .set_title(tr!("Image for screen {n}", n = i + 1))
+                    .add_filter(t("Images"), library::EXTENSIONS)
                     .pick_file();
                 if let Some(path) = file {
                     self.replace_file(i, path, ctx);
@@ -394,7 +392,7 @@ impl GmkApp {
                 ui.horizontal(|ui| {
                     ui.strong(format!("{}", i + 1));
                     let name = egui::TextEdit::singleline(&mut d.name)
-                        .hint_text(t("nome da tela"))
+                        .hint_text(t("screen name"))
                         .desired_width(PREVIEW.x - 40.0);
                     *edited |= ui.add(name).changed();
                 });
@@ -413,7 +411,7 @@ impl GmkApp {
                 ui.painter()
                     .rect_stroke(rect, 0.0, stroke, egui::StrokeKind::Outside);
                 if response
-                    .on_hover_text(t("Clique ou arraste um arquivo aqui para trocar"))
+                    .on_hover_text(t("Click or drag a file here to replace"))
                     .clicked()
                 {
                     action = Some(CardAction::Replace);
@@ -423,13 +421,13 @@ impl GmkApp {
                 if d.kind == ScreenKind::Image && d.slot.frames() > 1 {
                     ui.horizontal(|ui| {
                         *edited |= ui
-                            .checkbox(&mut d.auto_delay, t("ritmo do GIF"))
-                            .on_hover_text(t("Média dos delays do GIF original"))
+                            .checkbox(&mut d.auto_delay, t("GIF timing"))
+                            .on_hover_text(t("Average of the original GIF's frame delays"))
                             .changed();
                         let mut delay = d.delay();
                         let drag = egui::DragValue::new(&mut delay)
                             .range(MIN_FRAME_DELAY_MS..=MAX_DELAY_MS)
-                            .suffix(t(" ms por quadro"));
+                            .suffix(t(" ms per frame"));
                         if ui.add_enabled(!d.auto_delay, drag).changed() {
                             d.delay_ms = delay;
                             *edited = true;
@@ -442,19 +440,19 @@ impl GmkApp {
                 ui.horizontal(|ui| {
                     if ui
                         .add_enabled(i > 0, egui::Button::new("<"))
-                        .on_hover_text(t("Mover para antes"))
+                        .on_hover_text(t("Move earlier"))
                         .clicked()
                     {
                         action = Some(CardAction::Left);
                     }
                     if ui
                         .add_enabled(!last, egui::Button::new(">"))
-                        .on_hover_text(t("Mover para depois"))
+                        .on_hover_text(t("Move later"))
                         .clicked()
                     {
                         action = Some(CardAction::Right);
                     }
-                    if ui.button(t("Remover")).clicked() {
+                    if ui.button(t("Remove")).clicked() {
                         action = Some(CardAction::Remove);
                     }
                     let editable = d.kind == ScreenKind::Image
@@ -463,8 +461,8 @@ impl GmkApp {
                         && d.slot.origin().is_some();
                     if editable
                         && ui
-                            .button(t("Ajustar…"))
-                            .on_hover_text(t("Zoom, posição, giro e trecho do GIF"))
+                            .button(t("Adjust…"))
+                            .on_hover_text(t("Zoom, position, rotation and GIF section"))
                             .clicked()
                     {
                         action = Some(CardAction::Edit);
@@ -473,8 +471,8 @@ impl GmkApp {
                         d.slot.has_image() && d.slot.path().is_some_and(|p| !library.contains(p));
                     if can_save
                         && ui
-                            .button(t("Guardar"))
-                            .on_hover_text(t("Copiar para a biblioteca"))
+                            .button(t("Save"))
+                            .on_hover_text(t("Copy to the library"))
                             .clicked()
                     {
                         action = Some(CardAction::Save);
@@ -489,18 +487,18 @@ impl GmkApp {
     pub fn library_panel(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         self.library_rect = Some(ui.max_rect());
         ui.add_space(4.0);
-        ui.heading(t("Biblioteca"));
+        ui.heading(t("Library"));
         ui.horizontal(|ui| {
             let folder = self.library.dir().display().to_string();
-            if ui.button(t("Abrir pasta")).on_hover_text(folder).clicked() {
+            if ui.button(t("Open folder")).on_hover_text(folder).clicked() {
                 if let Err(e) = self.library.open_folder() {
                     self.message = Some(Message {
                         ok: false,
-                        text: tr!("Não deu para abrir a pasta: {error}", error = e),
+                        text: tr!("Couldn't open the folder: {error}", error = e),
                     });
                 }
             }
-            if ui.button(t("Atualizar")).clicked() {
+            if ui.button(t("Refresh")).clicked() {
                 self.library.refresh();
             }
         });
@@ -510,7 +508,7 @@ impl GmkApp {
         ui.separator();
         if self.library.entries().is_empty() {
             ui.weak(t(
-                "Vazia. Arraste arquivos para cá ou use \"Guardar\" em uma tela.",
+                "Empty. Drag files here or use \"Save\" on a screen.",
             ));
             return;
         }
@@ -522,7 +520,7 @@ impl GmkApp {
                     ui.horizontal(|ui| {
                         if ui
                             .small_button("+")
-                            .on_hover_text(t("Pôr na lista"))
+                            .on_hover_text(t("Add to the list"))
                             .clicked()
                         {
                             chosen = Some(path.clone());
@@ -541,7 +539,7 @@ fn frames_label(ui: &mut egui::Ui, d: &Draft) {
     if d.slot.is_loading() {
         ui.horizontal(|ui| {
             ui.spinner();
-            ui.weak(t("carregando…"));
+            ui.weak(t("loading…"));
         });
         return;
     }
@@ -551,21 +549,21 @@ fn frames_label(ui: &mut egui::Ui, d: &Draft) {
     }
     let (frames, source) = (d.slot.frames(), d.slot.source_frames());
     match d.kind {
-        ScreenKind::Clock => ui.label(tr!("Relógio · {frames} quadros", frames = frames)),
-        ScreenKind::Status => ui.label(t("Status do Claude · 1 quadro")),
+        ScreenKind::Clock => ui.label(tr!("Clock · {frames} frames", frames = frames)),
+        ScreenKind::Status => ui.label(t("Claude status · 1 frame")),
         ScreenKind::Image if frames < source => ui.colored_label(
             orange(),
             tr!(
-                "{frames} quadros (reduzido de {source})",
+                "{frames} frames (reduced from {source})",
                 frames = frames,
                 source = source
             ),
         ),
-        ScreenKind::Image if frames == 1 => ui.label(t("1 quadro")),
-        ScreenKind::Image => ui.label(tr!("{frames} quadros", frames = frames)),
+        ScreenKind::Image if frames == 1 => ui.label(t("1 frame")),
+        ScreenKind::Image => ui.label(tr!("{frames} frames", frames = frames)),
     };
     if d.slot.is_edited() {
-        ui.weak(t("ajustada no editor"));
+        ui.weak(t("adjusted in the editor"));
     }
 }
 
@@ -577,9 +575,9 @@ fn stem(path: &std::path::Path) -> String {
 
 pub fn fit_label(fit: Fit) -> &'static str {
     match fit {
-        Fit::Cover => t("Preencher (corta as bordas)"),
-        Fit::Contain => t("Imagem inteira (faixas pretas)"),
-        Fit::Stretch => t("Esticar"),
+        Fit::Cover => t("Fill (crops the edges)"),
+        Fit::Contain => t("Whole image (black bars)"),
+        Fit::Stretch => t("Stretch"),
     }
 }
 

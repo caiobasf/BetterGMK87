@@ -16,35 +16,35 @@ use gmk87_proto::{
 
 #[derive(Args)]
 pub struct UploadArgs {
-    /// Imagem ou GIF do slot 0.
+    /// Image or GIF for slot 0.
     #[arg(long)]
     slot0: Option<PathBuf>,
 
-    /// Imagem ou GIF do slot 1.
+    /// Image or GIF for slot 1.
     #[arg(long)]
     slot1: Option<PathBuf>,
 
-    /// Delay entre quadros em ms (mínimo 60). Padrão: o do GIF, ou 100.
+    /// Delay between frames in ms (minimum 60). Default: the GIF's, or 100.
     #[arg(long)]
     delay: Option<u16>,
 
-    /// Encaixe na tela: cover (preenche e corta), contain (faixas pretas) ou stretch.
+    /// Screen fit: cover (fills and crops), contain (black bars) or stretch.
     #[arg(long, default_value = "cover", value_parser = parse_fit)]
     fit: Fit,
 
-    /// O que mostrar ao terminar: clock, slot0 ou slot1. Padrão: o primeiro slot enviado.
+    /// What to show when done: clock, slot0 or slot1. Default: the first slot uploaded.
     #[arg(long, value_parser = crate::parse_mode)]
     show: Option<DisplayMode>,
 
-    /// Se passar de 90 quadros, reduz os quadros (espaçados por igual) em vez de recusar.
+    /// If over 90 frames, evenly drops frames instead of refusing.
     #[arg(long)]
     fit_frames: bool,
 
-    /// Só salva os quadros convertidos como PNG nesta pasta; não envia nada.
-    #[arg(long, value_name = "PASTA")]
+    /// Only saves the converted frames as PNG in this folder; uploads nothing.
+    #[arg(long, value_name = "FOLDER")]
     preview: Option<PathBuf>,
 
-    /// Não pede confirmação.
+    /// Does not ask for confirmation.
     #[arg(short, long)]
     yes: bool,
 }
@@ -63,32 +63,32 @@ pub struct Prepared {
 
 fn load(path: &Path, fit: Fit, max_frames: Option<usize>) -> Result<Animation> {
     Animation::load(path, LoadOptions { fit, max_frames })
-        .with_context(|| format!("falha ao carregar {}", path.display()))
+        .with_context(|| format!("failed to load {}", path.display()))
 }
 
 /// Loads and validates everything. Returns `None` if it is preview-only.
 pub fn prepare(args: &UploadArgs) -> Result<Option<Prepared>> {
     if args.slot0.is_none() && args.slot1.is_none() {
-        bail!("informe --slot0 e/ou --slot1");
+        bail!("pass --slot0 and/or --slot1");
     }
 
     let count = |p: &Option<PathBuf>| -> Result<usize> {
         p.as_deref().map_or(Ok(1), |p| {
-            count_frames(p).with_context(|| format!("falha ao ler {}", p.display()))
+            count_frames(p).with_context(|| format!("failed to read {}", p.display()))
         })
     };
     let (c0, c1) = (count(&args.slot0)?, count(&args.slot1)?);
     let (b0, b1) = if c0 + c1 > MAX_TOTAL_FRAMES {
         if !args.fit_frames {
             bail!(
-                "{} quadros no total (slot 0: {c0}, slot 1: {c1}); o máximo é {MAX_TOTAL_FRAMES}. \
-                 Use --fit-frames para reduzir automaticamente.",
+                "{} frames in total (slot 0: {c0}, slot 1: {c1}); the maximum is {MAX_TOTAL_FRAMES}. \
+                 Use --fit-frames to reduce automatically.",
                 c0 + c1
             );
         }
         let b = split_frame_budget(c0, c1);
         println!(
-            "Reduzindo quadros: slot 0 {c0} → {}, slot 1 {c1} → {}",
+            "Reducing frames: slot 0 {c0} -> {}, slot 1 {c1} -> {}",
             b.0, b.1
         );
         b
@@ -109,7 +109,7 @@ pub fn prepare(args: &UploadArgs) -> Result<Option<Prepared>> {
     build_upload_buffer(&slot0, &slot1)?;
 
     let delay_ms = match args.delay {
-        Some(d) if d < MIN_FRAME_DELAY_MS => bail!("delay mínimo é {MIN_FRAME_DELAY_MS} ms"),
+        Some(d) if d < MIN_FRAME_DELAY_MS => bail!("minimum delay is {MIN_FRAME_DELAY_MS} ms"),
         Some(d) => d,
         None => suggested_delay_ms(&[&slot0, &slot1]).unwrap_or(DEFAULT_FRAME_DELAY_MS),
     };
@@ -121,19 +121,16 @@ pub fn prepare(args: &UploadArgs) -> Result<Option<Prepared>> {
 
     let describe = |name: &str, path: &Option<PathBuf>, a: &Animation| match path {
         Some(p) => println!(
-            "{name}: {} ({} quadro{})",
+            "{name}: {} ({} frame{})",
             p.display(),
             a.len(),
             if a.len() == 1 { "" } else { "s" }
         ),
-        None => println!("{name}: vazio (1 quadro preto)"),
+        None => println!("{name}: empty (1 black frame)"),
     };
     describe("Slot 0", &args.slot0, &slot0);
     describe("Slot 1", &args.slot1, &slot1);
-    println!(
-        "Delay: {delay_ms} ms   Ajuste: {}   Mostrar: {show}",
-        args.fit
-    );
+    println!("Delay: {delay_ms} ms   Fit: {}   Show: {show}", args.fit);
 
     if let Some(dir) = &args.preview {
         save_preview(dir, &slot0, &slot1)?;
@@ -149,17 +146,17 @@ pub fn prepare(args: &UploadArgs) -> Result<Option<Prepared>> {
 }
 
 fn save_preview(dir: &Path, slot0: &Animation, slot1: &Animation) -> Result<()> {
-    std::fs::create_dir_all(dir).with_context(|| format!("falha ao criar {}", dir.display()))?;
+    std::fs::create_dir_all(dir).with_context(|| format!("failed to create {}", dir.display()))?;
     for (slot, anim) in [(0, slot0), (1, slot1)] {
         for (i, frame) in anim.frames().iter().enumerate() {
             let path = dir.join(format!("slot{slot}_{i:03}.png"));
             frame
                 .save(&path)
-                .with_context(|| format!("falha ao salvar {}", path.display()))?;
+                .with_context(|| format!("failed to save {}", path.display()))?;
         }
     }
     println!(
-        "Prévia salva em {} ({} arquivos). Nada foi enviado.",
+        "Preview saved to {} ({} files). Nothing was uploaded.",
         dir.display(),
         slot0.len() + slot1.len()
     );
@@ -172,17 +169,14 @@ pub fn confirm(args: &UploadArgs) -> Result<()> {
         return Ok(());
     }
     if !std::io::stdin().is_terminal() {
-        bail!("o envio apaga as imagens dos dois slots; use --yes para confirmar sem perguntar");
+        bail!("the upload erases the images in both slots; use --yes to confirm without asking");
     }
-    print!("O envio apaga as imagens atuais dos DOIS slots. Continuar? [s/N] ");
+    print!("The upload erases the current images in BOTH slots. Continue? [y/N] ");
     std::io::stdout().flush()?;
     let mut answer = String::new();
     std::io::stdin().lock().read_line(&mut answer)?;
-    if !matches!(
-        answer.trim().to_lowercase().as_str(),
-        "s" | "sim" | "y" | "yes"
-    ) {
-        bail!("cancelado");
+    if !matches!(answer.trim().to_lowercase().as_str(), "y" | "yes") {
+        bail!("cancelled");
     }
     Ok(())
 }
@@ -190,7 +184,7 @@ pub fn confirm(args: &UploadArgs) -> Result<()> {
 pub fn execute<T: Transport>(kb: &mut Keyboard<T>, p: &Prepared) -> Result<()> {
     let total_frames = p.slot0.len() + p.slot1.len();
     let packets = packet_count(total_frames * FRAME_BYTES);
-    println!("Enviando {total_frames} quadros ({packets} pacotes)…");
+    println!("Uploading {total_frames} frames ({packets} packets)...");
 
     let started = Instant::now();
     let mut last_pct = usize::MAX;
@@ -204,7 +198,7 @@ pub fn execute<T: Transport>(kb: &mut Keyboard<T>, p: &Prepared) -> Result<()> {
             } else {
                 0.0
             };
-            eprint!("\r  {pct:3}%  {elapsed:5.1} s  (faltam ~{eta:.0} s)   ");
+            eprint!("\r  {pct:3}%  {elapsed:5.1} s  (~{eta:.0} s left)   ");
         }
     };
 
@@ -216,12 +210,12 @@ pub fn execute<T: Transport>(kb: &mut Keyboard<T>, p: &Prepared) -> Result<()> {
     };
     let result = kb.upload(&request, Local::now().naive_local(), &mut on_progress);
     eprintln!();
-    let config = result.context("falha no envio")?;
+    let config = result.context("upload failed")?;
 
     let secs = started.elapsed().as_secs_f32();
-    tracing::info!(total_frames, packets, secs, "envio concluído");
+    tracing::info!(total_frames, packets, secs, "upload finished");
     println!(
-        "Pronto em {secs:.1} s. Tela: {}, delay {} ms, quadros {} + {}.",
+        "Done in {secs:.1} s. Screen: {}, delay {} ms, frames {} + {}.",
         p.show,
         config.frame_delay_ms(),
         config.slot0_frames(),

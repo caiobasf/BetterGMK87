@@ -1110,6 +1110,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f35b0b9b788e7109a8eb0607f5c8a13495edee3ef8e246f60f0664a7cd25b277"
 
 [[package]]
+name = "flasher"
+version = "0.1.0"
+dependencies = [
+ "hidapi",
+]
+
+[[package]]
 name = "flate2"
 version = "1.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1533,7 +1540,7 @@ name = "gmk87-proto"
 version = "0.1.0"
 dependencies = [
  "chrono",
- "gravador",
+ "flasher",
  "hidapi",
  "image",
  "thiserror 2.0.21",
@@ -1549,13 +1556,6 @@ dependencies = [
  "glib-sys",
  "libc",
  "system-deps",
-]
-
-[[package]]
-name = "gravador"
-version = "0.1.0"
-dependencies = [
- "hidapi",
 ]
 
 [[package]]

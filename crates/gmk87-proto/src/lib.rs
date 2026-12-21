@@ -1,6 +1,6 @@
 //! USB HID protocol for the Zuoya GMK87 keyboard screen.
 //!
-//! Full reference: `docs/PROTOCOLO.md`. This library has no GUI; all communication with the
+//! Full reference: `docs/PROTOCOL.md`. This library has no GUI; all communication with the
 //! keyboard goes through the [`Transport`] trait, which makes it possible to test sequences
 //! without the device (see [`mock`]).
 //!
@@ -50,7 +50,7 @@ pub const DISPLAY_HEIGHT: usize = 135;
 /// Maximum number of frames across both slots combined.
 ///
 /// The image memory is 8 MB and frames start at 0x260000: 90 frames of 64 KB fit
-/// (`docs/PESQUISA_HARDWARE.md`). The project keyboard shipped with 89 + 1 written.
+/// (`docs/HARDWARE_RESEARCH.md`). The project keyboard shipped with 89 + 1 written.
 pub const MAX_TOTAL_FRAMES: usize = 90;
 /// Smallest delay between frames the keyboard accepts.
 pub const MIN_FRAME_DELAY_MS: u16 = 60;

@@ -231,7 +231,7 @@ impl GmkApp {
         theme::section(
             ui,
             "GMblocK",
-            t("blocos que caem na tela do teclado; complete linhas para apagá-las"),
+            t("blocks falling on the keyboard screen; complete rows to clear them"),
         );
         ui.add_space(6.0);
         let wide = ui.available_width() >= 900.0;
@@ -281,26 +281,26 @@ impl GmkApp {
             match phase {
                 Phase::Ready | Phase::Over => {
                     let label = if phase == Phase::Over {
-                        t("Jogar de novo")
+                        t("Play again")
                     } else {
-                        t("Jogar")
+                        t("Play game")
                     };
                     if ui.add(theme::primary(label)).clicked() {
                         self.arcade.game.press(Button::Start, now);
                     }
                 }
                 Phase::Playing => {
-                    if ui.button(t("Pausar")).clicked() {
+                    if ui.button(t("Pause")).clicked() {
                         self.arcade.game.pause(now);
                     }
                 }
                 Phase::Paused => {
-                    if ui.add(theme::primary(t("Continuar"))).clicked() {
+                    if ui.add(theme::primary(t("Resume"))).clicked() {
                         self.arcade.game.press(Button::Start, now);
                     }
                 }
             }
-            if self.arcade.open && ui.button(t("Encerrar")).clicked() {
+            if self.arcade.open && ui.button(t("Quit game")).clicked() {
                 self.end_game_button();
             }
         });
@@ -308,49 +308,49 @@ impl GmkApp {
         self.where_it_shows(ui);
         if phase == Phase::Playing {
             ui.weak(t(
-                "Enquanto o jogo corre, o Windows não recebe as teclas (com o app em foco). Esc pausa.",
+                "While the game runs, Windows does not get the keys (with the app in focus). Esc pauses.",
             ));
         }
         ui.add_space(10.0);
 
         ui.label(
             RichText::new(tr!(
-                "Recorde: {pontos}",
-                pontos = self.settings.games.gmblock_best
+                "Best: {points}",
+                points = self.settings.games.gmblock_best
             ))
             .strong(),
         );
         if phase != Phase::Ready {
             ui.weak(tr!(
-                "Agora: {pontos} pontos · nível {nivel} · {linhas} linhas",
-                pontos = self.arcade.game.score(),
-                nivel = self.arcade.game.level(),
-                linhas = self.arcade.game.lines()
+                "Now: {points} points · level {level} · {rows} rows",
+                points = self.arcade.game.score(),
+                level = self.arcade.game.level(),
+                rows = self.arcade.game.lines()
             ));
         }
         ui.add_space(10.0);
 
         theme::card().show(ui, |ui| {
-            ui.strong(t("Controles"));
+            ui.strong(t("Controls"));
             ui.add_space(4.0);
-            egui::Grid::new("controles_minigame")
+            egui::Grid::new("minigame_controls")
                 .num_columns(2)
                 .spacing([14.0, 4.0])
                 .show(ui, |ui| {
                     for (keys, what) in [
-                        (t("Setas, A ou D"), t("mover")),
+                        (t("Arrows, A or D"), t("move")),
                         (
-                            t("Seta para cima, W, X ou botão para a direita"),
-                            t("girar"),
+                            t("Up arrow, W, X or knob to the right"),
+                            t("rotate"),
                         ),
                         (
-                            t("Z ou botão para a esquerda"),
-                            t("girar para o outro lado"),
+                            t("Z or knob to the left"),
+                            t("rotate the other way"),
                         ),
-                        (t("Seta para baixo ou S"), t("descer mais rápido")),
-                        (t("Espaço ou apertar o botão"), t("derrubar")),
-                        (t("Esc ou P"), t("pausar")),
-                        (t("Enter"), t("começar")),
+                        (t("Down arrow or S"), t("fall faster")),
+                        (t("Space or press the knob"), t("drop")),
+                        (t("Esc or P"), t("pause")),
+                        (t("Enter"), t("start")),
                     ] {
                         ui.label(RichText::new(keys).strong());
                         ui.label(what);
@@ -361,7 +361,7 @@ impl GmkApp {
         ui.add_space(8.0);
         let mut lights = self.settings.games.lights;
         if ui
-            .checkbox(&mut lights, t("Acender o teclado com o jogo"))
+            .checkbox(&mut lights, t("Light the keyboard with the game"))
             .changed()
         {
             self.settings.games.lights = lights;
@@ -369,7 +369,7 @@ impl GmkApp {
         }
         if lights && !self.per_key_live() {
             ui.weak(t(
-                "As luzes do jogo precisam do firmware do projeto v6 ou mais novo.",
+                "The game lights need the project firmware v6 or newer.",
             ));
         }
     }
@@ -379,37 +379,37 @@ impl GmkApp {
         if let Some(GameScreen::Failed(e)) = &self.arcade.screen {
             ui.colored_label(
                 theme::red(),
-                tr!("O vídeo falhou: {erro}. Tentando de novo…", erro = e),
+                tr!("The video failed: {error}. Trying again…", error = e),
             );
             return;
         }
         match self.arcade.screen {
             Some(GameScreen::OnKeyboard) => {
-                ui.colored_label(theme::green(), t("Na tela do teclado."));
+                ui.colored_label(theme::green(), t("On the keyboard screen."));
                 return;
             }
             Some(GameScreen::Idle) => {
                 ui.weak(t(
-                    "Parado há um tempo: a tela do teclado voltou à animação até o jogo continuar.",
+                    "Idle for a while: the keyboard screen went back to its animation until the game resumes.",
                 ));
                 return;
             }
             _ => {}
         }
         let why = match self.conn {
-            Conn::Simulated => t("Simulador: o jogo aparece só aqui."),
+            Conn::Simulated => t("Simulator: the game shows only here."),
             Conn::Project {
                 video: true,
                 wireless: true,
                 ..
             } => t(
-                "Pelo 2.4G o jogo fica só nesta janela: ligue o cabo USB para ele aparecer na tela do teclado.",
+                "Over 2.4G the game stays in this window only: plug in the USB cable to show it on the keyboard screen.",
             ),
             Conn::Project { video: true, .. } => {
-                t("Aparece na tela do teclado quando o jogo começar.")
+                t("It shows on the keyboard screen when the game starts.")
             }
             _ => t(
-                "A tela do teclado precisa do firmware do projeto v6 ou mais novo: por enquanto o jogo fica só nesta janela.",
+                "The keyboard screen needs the project firmware v6 or newer: for now the game stays in this window.",
             ),
         };
         ui.weak(why);

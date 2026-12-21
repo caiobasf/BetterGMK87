@@ -64,11 +64,11 @@ impl Shortcut {
     /// only to this app, so a bare letter would stop working when typing.
     pub fn problem(&self) -> Option<&'static str> {
         if self.virtual_key().is_none() {
-            return Some(t("tecla desconhecida"));
+            return Some(t("unknown key"));
         }
         let function_key = self.key.len() > 1;
         (!function_key && !self.ctrl && !self.alt).then_some(t(
-            "letras e números precisam de Ctrl ou Alt, senão param de digitar",
+            "letters and numbers need Ctrl or Alt, otherwise they stop typing",
         ))
     }
 

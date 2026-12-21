@@ -1,0 +1,16 @@
+[package]
+name = "simulator"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+gmk87-proto = { path = "../../../crates/gmk87-proto" }
+flasher = { path = "../flasher" }
+
+[profile.release]
+debug-assertions = true
+overflow-checks = false
+
+# Outside the app workspace: this is a tool for the firmware side of the project.
+[workspace]

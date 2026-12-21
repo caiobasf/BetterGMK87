@@ -80,9 +80,9 @@ impl GmkApp {
             return v.name.to_string();
         }
         match &self.conn {
-            Conn::Project { version, .. } => tr!("Projeto v{version}", version = version),
-            Conn::Connected => t("De fábrica").into(),
-            Conn::Simulated => t("Simulado").into(),
+            Conn::Project { version, .. } => tr!("Project v{version}", version = version),
+            Conn::Connected => t("Factory").into(),
+            Conn::Simulated => t("Simulated").into(),
             _ => "—".into(),
         }
     }
@@ -93,11 +93,11 @@ impl GmkApp {
         let mut color = self.settings.board_color;
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 4.0;
-            theme::eyebrow(ui, t("Cor do teclado"));
+            theme::eyebrow(ui, t("Keyboard color"));
             ui.horizontal(|ui| {
                 for (c, name) in [
-                    (BoardColor::Black, t("Preto")),
-                    (BoardColor::White, t("Branco")),
+                    (BoardColor::Black, t("Black")),
+                    (BoardColor::White, t("White")),
                 ] {
                     ui.selectable_value(&mut color, c, name);
                 }
@@ -113,15 +113,15 @@ impl GmkApp {
         if !self.keyboard_ready() {
             sheet().show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                theme::eyebrow(ui, t("Seu teclado"));
-                ui.label(RichText::new(t("Nenhum teclado conectado")).font(theme::legend(26.0)));
+                theme::eyebrow(ui, t("Your keyboard"));
+                ui.label(RichText::new(t("No keyboard connected")).font(theme::legend(26.0)));
                 ui.label(
-                    RichText::new(t("Ligue o GMK87 pelo cabo ou pelo receptor 2.4 GHz."))
+                    RichText::new(t("Connect the GMK87 with the cable or the 2.4 GHz receiver."))
                         .color(theme::muted()),
                 );
                 ui.add_space(8.0);
                 if ui
-                    .add(theme::primary(t("Selecionar dispositivo")))
+                    .add(theme::primary(t("Select device")))
                     .clicked()
                 {
                     self.open_device_picker();
@@ -140,7 +140,7 @@ impl GmkApp {
         let firmware = self.firmware_label();
         let none = || "—".to_string();
         let model = if simulated {
-            t("GMK87 simulado").to_string()
+            t("Simulated GMK87").to_string()
         } else {
             summary
                 .as_ref()
@@ -153,7 +153,7 @@ impl GmkApp {
             .and_then(|s| s.manufacturer.clone())
             .unwrap_or_else(|| {
                 if simulated {
-                    t("Sem aparelho de verdade")
+                    t("No real device")
                 } else {
                     "Zuoya"
                 }
@@ -169,7 +169,7 @@ impl GmkApp {
         let interfaces = summary.as_ref().map_or_else(none, |s| {
             let mut v = Vec::new();
             if s.config {
-                v.push(t("tela"));
+                v.push(t("screen"));
             }
             if s.via {
                 v.push("VIA");
@@ -191,7 +191,7 @@ impl GmkApp {
                     ui.horizontal(|ui| {
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 0.0;
-                            theme::eyebrow(ui, t("Seu teclado"));
+                            theme::eyebrow(ui, t("Your keyboard"));
                             ui.label(RichText::new(&model).font(theme::legend(34.0)));
                             ui.label(RichText::new(&maker).color(theme::muted()));
                         });
@@ -200,40 +200,40 @@ impl GmkApp {
                         });
                     });
                     ui.add_space(18.0);
-                    egui::Grid::new("ficha")
+                    egui::Grid::new("device_card")
                         .num_columns(3)
                         .min_col_width(150.0)
                         .spacing([22.0, 16.0])
                         .show(ui, |ui| {
                             let serial =
-                                serial.clone().unwrap_or_else(|| t("não informado").into());
-                            theme::spec(ui, t("Número de série"), &serial);
+                                serial.clone().unwrap_or_else(|| t("not provided").into());
+                            theme::spec(ui, t("Serial number"), &serial);
                             theme::spec(ui, t("Firmware"), &firmware);
-                            theme::spec(ui, t("Revisão USB"), &revision);
+                            theme::spec(ui, t("USB revision"), &revision);
                             ui.end_row();
                             theme::spec(ui, "VID:PID", &ids);
                             theme::spec(ui, t("Interfaces"), &interfaces);
                             let device = if app.settings.device.is_some() {
-                                t("escolhido à mão")
+                                t("chosen by hand")
                             } else {
-                                t("automático")
+                                t("automatic")
                             };
-                            theme::spec(ui, t("Aparelho"), device);
+                            theme::spec(ui, t("Device"), device);
                             ui.end_row();
                             app.board_color_spec(ui);
                             ui.end_row();
                         });
                     ui.add_space(18.0);
                     ui.horizontal(|ui| {
-                        if ui.button(t("Selecionar dispositivo")).clicked() {
+                        if ui.button(t("Select device")).clicked() {
                             app.open_device_picker();
                         }
                         if app.settings.device.is_some()
-                            && ui.button(t("Voltar ao automático")).clicked()
+                            && ui.button(t("Back to automatic")).clicked()
                         {
                             app.use_device(None);
                         }
-                        if ui.button(t("Ler de novo")).clicked() {
+                        if ui.button(t("Read again")).clicked() {
                             app.worker.send(Request::ListDevices);
                         }
                     });
@@ -242,15 +242,15 @@ impl GmkApp {
             |app, ui| {
                 sheet().show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    theme::eyebrow(ui, t("Versões"));
+                    theme::eyebrow(ui, t("Versions"));
                     ui.add_space(6.0);
-                    egui::Grid::new("versoes")
+                    egui::Grid::new("versions")
                         .num_columns(2)
                         .min_col_width(120.0)
                         .spacing([22.0, 10.0])
                         .show(ui, |ui| {
                             theme::spec(ui, t("Firmware"), &firmware);
-                            let app = format!("GMK87 Screen {}", env!("CARGO_PKG_VERSION"));
+                            let app = format!("BetterGMK87 {}", env!("CARGO_PKG_VERSION"));
                             theme::spec(ui, t("Software"), &app);
                             ui.end_row();
                         });
@@ -258,14 +258,13 @@ impl GmkApp {
                 ui.add_space(14.0);
                 sheet().show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    theme::eyebrow(ui, t("Voltar ao início"));
+                    theme::eyebrow(ui, t("Back to the start"));
                     ui.label(
-                        RichText::new(t("Configurações de fábrica")).font(theme::legend(20.0)),
+                        RichText::new(t("Factory settings")).font(theme::legend(20.0)),
                     );
                     ui.label(
                         RichText::new(t(
-                            "Luzes, LED lateral e teclas trocadas voltam a ser como vieram. As \
-                             telas gravadas, as macros e o firmware não mudam.",
+                            "Lights, side LED and remapped keys go back to how they came. The uploaded screens, the macros and the firmware do not change.",
                         ))
                         .color(theme::muted()),
                     );
@@ -273,7 +272,7 @@ impl GmkApp {
                     if ui
                         .add_enabled(
                             app.busy.is_none(),
-                            egui::Button::new(t("Restaurar padrão…")),
+                            egui::Button::new(t("Restore defaults…")),
                         )
                         .clicked()
                     {
@@ -291,19 +290,18 @@ impl GmkApp {
         }
         let modal = egui::Modal::new(egui::Id::unique("confirm_reset")).show(ctx, |ui| {
             ui.set_width(380.0);
-            ui.heading(t("Voltar às configurações de fábrica?"));
+            ui.heading(t("Go back to factory settings?"));
             ui.add_space(6.0);
             ui.label(t(
-                "As luzes voltam ao arco-íris de fábrica, o LED lateral ao padrão e todas as \
-                 teclas trocadas voltam à função original.",
+                "The lights go back to the factory rainbow, the side LED to its default, and every remapped key returns to its original function.",
             ));
             ui.add_space(8.0);
             let mut choice = None;
             ui.horizontal(|ui| {
-                if ui.add(theme::primary(t("Restaurar"))).clicked() {
+                if ui.add(theme::primary(t("Restore"))).clicked() {
                     choice = Some(true);
                 }
-                if ui.button(t("Cancelar")).clicked() {
+                if ui.button(t("Cancel")).clicked() {
                     choice = Some(false);
                 }
             });
@@ -315,7 +313,7 @@ impl GmkApp {
         {
             Some(true) => {
                 self.reset_confirm = false;
-                // Like "Restaurar todas" on the keys page: with no stored remaps, each key returns to
+                // Like "Restore all" on the keys page: with no stored remaps, each key returns to
                 // its original function. Lighting and the side LED go to defaults and are applied.
                 let mut fresh = KeyboardSettings::default();
                 fresh.lights_set = true;
@@ -338,7 +336,7 @@ impl GmkApp {
             |_, ui| {
                 sheet().show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    theme::eyebrow(ui, t("Tema"));
+                    theme::eyebrow(ui, t("Theme"));
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
                         for mode in ThemeMode::ALL {
@@ -348,7 +346,7 @@ impl GmkApp {
                         }
                     });
                     ui.add_space(18.0);
-                    theme::eyebrow(ui, t("Cor de destaque"));
+                    theme::eyebrow(ui, t("Accent color"));
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
                         for accent in Accent::ALL {
@@ -358,57 +356,56 @@ impl GmkApp {
                         }
                     });
                     ui.add_space(18.0);
-                    theme::eyebrow(ui, t("Prévia"));
+                    theme::eyebrow(ui, t("Preview"));
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
-                        let _ = ui.add(theme::primary(t("Botão principal")));
-                        let _ = ui.button(t("Botão"));
-                        theme::chip(ui, t("Em dia"), theme::green());
-                        theme::chip(ui, t("Destaque"), theme::accent());
+                        let _ = ui.add(theme::primary(t("Main button")));
+                        let _ = ui.button(t("Button"));
+                        theme::chip(ui, t("Up to date"), theme::green());
+                        theme::chip(ui, t("Highlight"), theme::accent());
                     });
                 });
             },
             |_, ui| {
                 sheet().show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    theme::eyebrow(ui, t("Sobre"));
-                    ui.label(RichText::new("GMK87 Screen").font(theme::legend(30.0)));
+                    theme::eyebrow(ui, t("About"));
+                    ui.label(RichText::new("BetterGMK87").font(theme::legend(30.0)));
                     ui.label(
                         RichText::new(t(
-                            "Tela, luzes, teclas e firmware do Zuoya GMK87, e a tela que acompanha \
-                             o Claude Code.",
+                            "Screen, lights, keys and firmware for the Zuoya GMK87, plus the screen that follows Claude Code.",
                         ))
                         .color(theme::muted()),
                     );
                     ui.add_space(14.0);
-                    egui::Grid::new("sobre")
+                    egui::Grid::new("about")
                         .num_columns(2)
                         .min_col_width(130.0)
                         .spacing([22.0, 14.0])
                         .show(ui, |ui| {
-                            theme::spec(ui, t("Versão"), env!("CARGO_PKG_VERSION"));
+                            theme::spec(ui, t("Version"), env!("CARGO_PKG_VERSION"));
                             let build = if cfg!(debug_assertions) {
-                                t("desenvolvimento")
+                                t("development")
                             } else {
-                                t("final")
+                                t("release")
                             };
-                            theme::spec(ui, t("Compilação"), build);
+                            theme::spec(ui, t("Build"), build);
                             ui.end_row();
                             let system =
                                 format!("{} {}", std::env::consts::OS, std::env::consts::ARCH);
-                            theme::spec(ui, t("Sistema"), &system);
-                            theme::spec(ui, t("Firmware mais recente"), HISTORY[0].name);
+                            theme::spec(ui, t("System"), &system);
+                            theme::spec(ui, t("Latest firmware"), HISTORY[0].name);
                             ui.end_row();
                         });
                     ui.add_space(14.0);
                     ui.horizontal_wrapped(|ui| {
-                        if ui.button(t("Pasta de configurações")).clicked() {
+                        if ui.button(t("Settings folder")).clicked() {
                             open(&crate::claude::app_dir());
                         }
-                        if ui.button(t("Pasta de logs")).clicked() {
+                        if ui.button(t("Logs folder")).clicked() {
                             open(&crate::logging::log_dir());
                         }
-                        if ui.button(t("Código no GitHub")).clicked() {
+                        if ui.button(t("Code on GitHub")).clicked() {
                             let _ = std::process::Command::new("explorer")
                                 .arg(REPOSITORY)
                                 .spawn();

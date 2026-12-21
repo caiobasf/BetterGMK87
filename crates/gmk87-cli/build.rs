@@ -9,17 +9,17 @@ fn main() {
     }
     let mut res = winresource::WindowsResource::new();
     res.set_icon(icon)
-        .set("ProductName", "GMK87 Claude Screen")
+        .set("ProductName", "BetterGMK87")
         .set("FileDescription", DESCRIPTION)
         .set("OriginalFilename", ORIGINAL_FILENAME)
         .set(
             "LegalCopyright",
-            "Projeto pessoal, sem afiliação com a Zuoya ou a Anthropic",
+            "Independent academic project, not affiliated with Zuoya, BOYI or Anthropic",
         );
     if let Err(e) = res.compile() {
-        panic!("falha ao embutir ícone e metadados no .exe: {e}");
+        panic!("failed to embed icon and metadata in the .exe: {e}");
     }
 }
 
-const DESCRIPTION: &str = "GMK87 Claude Screen (linha de comando)";
+const DESCRIPTION: &str = "BetterGMK87 (command line)";
 const ORIGINAL_FILENAME: &str = "gmk87.exe";

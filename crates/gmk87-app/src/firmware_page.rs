@@ -1,4 +1,4 @@
-//! "Atualizações" (Updates) page: the version on the keyboard and the latest one, the update (or
+//! "Updates" page: the version on the keyboard and the latest one, the update (or
 //! the first-install wizard) and the version history.
 
 use eframe::egui::{self, RichText};
@@ -23,8 +23,8 @@ fn has_mark(img: &[u8]) -> bool {
 /// Firmware name by CRC, in the current language.
 pub fn firmware_name(crc: u32) -> String {
     let (name, _) = identify_firmware(crc);
-    match name.strip_prefix("desconhecido ") {
-        Some(rest) => tr!("desconhecido {crc}", crc = rest),
+    match name.strip_prefix("unknown ") {
+        Some(rest) => tr!("unknown {crc}", crc = rest),
         None => t_dyn(&name),
     }
 }
@@ -45,19 +45,19 @@ impl GmkApp {
             self.install_wizard(ui);
             return;
         }
-        theme::eyebrow(ui, t("Atualizar o firmware"));
+        theme::eyebrow(ui, t("Update the firmware"));
         ui.add_space(2.0);
         theme::card().show(ui, |ui| {
             ui.set_width(ui.available_width());
             if self.banks.is_none() && self.busy.is_none() {
-                self.banks = Some(Err(t("lendo…").into()));
+                self.banks = Some(Err(t("reading…").into()));
                 self.worker.send(Request::Banks);
             }
             let banks = match &self.banks {
                 Some(Ok(b)) => *b,
                 Some(Err(e)) => {
-                    ui.colored_label(orange(), tr!("Bancos: {error}", error = e));
-                    if ui.button(t("Ler de novo")).clicked() {
+                    ui.colored_label(orange(), tr!("Banks: {error}", error = e));
+                    if ui.button(t("Read again")).clicked() {
                         self.worker.send(Request::Banks);
                     }
                     return;
@@ -67,27 +67,26 @@ impl GmkApp {
             if banks.other_crc.is_none() {
                 ui.colored_label(
                     orange(),
-                    t("O outro banco não tem firmware íntegro: sem volta."),
+                    t("The other bank has no intact firmware: there is no way back."),
                 );
             }
             if banks.testing() {
                 ui.label(
                     RichText::new(tr!(
-                        "{name} instalada e em teste",
+                        "{name} installed and on trial",
                         name = firmware_name(banks.crc)
                     ))
                     .font(theme::legend(17.0)),
                 );
                 ui.label(t(
-                    "Use o teclado um pouco e confira, antes de confirmar. Desligar o teclado sem \
-                     confirmar volta à versão anterior.",
+                    "Use the keyboard for a while and check it before confirming. Turning the keyboard off without confirming goes back to the previous version.",
                 ));
                 for item in [
-                    t("todas as teclas, inclusive Fn e os atalhos com ela"),
-                    t("luzes e LED lateral (página Iluminação)"),
-                    t("a tela: troca de telas e o relógio"),
-                    t("o 2.4 GHz: tire o cabo, use pelo receptor e volte ao cabo"),
-                    t("macros (página Macros)"),
+                    t("all the keys, including Fn and the shortcuts with it"),
+                    t("lights and side LED (Lighting page)"),
+                    t("the screen: switching screens and the clock"),
+                    t("2.4 GHz: unplug the cable, use it through the receiver, then plug the cable back in"),
+                    t("macros (Macros page)"),
                 ] {
                     ui.label(RichText::new(format!("•  {item}")).color(theme::muted()));
                 }
@@ -95,16 +94,16 @@ impl GmkApp {
                 ui.horizontal(|ui| {
                     let cable = !wireless && self.busy.is_none();
                     if ui
-                        .add_enabled(cable, theme::primary(t("Está tudo certo: confirmar")))
-                        .on_disabled_hover_text(t("Só pelo cabo"))
+                        .add_enabled(cable, theme::primary(t("All good: confirm")))
+                        .on_disabled_hover_text(t("Cable only"))
                         .clicked()
                     {
                         self.worker.send(Request::Confirm(true));
                     }
                     if ui
-                        .add_enabled(cable, egui::Button::new(t("Voltar à anterior")))
-                        .on_hover_text(t("A versão anterior liga quando o teclado for religado"))
-                        .on_disabled_hover_text(t("Só pelo cabo"))
+                        .add_enabled(cable, egui::Button::new(t("Go back to the previous one")))
+                        .on_hover_text(t("The previous version starts when the keyboard is turned off and on again"))
+                        .on_disabled_hover_text(t("Cable only"))
                         .clicked()
                     {
                         self.worker.send(Request::Confirm(false));
@@ -117,14 +116,14 @@ impl GmkApp {
             if banks.crc == latest.crc {
                 ui.colored_label(
                     green(),
-                    tr!("{name} é a versão mais recente.", name = t(latest.name)),
+                    tr!("{name} is the latest version.", name = t(latest.name)),
                 );
             } else if let Some(file) = firmware_versions::locate(latest) {
                 ui.label(tr!(
-                    "Há uma versão mais nova: {name}.",
+                    "There is a newer version: {name}.",
                     name = t(latest.name)
                 ));
-                let label = tr!("Atualizar para {name}", name = t(latest.name));
+                let label = tr!("Update to {name}", name = t(latest.name));
                 if ui
                     .add_enabled(hint.is_empty(), theme::primary(&label))
                     .on_disabled_hover_text(hint)
@@ -137,16 +136,16 @@ impl GmkApp {
             if ui
                 .add_enabled(
                     hint.is_empty(),
-                    egui::Button::new(t("Gravar outro arquivo…")),
+                    egui::Button::new(t("Flash another file…")),
                 )
                 .on_hover_text(t(
-                    "Escolher um .bin; as versões do projeto estão no histórico abaixo",
+                    "Pick a .bin file; the project versions are in the history below",
                 ))
                 .on_disabled_hover_text(hint)
                 .clicked()
             {
                 if let Some(file) = rfd::FileDialog::new()
-                    .add_filter(t("Firmware do GMK87"), &["bin"])
+                    .add_filter(t("GMK87 firmware"), &["bin"])
                     .pick_file()
                 {
                     self.prepare_flash(&file, None);
@@ -174,15 +173,15 @@ impl GmkApp {
             .any(|b| b.has_factory() && b.has_flash());
         let banks = self.banks.as_ref().and_then(|b| b.as_ref().ok()).copied();
         Some(if !ab {
-            t("Precisa da v8 do projeto no teclado (veja o assistente ao lado)")
+            t("Needs project v8 on the keyboard (see the wizard next to this)")
         } else if wireless {
-            t("Ligue o cabo USB")
+            t("Plug in the USB cable")
         } else if self.busy.is_some() {
-            t("Espere a operação em andamento terminar")
+            t("Wait for the current operation to finish")
         } else if !protected {
-            t("Faça antes uma cópia de segurança (firmware de fábrica e flash)")
+            t("Make a backup first (factory firmware and flash)")
         } else if !banks.is_some_and(|b| b.can_update()) {
-            t("Confirme ou desfaça a versão em teste antes")
+            t("Confirm or undo the version on trial first")
         } else {
             return None;
         })
@@ -199,7 +198,7 @@ impl GmkApp {
             })
             .and_then(|(img, crc)| match expected {
                 Some(want) if want != crc => Err(tr!(
-                    "o CRC32 do arquivo é {file}, e o desta versão é {want}",
+                    "the file's CRC32 is {file}, and this version's is {want}",
                     file = format!("{crc:08X}"),
                     want = format!("{want:08X}")
                 )),
@@ -214,7 +213,7 @@ impl GmkApp {
             Err(e) => {
                 self.backup_note = Some(Message {
                     ok: false,
-                    text: tr!("Arquivo recusado: {error}", error = e),
+                    text: tr!("File rejected: {error}", error = e),
                 });
             }
         }
@@ -242,7 +241,7 @@ impl GmkApp {
     /// All versions in a short list: each one's summary appears under the cursor. With v8,
     /// any project version can be flashed from here.
     fn history_list(&mut self, ui: &mut egui::Ui) {
-        theme::eyebrow(ui, t("Histórico de versões"));
+        theme::eyebrow(ui, t("Version history"));
         ui.add_space(2.0);
         let block = self.flash_block();
         let mut chosen = None;
@@ -272,16 +271,16 @@ impl GmkApp {
                         );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if running {
-                                theme::chip(ui, t("no teclado"), green());
+                                theme::chip(ui, t("on the keyboard"), green());
                             } else if v.crc == 0xB890_4DD7 {
-                                theme::chip(ui, t("não instalar"), red());
+                                theme::chip(ui, t("do not install"), red());
                             } else if !v.factory() {
                                 let why = if file.is_none() {
-                                    Some(t("Arquivo não encontrado em firmware\\projeto"))
+                                    Some(t("File not found in firmware\\project"))
                                 } else {
                                     block
                                 };
-                                let button = egui::Button::new(RichText::new(t("Gravar")).small())
+                                let button = egui::Button::new(RichText::new(t("Flash")).small())
                                     .min_size(egui::vec2(0.0, 22.0));
                                 if ui
                                     .add_enabled(why.is_none(), button)
@@ -291,7 +290,7 @@ impl GmkApp {
                                     chosen = file.clone().map(|f| (f, v.crc));
                                 }
                                 if !v.tested {
-                                    theme::chip(ui, t("não testada"), orange());
+                                    theme::chip(ui, t("not tested"), orange());
                                 }
                             }
                         });
@@ -305,7 +304,7 @@ impl GmkApp {
         }
     }
 
-    /// Confirms the firmware flash: the user types GRAVAR (the Portuguese word for "flash").
+    /// Confirms the firmware flash: the user types FLASH (GRAVAR in Portuguese).
     pub fn flash_confirm_dialog(&mut self, ctx: &egui::Context) {
         let Some((img, label)) = &self.flash_confirm else {
             return;
@@ -314,46 +313,41 @@ impl GmkApp {
         let origin = identify_firmware(crc).1;
         let mark = has_mark(img);
         let label = label.clone();
-        let word = t("GRAVAR");
+        let word = t("FLASH");
         let modal = egui::Modal::new(egui::Id::unique("confirm_flash")).show(ctx, |ui| {
             ui.set_width(440.0);
-            ui.heading(t("Gravar firmware?"));
+            ui.heading(t("Flash firmware?"));
             ui.add_space(6.0);
-            ui.label(tr!("Gravar {label} no banco livre do teclado.", label = label));
+            ui.label(tr!("Flash {label} to the keyboard's free bank.", label = label));
             match (origin, mark) {
                 (_, true) => ui.label(t(
-                    "Ao reiniciar, ela fica em teste: confira o teclado e confirme aqui. Desligar \
-                     antes de confirmar volta à versão de agora.",
+                    "After restarting, it stays on trial: check the keyboard and confirm here. Turning it off before confirming goes back to the current version.",
                 )),
                 (Origin::Project, false) => ui.colored_label(
                     red(),
-                    t("Esta versão do projeto é anterior à v8: fica ativa na hora e não tem volta \
-                       automática para outra versão de fábrica."),
+                    t("This project version is older than v8: it becomes active right away and has no automatic way back to another factory version."),
                 ),
                 _ => ui.colored_label(
                     red(),
-                    t("Firmware de fábrica: fica ativo na hora, sem volta. Ao ligar, ele apaga o \
-                       outro banco (a versão do projeto some) e pode zerar teclas e macros. A cópia \
-                       de segurança continua no computador."),
+                    t("Factory firmware: it becomes active right away, with no way back. When it starts, it erases the other bank (the project version disappears) and may reset keys and macros. The backup stays on the computer."),
                 ),
             };
             ui.label(t(
-                "Não tire o cabo nem desligue o computador durante a gravação. Isto pode \
-                 inutilizar o teclado.",
+                "Do not unplug the cable or turn off the computer while flashing. This could brick the keyboard.",
             ));
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                ui.label(tr!("Para gravar, digite {word}:", word = word));
+                ui.label(tr!("To flash, type {word}:", word = word));
                 ui.add(egui::TextEdit::singleline(&mut self.flash_typed).desired_width(120.0));
             });
             ui.add_space(8.0);
             let mut choice = None;
             ui.horizontal(|ui| {
                 let ready = self.flash_typed.trim() == word;
-                if ui.add_enabled(ready, theme::primary(t("Gravar"))).clicked() {
+                if ui.add_enabled(ready, theme::primary(t("Flash"))).clicked() {
                     choice = Some(true);
                 }
-                if ui.button(t("Cancelar")).clicked() {
+                if ui.button(t("Cancel")).clicked() {
                     choice = Some(false);
                 }
             });
@@ -392,7 +386,7 @@ impl GmkApp {
         self.backups().iter().any(Backup::has_system)
     }
 
-    /// Re-checks the keyboard and the backups: on opening the page and on "Verificar agora"
+    /// Re-checks the keyboard and the backups: on opening the page and on "Check now"
     /// (check now).
     pub fn check_updates(&mut self) {
         self.banks = None;
@@ -407,31 +401,31 @@ impl GmkApp {
     fn updates_hero(&mut self, ui: &mut egui::Ui) {
         let ab = matches!(self.conn, Conn::Project { features2, .. } if features2.ab());
         if ab && self.banks.is_none() && self.busy.is_none() {
-            self.banks = Some(Err(t("lendo…").into()));
+            self.banks = Some(Err(t("reading…").into()));
             self.worker.send(Request::Banks);
         }
         let latest = &HISTORY[0];
         let current = HISTORY.iter().find(|v| self.is_running(v));
-        // "v8": the short name; strips the "Projeto " prefix before translating.
-        let short = |name: &'static str| t(name.trim_start_matches("Projeto ")).to_string();
+        // "v8": the short name; strips the "Project " prefix before translating.
+        let short = |name: &'static str| t(name.trim_start_matches("Project ")).to_string();
         let link = match self.conn {
-            Conn::Project { wireless: true, .. } => t("pelo 2.4 GHz"),
-            _ => t("pelo cabo"),
+            Conn::Project { wireless: true, .. } => t("over 2.4 GHz"),
+            _ => t("over the cable"),
         };
         let (now, now_note) = match (&self.conn, current) {
             (_, Some(v)) => (
                 short(v.name),
-                tr!("Firmware do projeto, {link}", link = link),
+                tr!("Project firmware, {link}", link = link),
             ),
             (Conn::Connected, _) => (
-                t("Fábrica").to_string(),
-                t("Firmware original, pelo cabo").into(),
+                t("Factory").to_string(),
+                t("Original firmware, over the cable").into(),
             ),
             (Conn::Simulated, _) => (
-                t("Simulado").to_string(),
-                t("Sem teclado de verdade").into(),
+                t("Simulated").to_string(),
+                t("No real keyboard").into(),
             ),
-            _ => ("—".to_string(), t("Nenhum teclado").into()),
+            _ => ("—".to_string(), t("No keyboard").into()),
         };
         let up_to_date = current.is_some_and(|v| v.crc == latest.crc);
         let testing = matches!(&self.banks, Some(Ok(b)) if b.testing());
@@ -451,7 +445,7 @@ impl GmkApp {
                         ui.label(RichText::new(note).small().color(theme::muted()));
                     });
                 };
-                column(ui, t("No teclado"), &now, &now_note, theme::text());
+                column(ui, t("On the keyboard"), &now, &now_note, theme::text());
                 ui.add_space(28.0);
                 let (rect, _) =
                     ui.allocate_exact_size(egui::vec2(36.0, 60.0), egui::Sense::hover());
@@ -488,32 +482,32 @@ impl GmkApp {
                     if latest.tested {
                         ""
                     } else {
-                        t(" · ainda não testada num teclado")
+                        t(" · not yet tested on a keyboard")
                     }
                 );
-                column(ui, t("Mais recente"), &short(latest.name), &note, accent);
+                column(ui, t("Latest"), &short(latest.name), &note, accent);
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.vertical(|ui| {
                         ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| {
                             if testing {
-                                theme::chip(ui, t("Versão nova em teste"), orange());
+                                theme::chip(ui, t("New version on trial"), orange());
                             } else if up_to_date {
-                                theme::chip(ui, t("Em dia"), green());
+                                theme::chip(ui, t("Up to date"), green());
                             } else if current.is_some() || self.conn == Conn::Connected {
-                                theme::chip(ui, t("Atualização disponível"), theme::accent());
+                                theme::chip(ui, t("Update available"), theme::accent());
                             } else {
-                                theme::chip(ui, t("Sem teclado"), theme::muted());
+                                theme::chip(ui, t("No keyboard"), theme::muted());
                             }
                             let when = self.updates_checked.map_or_else(
-                                || t("Ainda não verificado").to_string(),
-                                |at| tr!("Verificado às {time}", time = at.format("%H:%M")),
+                                || t("Not checked yet").to_string(),
+                                |at| tr!("Checked at {time}", time = at.format("%H:%M")),
                             );
                             ui.label(RichText::new(when).small().color(theme::muted()));
                             if ui
                                 .add_enabled(
                                     self.busy.is_none(),
-                                    egui::Button::new(t("Verificar agora")),
+                                    egui::Button::new(t("Check now")),
                                 )
                                 .clicked()
                             {
@@ -526,7 +520,7 @@ impl GmkApp {
         });
     }
 
-    /// "Atualizações" (Updates) page: the top with the versions and, below, the update (or the
+    /// "Updates" page: the top with the versions and, below, the update (or the
     /// first-install wizard) next to the history. Fits in the window, without scrolling.
     pub fn updates_page(&mut self, ui: &mut egui::Ui) {
         self.updates_hero(ui);
@@ -547,19 +541,19 @@ impl GmkApp {
                 ui.add_space(8.0);
                 ui.horizontal_wrapped(|ui| {
                     ui.label(
-                        RichText::new(t("Cópias de segurança:"))
+                        RichText::new(t("Backups:"))
                             .small()
                             .color(theme::muted()),
                     );
-                    if ui.small_button(t("Abrir pasta")).clicked() {
+                    if ui.small_button(t("Open folder")).clicked() {
                         let dir = firmware_backup::root();
                         let _ = std::fs::create_dir_all(&dir);
                         let _ = std::process::Command::new("explorer").arg(&dir).spawn();
                     }
                     if ui
-                        .small_button(t("Importar…"))
+                        .small_button(t("Import…"))
                         .on_hover_text(t(
-                            "Junta a flash, firmwares e desenhos de uma pasta de cópia já feita",
+                            "Brings in the flash, firmwares and drawings from a folder of an existing backup",
                         ))
                         .clicked()
                     {
@@ -570,21 +564,21 @@ impl GmkApp {
         });
     }
 
-    /// Imports a backup made outside the app (for example, by `copia.exe`).
+    /// Imports a backup made outside the app (for example, by the flasher tool).
     fn import_backup(&mut self) {
         let Some(dir) = rfd::FileDialog::new().pick_folder() else {
             return;
         };
         let result = firmware_backup::scan_folder(&dir)
-            .and_then(|c| firmware_backup::save(&c, &format!("importada de {}", dir.display())));
+            .and_then(|c| firmware_backup::save(&c, &format!("imported from {}", dir.display())));
         self.backup_note = Some(match result {
             Ok(_) => Message {
                 ok: true,
-                text: t("Cópia importada e conferida.").into(),
+                text: t("Backup imported and verified.").into(),
             },
             Err(e) => Message {
                 ok: false,
-                text: tr!("Não deu para importar: {error}", error = e),
+                text: tr!("Could not import: {error}", error = e),
             },
         });
         self.backups = None;

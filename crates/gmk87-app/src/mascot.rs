@@ -53,8 +53,8 @@ impl Scene {
     /// File name when exporting.
     pub fn file_name(self) -> &'static str {
         match self {
-            Scene::Hammering => "claude-martelando.gif",
-            Scene::Idle => "claude-parado.gif",
+            Scene::Hammering => "claude-hammering.gif",
+            Scene::Idle => "claude-idle.gif",
         }
     }
 

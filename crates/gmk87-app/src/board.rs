@@ -315,7 +315,7 @@ pub fn show(ui: &mut egui::Ui, width: f32, view: &View<'_>) -> Touch {
         }
         let held = (view.held)(key.position);
         // Sinks and returns smoothly, at the pace of a real key.
-        let id = response.id.with(("tecla", key.position));
+        let id = response.id.with(("key", key.position));
         let t = ui
             .ctx()
             .animate_bool_with_time(id, held || (over && down), PRESS_TIME);
@@ -467,7 +467,7 @@ pub fn show(ui: &mut egui::Ui, width: f32, view: &View<'_>) -> Touch {
     if over {
         hovered = Some(KNOB);
     }
-    let knob_id = response.id.with("botao");
+    let knob_id = response.id.with("button");
     let pushed =
         ui.ctx()
             .animate_bool_with_time(knob_id, (view.held)(KNOB) || (over && down), PRESS_TIME);
@@ -720,7 +720,7 @@ mod tests {
         for (i, a) in keys().iter().enumerate() {
             for b in &keys()[..i] {
                 let apart = a.y != b.y || a.x + a.w <= b.x + 1e-4 || b.x + b.w <= a.x + 1e-4;
-                assert!(apart, "{} sobre {}", a.position, b.position);
+                assert!(apart, "{} over {}", a.position, b.position);
             }
             assert!(a.x + a.w <= SIZE.x + 1e-4);
         }
@@ -737,7 +737,7 @@ mod tests {
             })
         };
         for k in keys() {
-            assert!(inside(k), "tecla {} fora dos rebaixos", k.position);
+            assert!(inside(k), "key {} outside the recesses", k.position);
         }
         assert!(keys().iter().any(|k| k.position == FN));
     }

@@ -133,6 +133,6 @@ mod tests {
         assert_eq!(*img.get_pixel(0, 2), Rgb([0, 0, 0]));
         // Drawing outside the image must not panic.
         draw_text(&mut img, 18, 8, "WW", 2, white);
-        draw_text(&mut img, -30, -30, "ação", 1, white);
+        draw_text(&mut img, -30, -30, "açaí", 1, white);
     }
 }

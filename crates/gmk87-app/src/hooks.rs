@@ -134,13 +134,13 @@ pub fn install(settings: &mut Value, exe: &Path) -> io::Result<()> {
     remove(settings);
     let root = settings
         .as_object_mut()
-        .ok_or_else(|| io::Error::other(crate::i18n::t("settings.json não é um objeto JSON")))?;
+        .ok_or_else(|| io::Error::other(crate::i18n::t("settings.json is not a JSON object")))?;
     let events = root
         .entry("hooks")
         .or_insert_with(|| Value::Object(Map::new()))
         .as_object_mut()
         .ok_or_else(|| {
-            io::Error::other(crate::i18n::t("\"hooks\" em settings.json não é um objeto"))
+            io::Error::other(crate::i18n::t("\"hooks\" in settings.json is not an object"))
         })?;
     for &(event, matcher, state) in HOOKS {
         let handler = json!({
@@ -159,7 +159,7 @@ pub fn install(settings: &mut Value, exe: &Path) -> io::Result<()> {
             .or_insert_with(|| Value::Array(Vec::new()))
             .as_array_mut()
             .ok_or_else(|| {
-                io::Error::other(crate::tr!("hooks.{event} não é uma lista", event = event))
+                io::Error::other(crate::tr!("hooks.{event} is not a list", event = event))
             })?
             .push(Value::Object(group));
     }
@@ -172,7 +172,7 @@ pub fn read(path: &Path) -> io::Result<Value> {
         Ok(text) if text.trim().is_empty() => Ok(Value::Object(Map::new())),
         Ok(text) => serde_json::from_str(&text).map_err(|e| {
             io::Error::other(crate::tr!(
-                "{path} não é um JSON válido ({error}); nada foi alterado",
+                "{path} is not valid JSON ({error}); nothing was changed",
                 path = path.display(),
                 error = e
             ))
@@ -225,7 +225,7 @@ mod tests {
         let mut s = json!({
             "model": "opus",
             "hooks": {
-                "Stop": [{"hooks": [{"type": "command", "command": "say pronto"}]}]
+                "Stop": [{"hooks": [{"type": "command", "command": "say done"}]}]
             },
             "statusLine": {"type": "command", "command": "x"}
         });
@@ -239,7 +239,7 @@ mod tests {
         // The user's hook is still there, before ours.
         let stop = s["hooks"]["Stop"].as_array().unwrap();
         assert_eq!(stop.len(), 2);
-        assert_eq!(stop[0]["hooks"][0]["command"], "say pronto");
+        assert_eq!(stop[0]["hooks"][0]["command"], "say done");
         assert_eq!(stop[1]["hooks"][0]["async"], true);
         let notif = s["hooks"]["Notification"].as_array().unwrap();
         assert_eq!(notif[0]["matcher"], "permission_prompt");
@@ -254,7 +254,7 @@ mod tests {
 
         // Different path: outdated until reinstalled.
         assert_eq!(
-            status(&s, Path::new(r"D:\outro\gmk87-claude.exe")),
+            status(&s, Path::new(r"D:\other\gmk87-claude.exe")),
             Status::Outdated
         );
 
@@ -264,7 +264,7 @@ mod tests {
             s,
             json!({
                 "model": "opus",
-                "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "say pronto"}]}]},
+                "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "say done"}]}]},
                 "statusLine": {"type": "command", "command": "x"}
             })
         );
@@ -293,7 +293,7 @@ mod tests {
             "{\"a\": 1}"
         );
         assert_eq!(status(&read(&path).unwrap(), &exe()), Status::Installed);
-        std::fs::write(&path, "{ quebrado").unwrap();
+        std::fs::write(&path, "{ broken").unwrap();
         assert!(read(&path).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
     }

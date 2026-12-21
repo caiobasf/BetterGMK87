@@ -18,28 +18,28 @@ use crate::{board, effects, layers, theme};
 
 /// Preset colors: pure, because that is how the LEDs display them best.
 const SWATCHES: [(Rgb, &str); 12] = [
-    ([255, 255, 255], "Branco"),
-    ([255, 0, 0], "Vermelho"),
-    ([255, 96, 0], "Laranja"),
-    ([255, 170, 0], "Âmbar"),
-    ([255, 255, 0], "Amarelo"),
-    ([0, 255, 0], "Verde"),
-    ([0, 255, 128], "Menta"),
-    ([0, 255, 255], "Ciano"),
-    ([0, 96, 255], "Azul-claro"),
-    ([0, 0, 255], "Azul"),
-    ([128, 0, 255], "Violeta"),
-    ([255, 0, 128], "Rosa"),
+    ([255, 255, 255], "White"),
+    ([255, 0, 0], "Red"),
+    ([255, 96, 0], "Orange"),
+    ([255, 170, 0], "Amber"),
+    ([255, 255, 0], "Yellow"),
+    ([0, 255, 0], "Green"),
+    ([0, 255, 128], "Mint"),
+    ([0, 255, 255], "Cyan"),
+    ([0, 96, 255], "Light blue"),
+    ([0, 0, 255], "Blue"),
+    ([128, 0, 255], "Violet"),
+    ([255, 0, 128], "Pink"),
 ];
 
 /// Groups to paint at once, by LED.
 const GROUPS: [(&str, &[u8]); 5] = [
     ("WASD", &[33, 49, 50, 51]),
-    ("Setas", &[73, 82, 83, 84]),
-    ("Fileira F", &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]),
-    ("Números", &[15, 16, 17, 18, 19, 20, 21, 22, 23, 24]),
+    ("Arrows", &[73, 82, 83, 84]),
+    ("F row", &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]),
+    ("Numbers", &[15, 16, 17, 18, 19, 20, 21, 22, 23, 24]),
     (
-        "Letras",
+        "Letters",
         &[
             32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 49, 50, 51, 52, 53, 54, 55, 56, 57, 62, 63, 64,
             65, 66, 67, 68,
@@ -221,7 +221,7 @@ impl GmkApp {
         let list_width = self.layer_list_width(ui);
         // The effect list covers the card while it is open: the editor is not drawn under it.
         let sheet = ui.ctx().animate_bool_with_time(
-            egui::Id::unique("lista_efeitos"),
+            egui::Id::unique("effect_list"),
             self.adding_animation,
             0.25,
         );
@@ -244,24 +244,24 @@ impl GmkApp {
                             self.layer_list(ui, stackable, support, Some(h));
                         });
                         vertical_line(ui, h);
-                        column(ui, w[1], h, Some("niveis"), |ui| {
+                        column(ui, w[1], h, Some("levels"), |ui| {
                             dim(ui);
                             self.layer_levels(ui, &mut b);
                         });
                         vertical_line(ui, h);
-                        column(ui, w[2], h, Some("cor"), |ui| {
+                        column(ui, w[2], h, Some("color"), |ui| {
                             dim(ui);
                             self.layer_color(ui, support, &mut b);
                         });
                         if wave {
                             vertical_line(ui, h);
-                            column(ui, w[3], h, Some("direcao"), |ui| direction(ui, &mut b));
+                            column(ui, w[3], h, Some("direction"), |ui| direction(ui, &mut b));
                         }
                     });
                 }
                 None => {
                     egui::ScrollArea::vertical()
-                        .id_salt("camadas_empilhadas")
+                        .id_salt("stacked_layers")
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
                             self.layer_list(ui, stackable, support, None);
@@ -313,8 +313,8 @@ impl GmkApp {
             .iter()
             .map(|a| measure(effect_name(a.effect)) + ROW_TEXT + 34.0);
         let fixed = [
-            measure(t("Adicionar efeito")) + 54.0,
-            measure(t("Nenhum efeito configurado")) + 24.0,
+            measure(t("Add effect")) + 54.0,
+            measure(t("No effects set up")) + 24.0,
         ];
         rows.chain(fixed)
             .fold(0.0, f32::max)
@@ -327,31 +327,31 @@ impl GmkApp {
         let mut notes = Vec::new();
         let mut add = |tone, text: &str| notes.push((tone, text.to_string()));
         if let Some(e) = &self.keyboard_error {
-            add(Tone::Error, &tr!("O teclado não aceitou: {e}", e = e));
+            add(Tone::Error, &tr!("The keyboard rejected it: {e}", e = e));
         }
         if let Some(a) = k.selected() {
             if a.effect == effects::SOUND && !support.frames() {
-                add(Tone::Warn, t("Precisa do firmware do projeto v6"));
+                add(Tone::Warn, t("Needs project firmware v6"));
             }
             if a.effect == effects::WAVE && !support.frames() {
                 add(
                     Tone::Warn,
-                    t("Sem o firmware do projeto v6, o teclado mostra a Onda dele, sem o seu degradê."),
+                    t("Without project firmware v6, the keyboard shows its own Wave, without your gradient."),
                 );
             }
         }
         if !k.animations.is_empty() && !stackable {
             add(
                 Tone::Weak,
-                t("Este teclado mostra um efeito por vez (empilhar precisa do firmware do projeto v6)."),
+                t("This keyboard shows one effect at a time (stacking needs project firmware v6)."),
             );
         }
         match support {
             Support::None => add(
                 Tone::Warn,
-                t("Sem teclado: a escolha vale assim que ele conectar."),
+                t("No keyboard: your choice applies as soon as it connects."),
             ),
-            Support::Config => add(Tone::Weak, t("Gravado no teclado pelo cabo.")),
+            Support::Config => add(Tone::Weak, t("Written to the keyboard over the cable.")),
             _ => {}
         }
         notes
@@ -367,9 +367,9 @@ impl GmkApp {
         support: Support,
         height: Option<f32>,
     ) {
-        theme::eyebrow(ui, t("Efeitos"));
+        theme::eyebrow(ui, t("Effects"));
         ui.add_space(4.0);
-        if add_button(ui, t("Adicionar efeito")).clicked() {
+        if add_button(ui, t("Add effect")).clicked() {
             self.adding_animation = true;
         }
         ui.add_space(10.0);
@@ -377,7 +377,7 @@ impl GmkApp {
         ui.add_space(10.0);
         let notes = self.lights_notes(support, stackable);
         let empty = self.settings.keyboard.animations.is_empty();
-        let placeholder_text = t("Nenhum efeito configurado");
+        let placeholder_text = t("No effects set up");
         if height.is_none() {
             if empty {
                 placeholder(ui, 90.0, placeholder_text);
@@ -402,7 +402,7 @@ impl GmkApp {
                     placeholder(ui, ui.available_height(), placeholder_text);
                 } else {
                     egui::ScrollArea::vertical()
-                        .id_salt("lista_camadas")
+                        .id_salt("layer_list")
                         .auto_shrink([false, false])
                         .show(ui, |ui| self.layer_rows(ui, stackable));
                 }
@@ -456,7 +456,7 @@ impl GmkApp {
             }
         }
         let lift = ui.ctx().animate_bool_with_time(
-            egui::Id::unique("camada_erguida"),
+            egui::Id::unique("lifted_layer"),
             drag.is_some(),
             0.12,
         );
@@ -476,7 +476,7 @@ impl GmkApp {
             let a = &self.settings.keyboard.animations[i];
             let selected = self.settings.keyboard.active == Some(i);
             let dragged = drag == Some(i);
-            let id = egui::Id::unique(("camada", i));
+            let id = egui::Id::unique(("layer", i));
             let response = ui.interact(rect, id, Sense::click_and_drag());
             let hovered = response.hovered() && drag.is_none();
             let p = ui.painter();
@@ -537,7 +537,7 @@ impl GmkApp {
                 rect.right_center() - vec2(16.0, 0.0),
                 vec2(22.0, 22.0),
             );
-            let x_response = ui.interact(x, id.with("tirar"), Sense::click());
+            let x_response = ui.interact(x, id.with("remove"), Sense::click());
             if (hovered || x_response.hovered()) && drag.is_none() {
                 let color = if x_response.hovered() {
                     theme::red()
@@ -546,7 +546,7 @@ impl GmkApp {
                 };
                 cross(ui.painter(), x.center(), 4.0, color);
             }
-            let eye_response = ui.interact(eye, id.with("olho"), Sense::click());
+            let eye_response = ui.interact(eye, id.with("eye"), Sense::click());
             if response.drag_started() {
                 let origin = ui.input(|i| i.pointer.press_origin()).or(pointer);
                 start = origin.map(|o| (i, o.y - rect.top()));
@@ -554,13 +554,13 @@ impl GmkApp {
             if response.drag_stopped() {
                 released = true;
             }
-            if x_response.on_hover_text(t("Tirar este efeito")).clicked() {
+            if x_response.on_hover_text(t("Remove this effect")).clicked() {
                 remove = Some(i);
             } else if eye_response
                 .on_hover_text(if a.visible {
-                    t("Esconder este efeito")
+                    t("Hide this effect")
                 } else {
-                    t("Mostrar este efeito")
+                    t("Show this effect")
                 })
                 .clicked()
             {
@@ -611,7 +611,7 @@ impl GmkApp {
     /// Opacity and speed of the selected layer. The opacity also dims a layer the keyboard runs
     /// by itself, so it is the only level on the page (see [`SavedLight::lighting`]).
     fn layer_levels(&self, ui: &mut egui::Ui, a: &mut SavedLight) {
-        theme::eyebrow(ui, t("Opacidade"));
+        theme::eyebrow(ui, t("Opacity"));
         ui.add_space(2.0);
         let before = a.opacity;
         percent_slider(ui, &mut a.opacity, 100);
@@ -621,7 +621,7 @@ impl GmkApp {
         }
         if !matches!(a.effect, PER_KEY | effects::SOUND | effects::SOLID) {
             ui.add_space(10.0);
-            theme::steps(ui, t("Velocidade"), &mut a.speed, 0..=MAX_SPEED);
+            theme::steps(ui, t("Speed"), &mut a.speed, 0..=MAX_SPEED);
         }
     }
 
@@ -631,9 +631,9 @@ impl GmkApp {
             PER_KEY => self.paint_tools(ui),
             effects::WAVE => self.gradient_editor(ui, a),
             e if effects::own_colors(e) => {
-                theme::eyebrow(ui, t("Cor"));
+                theme::eyebrow(ui, t("Color"));
                 ui.add_space(4.0);
-                ui.weak(t("Este efeito usa as próprias cores."));
+                ui.weak(t("This effect uses its own colors."));
             }
             _ => {
                 let mut color = a.color;
@@ -660,7 +660,7 @@ impl GmkApp {
         mut rainbow: Option<&mut bool>,
     ) {
         // The title alone in its row, like the other columns; "Clear" sits at its right end.
-        let title = ui.scope(|ui| theme::eyebrow(ui, t("Cor"))).response.rect;
+        let title = ui.scope(|ui| theme::eyebrow(ui, t("Color"))).response.rect;
         if !self.settings.keyboard.custom_colors.is_empty() {
             let at = egui::Rect::from_min_max(
                 egui::pos2(ui.max_rect().right() - 60.0, title.top() - 3.0),
@@ -668,10 +668,10 @@ impl GmkApp {
             );
             let clear = ui.put(
                 at,
-                egui::Button::new(egui::RichText::new(t("Limpar")).small()).frame(false),
+                egui::Button::new(egui::RichText::new(t("Clear")).small()).frame(false),
             );
             if clear
-                .on_hover_text(t("Tira as cores que você guardou"))
+                .on_hover_text(t("Removes the colors you saved"))
                 .clicked()
             {
                 self.settings.keyboard.custom_colors.clear();
@@ -794,10 +794,10 @@ impl GmkApp {
                     };
                     light_widgets::dot(ui.painter(), rect, dot, selected, response.hovered());
                     let tip = match item {
-                        Item::Rainbow if !rainbow_ok => t("Precisa do firmware do projeto v6"),
-                        Item::Rainbow => t("Arco-íris"),
-                        Item::Add => t("Guardar a cor atual"),
-                        Item::Custom(_) => t("Sua cor; botão direito tira"),
+                        Item::Rainbow if !rainbow_ok => t("Needs project firmware v6"),
+                        Item::Rainbow => t("Rainbow"),
+                        Item::Add => t("Save the current color"),
+                        Item::Custom(_) => t("Your color; right-click removes it"),
                         Item::Swatch(i) => t(SWATCHES[i].1),
                     };
                     let response = response.on_hover_text(tip);
@@ -828,7 +828,7 @@ impl GmkApp {
     /// The wave's gradient: presets, a bar with its colors (click one to edit it), add and
     /// remove, and the picker for the selected color.
     fn gradient_editor(&mut self, ui: &mut egui::Ui, a: &mut SavedLight) {
-        theme::eyebrow(ui, t("Degradê"));
+        theme::eyebrow(ui, t("Gradient"));
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
@@ -871,7 +871,7 @@ impl GmkApp {
             let x = bar.left() + bar.width() * i as f32 / n as f32;
             let at = egui::pos2(x, bar.bottom() + 8.0);
             let hit = egui::Rect::from_center_size(at, vec2(20.0, 20.0));
-            let response = ui.interact(hit, egui::Id::unique(("parada", i)), Sense::click());
+            let response = ui.interact(hit, egui::Id::unique(("idle_slot", i)), Sense::click());
             let p = ui.painter();
             let selected = i == self.gradient_stop;
             p.circle_filled(at, 7.0, Color32::from_rgb(c[0], c[1], c[2]));
@@ -889,7 +889,7 @@ impl GmkApp {
                 ),
             );
             if response
-                .on_hover_text(t("Clique para mudar esta cor"))
+                .on_hover_text(t("Click to change this color"))
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .clicked()
             {
@@ -902,8 +902,8 @@ impl GmkApp {
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             if ui
-                .add_enabled(n < MAX_STOPS, egui::Button::new(t("+ Cor")))
-                .on_hover_text(t("Põe mais uma cor depois da escolhida"))
+                .add_enabled(n < MAX_STOPS, egui::Button::new(t("+ Color")))
+                .on_hover_text(t("Adds another color after the chosen one"))
                 .clicked()
             {
                 let i = self.gradient_stop;
@@ -913,7 +913,7 @@ impl GmkApp {
                 self.gradient_stop = i + 1;
             }
             if ui
-                .add_enabled(n > 2, egui::Button::new(t("Tirar cor")))
+                .add_enabled(n > 2, egui::Button::new(t("Remove color")))
                 .clicked()
             {
                 a.gradient.stops.remove(self.gradient_stop);
@@ -937,7 +937,7 @@ impl GmkApp {
         // Takes the clicks over the card, so nothing under the list reacts.
         let mut sheet = ui.new_child(
             egui::UiBuilder::new()
-                .id_salt("lista_efeitos")
+                .id_salt("effect_list")
                 .max_rect(rect)
                 .sense(Sense::click()),
         );
@@ -950,7 +950,7 @@ impl GmkApp {
         );
         let ui = &mut content;
         ui.horizontal(|ui| {
-            ui.label(egui::RichText::new(t("Adicionar efeito")).font(theme::legend(18.0)));
+            ui.label(egui::RichText::new(t("Add effect")).font(theme::legend(18.0)));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let (r, response) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::click());
                 let hovered = response.hovered();
@@ -964,7 +964,7 @@ impl GmkApp {
                 };
                 cross(ui.painter(), r.center(), 5.0, color);
                 if response
-                    .on_hover_text(t("Fechar"))
+                    .on_hover_text(t("Close"))
                     .on_hover_cursor(egui::CursorIcon::PointingHand)
                     .clicked()
                 {
@@ -1006,7 +1006,7 @@ impl GmkApp {
                         column(ui, w[k], h, None, |ui| {
                             group_title(ui, t(title));
                             egui::ScrollArea::vertical()
-                                .id_salt(("grupo_efeitos", k))
+                                .id_salt(("effect_group", k))
                                 .auto_shrink([false, false])
                                 .show(ui, |ui| {
                                     chosen = chosen.or(self.effect_tiles(ui, list, support));
@@ -1017,7 +1017,7 @@ impl GmkApp {
             }
             None => {
                 egui::ScrollArea::vertical()
-                    .id_salt("grupos_efeitos")
+                    .id_salt("effect_groups")
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         for (k, (title, list)) in groups.iter().enumerate() {
@@ -1092,7 +1092,7 @@ impl GmkApp {
                         egui::pos2(rect.left() + 9.0, rect.bottom() - 13.0),
                         Align2::LEFT_CENTER,
                         if effect == PER_KEY {
-                            t("Personalizar")
+                            t("Custom")
                         } else {
                             effect_name(effect)
                         },
@@ -1107,11 +1107,11 @@ impl GmkApp {
                         chosen = Some(effect);
                     }
                     if !enabled {
-                        response.on_hover_text(t("Precisa do firmware do projeto v6"));
+                        response.on_hover_text(t("Needs project firmware v6"));
                     } else if effects::reacts(effect) {
-                        response.on_hover_text(t("Reage às teclas que você aperta"));
+                        response.on_hover_text(t("Reacts to the keys you press"));
                     } else if effect == effects::SOUND {
-                        response.on_hover_text(t("Reage ao som do computador"));
+                        response.on_hover_text(t("Reacts to the computer's sound"));
                     } else {
                         response.on_hover_cursor(egui::CursorIcon::PointingHand);
                     }
@@ -1147,13 +1147,13 @@ impl GmkApp {
                         column(ui, w[0], h, None, |ui| side_modes(ui, &mut s, &notes, true));
                         if lit {
                             vertical_line(ui, h);
-                            column(ui, w[1], h, Some("led_brilho"), |ui| {
+                            column(ui, w[1], h, Some("led_brightness"), |ui| {
                                 side_brightness(ui, &mut s);
                             });
                         }
                         if colored {
                             vertical_line(ui, h);
-                            column(ui, w[w.len() - 1], h, Some("led_cor"), |ui| {
+                            column(ui, w[w.len() - 1], h, Some("led_color"), |ui| {
                                 self.side_color_column(ui, &mut s);
                             });
                         }
@@ -1161,7 +1161,7 @@ impl GmkApp {
                 }
                 None => {
                     egui::ScrollArea::vertical()
-                        .id_salt("led_empilhado")
+                        .id_salt("led_stacked")
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
                             side_modes(ui, &mut s, &notes, false);
@@ -1197,9 +1197,9 @@ impl GmkApp {
         if s.rainbow {
             ui.add_space(6.0);
             ui.weak(match s.mode {
-                SIDE_WAVE => t("O arco-íris passa pelos 3 LEDs."),
-                SIDE_BREATHING => t("A cor muda a cada respiração."),
-                _ => t("Os 3 LEDs ficam com cores diferentes."),
+                SIDE_WAVE => t("The rainbow runs across the 3 LEDs."),
+                SIDE_BREATHING => t("The color changes with each breath."),
+                _ => t("The 3 LEDs show different colors."),
             });
         }
     }
@@ -1207,17 +1207,16 @@ impl GmkApp {
     /// Messages of the side LED: errors and what this connection does with the choice.
     fn side_notes(&self, support: Support) -> Vec<Note> {
         match (&self.side_error, support) {
-            (Some(e), _) => vec![(Tone::Error, tr!("O teclado não aceitou: {e}", e = e))],
+            (Some(e), _) => vec![(Tone::Error, tr!("The keyboard rejected it: {e}", e = e))],
             (None, Support::Config) => vec![(
                 Tone::Weak,
-                t("Gravado na config pelo cabo; pode só aparecer depois de religar o teclado.")
+                t("Written to the config over the cable; it may only show after the keyboard is power-cycled.")
                     .to_string(),
             )],
             (None, Support::Full | Support::Basic) if !self.side_live() => vec![(
                 Tone::Warn,
                 t(
-                    "Este firmware do projeto não muda o LED lateral (precisa da v7). A \
-                 escolha fica guardada; no teclado, use Fn+Page Up e Fn+Page Down.",
+                    "This project firmware can't change the side LED (it needs v7). Your choice is kept; on the keyboard, use Fn+Page Up and Fn+Page Down.",
                 )
                 .to_string(),
             )],
@@ -1226,13 +1225,13 @@ impl GmkApp {
     }
 
     fn paint_tools(&mut self, ui: &mut egui::Ui) {
-        ui.label(t("Escolha a cor e arraste sobre as teclas."));
+        ui.label(t("Pick a color and drag over the keys."));
         swatches(ui, &mut self.paint);
         ui.add_space(4.0);
         let all: Vec<u8> = (0..LEDS as u8).collect();
         let mut fill = None;
         ui.horizontal_wrapped(|ui| {
-            if ui.button(t("Todas")).clicked() {
+            if ui.button(t("All")).clicked() {
                 fill = Some((all.clone(), self.paint));
             }
             for (name, leds) in GROUPS {
@@ -1240,7 +1239,7 @@ impl GmkApp {
                     fill = Some((leds.to_vec(), self.paint));
                 }
             }
-            if ui.button(t("Apagar todas")).clicked() {
+            if ui.button(t("Clear all")).clicked() {
                 fill = Some((all, [0; 3]));
             }
         });
@@ -1258,7 +1257,7 @@ impl GmkApp {
 
     /// Static gradient or rainbow, painted by each key's position.
     fn gradient_tools(&mut self, ui: &mut egui::Ui) {
-        theme::section(ui, t("Degradê"), t("cores paradas, pela posição da tecla"));
+        theme::section(ui, t("Gradient"), t("static colors, by key position"));
         let mut g = self.settings.keyboard.gradient.clone();
         ui.horizontal_wrapped(|ui| {
             for (name, stops) in PRESETS {
@@ -1277,7 +1276,7 @@ impl GmkApp {
         });
         if !g.rainbow {
             ui.horizontal(|ui| {
-                ui.label(t("Cores"));
+                ui.label(t("Colors"));
                 ui.spacing_mut().interact_size = vec2(34.0, 28.0);
                 let mut remove = None;
                 let n = g.stops.len();
@@ -1286,13 +1285,13 @@ impl GmkApp {
                     if n > 2 && r.secondary_clicked() {
                         remove = Some(i);
                     }
-                    r.on_hover_text(t("Clique para mudar; botão direito tira a cor"));
+                    r.on_hover_text(t("Click to change; right-click removes the color"));
                 }
                 if let Some(i) = remove {
                     g.stops.remove(i);
                 }
                 if g.stops.len() < MAX_STOPS
-                    && ui.button("+").on_hover_text(t("Mais uma cor")).clicked()
+                    && ui.button("+").on_hover_text(t("Add a color")).clicked()
                 {
                     let last = *g.stops.last().unwrap_or(&[255, 255, 255]);
                     g.stops.push(last);
@@ -1300,11 +1299,11 @@ impl GmkApp {
             });
         }
         ui.horizontal_wrapped(|ui| {
-            ui.label(t("Direção"));
+            ui.label(t("Direction"));
             for d in Direction::ALL {
                 ui.selectable_value(&mut g.direction, d, t(d.label()));
             }
-            ui.checkbox(&mut g.reverse, t("Inverter"));
+            ui.checkbox(&mut g.reverse, t("Reverse"));
         });
         // Strip showing the gradient, to preview before applying.
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 14.0), Sense::hover());
@@ -1327,7 +1326,7 @@ impl GmkApp {
         );
         let mut apply = None;
         ui.horizontal_wrapped(|ui| {
-            if ui.add(theme::primary(t("Aplicar em todas"))).clicked() {
+            if ui.add(theme::primary(t("Apply to all"))).clicked() {
                 apply = Some((0..LEDS as u8).collect::<Vec<u8>>());
             }
             for (name, leds) in GROUPS {
@@ -1380,7 +1379,7 @@ fn swatches(ui: &mut egui::Ui, color: &mut Rgb) -> bool {
         }
     });
     ui.horizontal(|ui| {
-        ui.label(t("Outra cor"));
+        ui.label(t("Other color"));
         ui.spacing_mut().interact_size = vec2(54.0, 28.0);
         ui.color_edit_button_srgb(color);
     });
@@ -1397,10 +1396,10 @@ pub enum LightsTab {
 /// Name of the animation type, in the interface language.
 pub fn effect_name(effect: u8) -> &'static str {
     match effect {
-        PER_KEY => t("Cor por tecla"),
-        effects::SOUND => t("Som"),
-        effects::WAVE => t("Onda com degradê"),
-        effects::SOLID => t("Cor única"),
+        PER_KEY => t("Per-key color"),
+        effects::SOUND => t("Sound"),
+        effects::WAVE => t("Gradient wave"),
+        effects::SOLID => t("Single color"),
         e => t(effects::NAMES[usize::from(e.min(EFFECTS - 1))].0),
     }
 }
@@ -1419,16 +1418,16 @@ fn support_allows(support: Support) -> bool {
 /// Direction column of the wave: where the colors travel.
 fn direction(ui: &mut egui::Ui, a: &mut SavedLight) {
     const ALL: [(Direction, bool, &str); 8] = [
-        (Direction::Horizontal, false, "Para a direita"),
-        (Direction::Horizontal, true, "Para a esquerda"),
-        (Direction::Vertical, false, "Para baixo"),
-        (Direction::Vertical, true, "Para cima"),
+        (Direction::Horizontal, false, "To the right"),
+        (Direction::Horizontal, true, "To the left"),
+        (Direction::Vertical, false, "Downwards"),
+        (Direction::Vertical, true, "Upwards"),
         (Direction::Diagonal, false, "Diagonal"),
-        (Direction::Diagonal, true, "Diagonal inversa"),
-        (Direction::Center, false, "Para fora"),
-        (Direction::Center, true, "Para dentro"),
+        (Direction::Diagonal, true, "Reverse diagonal"),
+        (Direction::Center, false, "Outwards"),
+        (Direction::Center, true, "Inwards"),
     ];
-    theme::eyebrow(ui, t("Direção"));
+    theme::eyebrow(ui, t("Direction"));
     ui.add_space(4.0);
     for (direction, reverse, name) in ALL {
         let on = a.gradient.direction == direction && a.gradient.reverse == reverse;
@@ -1554,15 +1553,15 @@ const SPARKS: u8 = 10;
 fn effect_kinds() -> [(&'static str, Vec<u8>); 3] {
     let reactive = |e: u8| effects::reacts(e) && e != SPARKS;
     [
-        ("Sólido", vec![PER_KEY, effects::SOLID]),
+        ("Solid", vec![PER_KEY, effects::SOLID]),
         (
-            "Animações",
+            "Animations",
             std::iter::once(effects::WAVE)
                 .chain((1..EFFECTS).filter(|&e| !reactive(e)))
                 .collect(),
         ),
         (
-            "Reativos",
+            "Reactive",
             (1..EFFECTS)
                 .filter(|&e| reactive(e))
                 .chain([effects::SOUND])
@@ -1641,7 +1640,7 @@ fn percent_slider(ui: &mut egui::Ui, value: &mut u8, max: u8) {
 /// Mode column of the LED tab: one row per mode, like the effect list; the messages at the
 /// bottom (with `fill`, at the bottom of the column).
 fn side_modes(ui: &mut egui::Ui, s: &mut SideSettings, notes: &[Note], fill: bool) {
-    theme::eyebrow(ui, t("Modo"));
+    theme::eyebrow(ui, t("Mode"));
     ui.add_space(4.0);
     ui.spacing_mut().item_spacing.y = 3.0;
     for (mode, name) in SIDE_MODES {
@@ -1689,10 +1688,10 @@ fn side_modes(ui: &mut egui::Ui, s: &mut SideSettings, notes: &[Note], fill: boo
 
 /// Brightness column of the LED tab.
 fn side_brightness(ui: &mut egui::Ui, s: &mut SideSettings) {
-    theme::eyebrow(ui, t("Brilho"));
+    theme::eyebrow(ui, t("Brightness"));
     ui.add_space(2.0);
     if s.mode == SIDE_STEADY && !s.rainbow {
-        ui.weak(t("No modo fixo com uma cor, o brilho é o das teclas."));
+        ui.weak(t("In steady mode with one color, the brightness is the keys' brightness."));
     } else {
         brightness_slider(ui, &mut s.brightness);
     }
@@ -1741,14 +1740,14 @@ mod tests {
     #[test]
     fn every_direction_label_is_unique() {
         let names = [
-            "Para a direita",
-            "Para a esquerda",
-            "Para baixo",
-            "Para cima",
+            "To the right",
+            "To the left",
+            "Downwards",
+            "Upwards",
             "Diagonal",
-            "Diagonal inversa",
-            "Para fora",
-            "Para dentro",
+            "Reverse diagonal",
+            "Outwards",
+            "Inwards",
         ];
         let mut sorted = names.to_vec();
         sorted.sort_unstable();

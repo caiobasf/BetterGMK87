@@ -367,15 +367,15 @@ impl GmkApp {
         ui.add_enabled_ui(!running, |ui| {
             ui.horizontal_wrapped(|ui| {
                 for (list, name) in [
-                    (WordList::Portuguese, t("Português")),
-                    (WordList::English, t("Inglês")),
+                    (WordList::Portuguese, t("Portuguese")),
+                    (WordList::English, t("English")),
                 ] {
                     if ui.selectable_label(prefs.list == list, name).clicked() {
                         chosen = Some((list, prefs.mode));
                     }
                 }
                 ui.separator();
-                ui.label(t("tempo"));
+                ui.label(t("time"));
                 for secs in [15, 30, 60, 120] {
                     let mode = Mode::Time(secs);
                     if ui
@@ -386,7 +386,7 @@ impl GmkApp {
                     }
                 }
                 ui.separator();
-                ui.label(t("palavras"));
+                ui.label(t("words"));
                 for n in [10, 25, 50, 100] {
                     let mode = Mode::Words(n);
                     if ui
@@ -576,7 +576,7 @@ fn words_area(ui: &mut egui::Ui, ctx: &egui::Context, test: &mut Test, now: Inst
         painter.text(
             rect.center(),
             egui::Align2::CENTER_CENTER,
-            t("Clique aqui para digitar"),
+            t("Click here to type"),
             theme::legend(18.0),
             theme::text(),
         );
@@ -586,11 +586,11 @@ fn words_area(ui: &mut egui::Ui, ctx: &egui::Context, test: &mut Test, now: Inst
     ui.add_space(16.0);
     let mut restart = false;
     ui.horizontal(|ui| {
-        if ui.button(t("Recomeçar")).clicked() {
+        if ui.button(t("Restart")).clicked() {
             restart = true;
         }
         ui.weak(t(
-            "Tab ou Esc: novo teste · Ctrl+Backspace: apaga a palavra",
+            "Tab or Esc: new test · Ctrl+Backspace: delete the word",
         ));
     });
 
@@ -642,14 +642,14 @@ fn results(ui: &mut egui::Ui, test: &Test) -> bool {
     ui.horizontal_top(|ui| {
         big(ui, "wpm", format!("{:.0}", r.wpm));
         ui.add_space(30.0);
-        big(ui, t("precisão"), format!("{:.0}%", r.accuracy));
+        big(ui, t("accuracy"), format!("{:.0}%", r.accuracy));
         ui.add_space(30.0);
         ui.vertical(|ui| {
             ui.add_space(8.0);
             if r.wpm > 0.0 && r.is_best() {
-                ui.colored_label(green(), t("Novo recorde!"));
+                ui.colored_label(green(), t("New record!"));
             } else if let Some(b) = r.previous_best {
-                ui.weak(tr!("recorde: {wpm} wpm", wpm = format!("{b:.0}")));
+                ui.weak(tr!("record: {wpm} wpm", wpm = format!("{b:.0}")));
             }
         });
     });
@@ -665,25 +665,25 @@ fn results(ui: &mut egui::Ui, test: &Test) -> bool {
             ui.add_space(26.0);
         };
         let mode = match test.mode {
-            Mode::Time(s) => tr!("tempo {n}", n = s),
-            Mode::Words(n) => tr!("palavras {n}", n = n),
+            Mode::Time(s) => tr!("time {n}", n = s),
+            Mode::Words(n) => tr!("words {n}", n = n),
         };
         let list = match test.list {
-            WordList::Portuguese => t("português"),
-            WordList::English => t("inglês"),
+            WordList::Portuguese => t("portuguese"),
+            WordList::English => t("english"),
         };
-        stat(ui, t("teste"), format!("{mode} · {list}"));
+        stat(ui, t("test"), format!("{mode} · {list}"));
         stat(ui, "raw", format!("{:.0}", r.raw));
         stat(
             ui,
-            t("caracteres"),
+            t("characters"),
             format!("{}/{}/{}/{}", r.correct, r.incorrect, r.extra, r.missed),
         );
-        stat(ui, t("tempo"), format!("{:.0}s", r.seconds));
+        stat(ui, t("time"), format!("{:.0}s", r.seconds));
     });
-    ui.weak(t("caracteres: certos / errados / a mais / faltando"));
+    ui.weak(t("characters: correct / incorrect / extra / missed"));
     ui.add_space(12.0);
-    let next = ui.add(theme::primary(t("Próximo teste"))).clicked();
+    let next = ui.add(theme::primary(t("Next test"))).clicked();
     let keys = ui.input(|i| i.key_pressed(egui::Key::Tab) || i.key_pressed(egui::Key::Enter));
     next || keys
 }
@@ -772,7 +772,7 @@ const PORTUGUESE: &[&str] = &[
     "como",
     "mas",
     "foi",
-    "ao",
+    "to",
     "ele",
     "das",
     "tem",
@@ -835,7 +835,7 @@ const PORTUGUESE: &[&str] = &[
     "nosso",
     "nossa",
     "casa",
-    "tempo",
+    "time",
     "ano",
     "dia",
     "vez",
@@ -856,7 +856,7 @@ const PORTUGUESE: &[&str] = &[
     "ponto",
     "mão",
     "água",
-    "olho",
+    "eye",
     "nome",
     "família",
     "palavra",
@@ -915,7 +915,7 @@ const PORTUGUESE: &[&str] = &[
     "deixar",
     "parecer",
     "levar",
-    "começar",
+    "start",
     "conhecer",
     "viver",
     "sentir",
@@ -953,12 +953,12 @@ const PORTUGUESE: &[&str] = &[
     "algo",
     "alguém",
     "ninguém",
-    "teclado",
-    "tela",
+    "keyboard",
+    "screen",
     "luz",
     "música",
     "café",
-    "janela",
+    "window",
     "caminho",
     "mesa",
     "papel",
@@ -1014,7 +1014,7 @@ mod tests {
     fn perfect_words_test_finishes_on_the_last_letter() {
         let mut t = test_with(&["the", "be", "of"], Mode::Words(3));
         type_str(&mut t, "the be of");
-        let r = t.ended.clone().expect("terminou");
+        let r = t.ended.clone().expect("finished");
         assert_eq!(r.accuracy, 100.0);
         assert_eq!((r.incorrect, r.extra, r.missed), (0, 0, 0));
         // 3 + 1 + 2 + 1 + 2 = 9 correct characters, spaces included.
@@ -1038,10 +1038,10 @@ mod tests {
         let mut t = test_with(&["the", "be", "of"], Mode::Words(3));
         type_str(&mut t, "the ");
         t.backspace(false, Instant::now());
-        assert_eq!(t.current(), 1, "palavra certa fica para trás");
+        assert_eq!(t.current(), 1, "a correct word stays behind");
         type_str(&mut t, "bx ");
         t.backspace(false, Instant::now());
-        assert_eq!(t.current(), 1, "volta para a palavra errada");
+        assert_eq!(t.current(), 1, "goes back to the wrong word");
         t.backspace(true, Instant::now());
         assert!(t.typed[1].is_empty());
     }
@@ -1050,7 +1050,7 @@ mod tests {
     fn accents_count_as_one_letter() {
         let mut t = test_with(&["você", "é"], Mode::Words(2));
         type_str(&mut t, "você é");
-        let r = t.ended.clone().expect("terminou");
+        let r = t.ended.clone().expect("finished");
         assert_eq!(r.incorrect, 0);
         assert_eq!(r.correct, 6);
     }

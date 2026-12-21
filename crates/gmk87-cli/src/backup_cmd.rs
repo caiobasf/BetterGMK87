@@ -9,28 +9,28 @@ use gmk87_proto::via::{read_backup, ViaBackup};
 use gmk87_proto::{open_keyboard, open_via, DeviceState, Keyboard, Transport};
 
 pub fn run(dir: &Path) -> Result<()> {
-    let file = dir.join("teclado.json");
+    let file = dir.join("keyboard.json");
     if file.exists() {
-        bail!("{} já existe; escolha outra pasta", file.display());
+        bail!("{} already exists; choose another folder", file.display());
     }
     let transport = open_keyboard()?;
     let revision = transport.firmware_revision().unwrap_or(0);
     let state = Keyboard::new(transport)
         .read_state()
-        .context("falha ao ler a configuração")?;
-    let via = read_backup(&mut open_via()?).context("falha ao ler as teclas")?;
+        .context("failed to read the configuration")?;
+    let via = read_backup(&mut open_via()?).context("failed to read the keys")?;
 
     std::fs::create_dir_all(dir)?;
     let when = Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
     std::fs::write(&file, to_json(&when, revision, &state, &via))?;
     println!(
-        "Salvo em {}: config, {} camadas de teclas e {} bytes de macros (protocolo VIA {}).",
+        "Saved to {}: config, {} key layers and {} bytes of macros (VIA protocol {}).",
         file.display(),
         via.layers.len(),
         via.macros.len(),
         via.protocol
     );
-    println!("As imagens não podem ser lidas do teclado: guarde os arquivos originais.");
+    println!("Images cannot be read back from the keyboard: keep the original files.");
     Ok(())
 }
 
@@ -49,9 +49,9 @@ fn to_json(when: &str, revision: u16, state: &DeviceState, via: &ViaBackup) -> S
         .map(|l| format!("    \"{}\"", hex(l)))
         .collect();
     format!(
-        "{{\n  \"salvo_em\": \"{when}\",\n  \"firmware\": \"{revision:04x}\",\n  \
-         \"config\": \"{}\",\n  \"info\": \"{}\",\n  \"via_protocolo\": {},\n  \
-         \"camadas\": [\n{}\n  ],\n  \"macros_quantidade\": {},\n  \"macros\": \"{}\"\n}}\n",
+        "{{\n  \"saved_at\": \"{when}\",\n  \"firmware\": \"{revision:04x}\",\n  \
+         \"config\": \"{}\",\n  \"info\": \"{}\",\n  \"via_protocol\": {},\n  \
+         \"layers\": [\n{}\n  ],\n  \"macro_count\": {},\n  \"macros\": \"{}\"\n}}\n",
         hex(state.config.as_bytes()),
         hex(state.info.as_bytes()),
         via.protocol,

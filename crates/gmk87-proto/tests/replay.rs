@@ -26,7 +26,11 @@ fn time_sync_matches_capture() {
 
     let written = kb.sync_time(dt(2025, 10, 28, 14, 24, 57)).unwrap();
 
-    assert_eq!(kb.transport().remaining(), 0, "sobrou pacote da captura");
+    assert_eq!(
+        kb.transport().remaining(),
+        0,
+        "a packet from the capture was left over"
+    );
     assert_eq!(written.datetime_display(), "28/10/2025 14:24:57");
 }
 
@@ -43,7 +47,11 @@ fn read_state_decodes_capture() {
     // The keyboard returns 0xFF for the year.
     assert_eq!(state.config.datetime_display(), "28/10/20?? 16:22:21");
     assert_eq!(state.config.display_mode(), Some(DisplayMode::Clock));
-    assert_eq!(kb.transport().remaining(), 3, "só a gravação deve sobrar");
+    assert_eq!(
+        kb.transport().remaining(),
+        3,
+        "only the write should be left"
+    );
 }
 
 /// `disconnect-connect-changetimeframe-upload.pcapng`: the app reads once and writes twice
@@ -63,7 +71,11 @@ fn consecutive_config_writes_match_capture() {
     config.set_datetime(&dt(2025, 10, 28, 9, 27, 5));
     kb.write_config(&config).unwrap();
 
-    assert_eq!(kb.transport().remaining(), 0, "sobrou pacote da captura");
+    assert_eq!(
+        kb.transport().remaining(),
+        0,
+        "a packet from the capture was left over"
+    );
 }
 
 /// A packet different from the captured one must be detected (ensures the replay really compares).
@@ -75,7 +87,7 @@ fn replay_rejects_divergent_packet() {
     let err = kb.sync_time(dt(2025, 10, 28, 14, 24, 58)).unwrap_err();
 
     assert!(
-        err.to_string().contains("difere nos bytes [1, 43]"),
+        err.to_string().contains("differs at bytes [1, 43]"),
         "{err}"
     );
 }

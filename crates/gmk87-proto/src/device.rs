@@ -14,11 +14,11 @@ pub const VENDOR_ID: u16 = 0x320F;
 /// PID of the keyboard connected by cable.
 pub const PRODUCT_ID: u16 = 0x5055;
 /// PID of the 2.4G receiver. It exposes the config interface, but the keyboard firmware does not
-/// answer the screen commands without a cable (PROTOCOLO.md §8). Only the project firmware
+/// answer the screen commands without a cable (PROTOCOL.md §8). Only the project firmware
 /// switches the screen through it ([`crate::project`]).
 pub const RECEIVER_PRODUCT_ID: u16 = 0x5088;
 /// Last firmware revision on which writing the 48-byte config is known to be correct. Newer
-/// ones (V0111, V0112) have 64 bytes (`docs/PESQUISA_HARDWARE.md`).
+/// ones (V0111, V0112) have 64 bytes (`docs/HARDWARE_RESEARCH.md`).
 pub const MAX_WRITABLE_REVISION: u16 = 0x0105;
 /// Usage page of the VIA interface.
 const VIA_USAGE_PAGE: u16 = 0xFF60;
@@ -189,7 +189,7 @@ pub fn summarize(list: &[HidInterface]) -> Vec<DeviceSummary> {
                 out.push(DeviceSummary {
                     id,
                     name: if name.is_empty() {
-                        "Aparelho HID sem nome".into()
+                        "Unnamed HID device".into()
                     } else {
                         name
                     },
@@ -258,14 +258,14 @@ pub fn open_keyboard_on(device: Option<DeviceId>) -> Result<HidTransport> {
         })
         .map(to_interface)
         .collect();
-    debug!(?list, "interfaces do aparelho");
+    debug!(?list, "device interfaces");
 
     let chosen = match device {
         Some(id) => pick_config_of(&list, id),
         None => pick_config_interface(&list),
     }
     .ok_or(Error::NotFound)?;
-    info!(path = %chosen.path, "abrindo interface de configuração");
+    info!(path = %chosen.path, "opening the configuration interface");
     Ok(HidTransport {
         device: open_path(&api, chosen)?,
         interface: chosen.clone(),
@@ -274,7 +274,7 @@ pub fn open_keyboard_on(device: Option<DeviceId>) -> Result<HidTransport> {
 
 fn open_path(api: &HidApi, interface: &HidInterface) -> Result<HidDevice> {
     let path = std::ffi::CString::new(interface.path.clone())
-        .map_err(|_| Error::Hid("caminho HID inválido".into()))?;
+        .map_err(|_| Error::Hid("invalid HID path".into()))?;
     Ok(api.open_path(&path)?)
 }
 
@@ -307,7 +307,7 @@ fn open_via_of(id: DeviceId) -> Result<HidVia> {
         .map(to_interface)
         .find(|i| id.matches(i) && i.is_via())
         .ok_or(Error::NotFound)?;
-    debug!(path = %chosen.path, "abrindo interface VIA");
+    debug!(path = %chosen.path, "opening the VIA interface");
     Ok(HidVia(open_path(&api, &chosen)?))
 }
 
@@ -354,7 +354,7 @@ impl Transport for HidTransport {
         let written = self.device.write(packet)?;
         if written < packet.len() {
             return Err(Error::Hid(format!(
-                "escrita incompleta: {written} de {} bytes",
+                "incomplete write: {written} of {} bytes",
                 packet.len()
             )));
         }

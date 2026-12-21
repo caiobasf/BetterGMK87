@@ -120,9 +120,10 @@ impl Piece {
     }
 }
 
-/// Text on the keyboard screen: Portuguese, or English in the other languages (the screen
-/// font only has Latin letters).
-fn say(pt: &'static str, en: &'static str) -> &'static str {
+/// Text on the keyboard screen: English, or Portuguese when the app is in Portuguese (the screen
+/// font only has Latin letters, so the other languages use English). The Portuguese words are
+/// translation data and carry no accents, because the screen font has none.
+fn say(en: &'static str, pt: &'static str) -> &'static str {
     if current() == Language::Pt {
         pt
     } else {
@@ -487,12 +488,12 @@ impl Game for Gmblock {
 
         // Left: name and numbers.
         c.text(LEFT_X, 8, "GMBLOCK", 1, color::GOLD);
-        Self::number(c, 24, say("PONTOS", "SCORE"), self.score);
-        Self::number(c, 56, say("NIVEL", "LEVEL"), self.level);
-        Self::number(c, 88, say("LINHAS", "LINES"), self.lines);
+        Self::number(c, 24, say("SCORE", "PONTOS"), self.score);
+        Self::number(c, 56, say("LEVEL", "NIVEL"), self.level);
+        Self::number(c, 88, say("LINES", "LINHAS"), self.lines);
 
         // Right: next piece and record.
-        c.text_centered(RIGHT_X, RIGHT_W, 8, say("PROXIMA", "NEXT"), 1, color::DIM);
+        c.text_centered(RIGHT_X, RIGHT_W, 8, say("NEXT", "PROXIMA"), 1, color::DIM);
         let cells = self.next.cells();
         let (min_x, max_x) = (
             cells.iter().map(|c| c.0).min().unwrap_or(0),
@@ -509,17 +510,17 @@ impl Game for Gmblock {
                 self.next.color(),
             );
         }
-        c.text_centered(RIGHT_X, RIGHT_W, 52, say("RECORDE", "BEST"), 1, color::DIM);
+        c.text_centered(RIGHT_X, RIGHT_W, 52, say("BEST", "RECORDE"), 1, color::DIM);
         let record = best.max(self.score).min(999_999).to_string();
         c.text_centered(RIGHT_X, RIGHT_W, 62, &record, 2, color::WHITE);
 
         match self.phase {
-            Phase::Ready => Self::banner(c, "ENTER", say("PARA JOGAR", "TO PLAY")),
-            Phase::Paused => Self::banner(c, say("PAUSA", "PAUSED"), "ESC"),
+            Phase::Ready => Self::banner(c, "ENTER", say("TO PLAY", "PARA JOGAR")),
+            Phase::Paused => Self::banner(c, say("PAUSED", "PAUSA"), "ESC"),
             Phase::Over => {
-                Self::banner(c, say("FIM DE JOGO", "GAME OVER"), "ENTER");
+                Self::banner(c, say("GAME OVER", "FIM DE JOGO"), "ENTER");
                 if self.score > 0 && self.score >= best {
-                    c.text_centered(RIGHT_X, RIGHT_W, 84, say("NOVO", "NEW"), 1, color::GOLD);
+                    c.text_centered(RIGHT_X, RIGHT_W, 84, say("NEW", "NOVO"), 1, color::GOLD);
                 }
             }
             Phase::Playing => {}
@@ -632,7 +633,7 @@ mod tests {
         let fell = (TOTAL as i32 - 1) - bottom;
         assert_eq!(g.score, 2 * fell as u32);
         assert!(g.board[TOTAL - 1].iter().any(|&c| c != 0));
-        assert!(g.piece.is_some(), "a próxima peça entra");
+        assert!(g.piece.is_some(), "the next piece enters");
     }
 
     #[test]
@@ -723,7 +724,7 @@ mod tests {
                     colors.dedup();
                     assert!(
                         colors.len() <= 2,
-                        "{phase:?}: bloco ({bx}, {by}) com {colors:?}"
+                        "{phase:?}: block ({bx}, {by}) with {colors:?}"
                     );
                 }
             }

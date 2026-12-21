@@ -6,38 +6,38 @@ use crate::tr;
 /// Groups offered for changing a key's function.
 pub const GROUPS: [(&str, &[u16]); 6] = [
     (
-        "Letras",
+        "Letters",
         &[
             0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11,
             0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D,
         ],
     ),
     (
-        "Números e sinais",
+        "Numbers and symbols",
         &[
             0x1E, 0x1F, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x2D, 0x2E, 0x2F, 0x30,
             0x31, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x64, 0x87,
         ],
     ),
     (
-        "Edição e navegação",
+        "Editing and navigation",
         &[
             0x29, 0x2A, 0x2B, 0x28, 0x2C, 0x49, 0x4C, 0x4A, 0x4D, 0x4B, 0x4E, 0x52, 0x51, 0x50,
             0x4F, 0x46, 0x47, 0x48, 0x39, 0x65,
         ],
     ),
     (
-        "Modificadores",
+        "Modifiers",
         &[0xE0, 0xE1, 0xE2, 0xE3, 0xE4, 0xE5, 0xE6, 0xE7],
     ),
     (
-        "Função",
+        "Function keys",
         &[
             0x3A, 0x3B, 0x3C, 0x3D, 0x3E, 0x3F, 0x40, 0x41, 0x42, 0x43, 0x44, 0x45,
         ],
     ),
     (
-        "Mídia",
+        "Media",
         &[
             0xA8, 0xAA, 0xA9, 0xAE, 0xAC, 0xAB, 0xAD, 0xAF, 0xB2, 0xB1, 0xB5,
         ],
@@ -124,15 +124,15 @@ pub fn short(code: u16) -> String {
         0x64 => "ISO \\",
         0x65 => "Menu",
         0x87 => "/ ?",
-        0xA8 => t("Mudo"),
+        0xA8 => t("Mute"),
         0xA9 => t("Vol +"),
         0xAA => t("Vol -"),
-        0xAB => t("Próx"),
-        0xAC => t("Ant"),
-        0xAD => t("Parar"),
+        0xAB => t("Next"),
+        0xAC => t("Prev"),
+        0xAD => t("Stop"),
         0xAE => t("Play"),
-        0xAF => t("Mídia"),
-        0xB1 => t("E-mail"),
+        0xAF => t("Media"),
+        0xB1 => t("Email"),
         0xB2 => t("Calc"),
         0xB5 => t("Web"),
         0xE0 | 0xE4 => "Ctrl",
@@ -152,30 +152,30 @@ pub fn long(code: u16) -> String {
         return tr!("Macro {n}", n = i + 1);
     }
     let s = match code {
-        NONE => t("Sem função"),
-        0x2C => t("Espaço"),
-        0x4F => t("Seta para a direita"),
-        0x50 => t("Seta para a esquerda"),
-        0x51 => t("Seta para baixo"),
-        0x52 => t("Seta para cima"),
-        0xA9 => t("Aumentar volume"),
-        0xAA => t("Diminuir volume"),
-        0xAB => t("Próxima faixa"),
-        0xAC => t("Faixa anterior"),
-        0xAD => t("Parar"),
-        0xAE => t("Tocar e pausar"),
-        0xAF => t("Abrir o player"),
-        0xB1 => t("Abrir o e-mail"),
-        0xB2 => t("Calculadora"),
-        0xB5 => t("Abrir o navegador"),
-        0xE0 => t("Ctrl esquerdo"),
-        0xE1 => t("Shift esquerdo"),
-        0xE2 => t("Alt esquerdo"),
-        0xE3 => t("Windows esquerdo"),
-        0xE4 => t("Ctrl direito"),
-        0xE5 => t("Shift direito"),
-        0xE6 => t("Alt direito (AltGr)"),
-        0xE7 => t("Windows direito"),
+        NONE => t("No function"),
+        0x2C => t("Space"),
+        0x4F => t("Right arrow"),
+        0x50 => t("Left arrow"),
+        0x51 => t("Down arrow"),
+        0x52 => t("Up arrow"),
+        0xA9 => t("Volume up"),
+        0xAA => t("Volume down"),
+        0xAB => t("Next track"),
+        0xAC => t("Previous track"),
+        0xAD => t("Stop"),
+        0xAE => t("Play/pause"),
+        0xAF => t("Open the media player"),
+        0xB1 => t("Open email"),
+        0xB2 => t("Calculator"),
+        0xB5 => t("Open the browser"),
+        0xE0 => t("Left Ctrl"),
+        0xE1 => t("Left Shift"),
+        0xE2 => t("Left Alt"),
+        0xE3 => t("Left Windows"),
+        0xE4 => t("Right Ctrl"),
+        0xE5 => t("Right Shift"),
+        0xE6 => t("Right Alt (AltGr)"),
+        0xE7 => t("Right Windows"),
         0x46 => "Print Screen",
         0x47 => "Scroll Lock",
         0x39 => "Caps Lock",
@@ -186,7 +186,7 @@ pub fn long(code: u16) -> String {
         _ => {
             let s = short(code);
             return if s == "•••" {
-                tr!("Função do teclado ({code})", code = format!("{code:04X}"))
+                tr!("Keyboard function ({code})", code = format!("{code:04X}"))
             } else {
                 s
             };

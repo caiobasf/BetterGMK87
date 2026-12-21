@@ -68,7 +68,7 @@ SIZES = [16, 24, 32, 48, 64, 128, 256]
 
 
 def base_image():
-    assert len(GRID) == 32 and all(len(row) == 32 for row in GRID), "grade precisa ser 32×32"
+    assert len(GRID) == 32 and all(len(row) == 32 for row in GRID), "grid must be 32×32"
     return [[PALETTE[c] for c in row] for row in GRID]
 
 

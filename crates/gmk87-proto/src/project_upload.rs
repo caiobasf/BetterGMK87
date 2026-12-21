@@ -56,7 +56,7 @@ pub fn upload_frames(
 ) -> Result<()> {
     for f in frames {
         if usize::from(f.index) >= MAX_TOTAL_FRAMES || f.pixels.len() != FRAME_BYTES {
-            return Err(Error::InvalidValue(format!("quadro {} inválido", f.index)));
+            return Err(Error::InvalidValue(format!("invalid frame {}", f.index)));
         }
     }
     command(port, START, 0, 0)?;
@@ -66,7 +66,10 @@ pub fn upload_frames(
         let mut done = write_frame(port, frame, previous, &mut step);
         if let Err(Error::Checksum(_)) = done {
             // The previous frame in RAM may not be what was assumed (a screen Fn key erases it).
-            warn!(index = frame.index, "quadro não conferiu; de novo, inteiro");
+            warn!(
+                index = frame.index,
+                "frame did not verify; retrying the whole frame"
+            );
             done = write_frame(port, frame, None, &mut step);
         }
         previous = Some(frame.pixels);
@@ -96,13 +99,13 @@ fn write_frame(
         step(0.6 + 0.35 * f32::from(block + 1) / f32::from(BLOCKS));
     }
     when_ready(port, READ_BACK, index, 0)?;
-    check(port, index, expected, "depois de gravado")?;
+    check(port, index, expected, "after writing")?;
     step(1.0);
     debug!(
         index,
         packets = encoded.packets(),
         ms = started.elapsed().as_millis() as u64,
-        "quadro gravado"
+        "frame written"
     );
     Ok(())
 }
@@ -146,7 +149,7 @@ fn check(port: &mut impl ViaPort, index: u8, expected: u32, when: &str) -> Resul
     let r = when_ready(port, CHECKSUM, 0, 0)?;
     let got = u32::from_le_bytes([r[5], r[6], r[7], r[8]]);
     if got != expected {
-        return Err(Error::Checksum(format!("quadro {index}, {when}")));
+        return Err(Error::Checksum(format!("frame {index}, {when}")));
     }
     Ok(())
 }
@@ -158,7 +161,7 @@ const IN_RAM: usize = 15 * PIECE;
 
 /// Rewrites the system graphics (pages 0–3: background and clock) with project firmware v7.
 /// For each page: assembles in RAM and verifies, erases, writes in 4 KB pieces, reads back and
-/// verifies (`firmware/README.md`, "Relógio"). An interruption midway leaves at most one page
+/// verifies (`firmware/README.md`, "Clock"). An interruption midway leaves at most one page
 /// half-written, and repeating fixes it. `progress` goes from 0 to 1.
 pub fn write_system(
     port: &mut impl ViaPort,
@@ -167,7 +170,7 @@ pub fn write_system(
 ) -> Result<()> {
     if image.len() != 4 * PAGE {
         return Err(Error::InvalidValue(format!(
-            "desenhos do sistema com {} bytes",
+            "system drawings with {} bytes",
             image.len()
         )));
     }
@@ -214,7 +217,7 @@ fn write_page(
     // Piece 15, from the start of RAM.
     let last = &data[IN_RAM..];
     load_ram(port, last, |f| step(0.75 + f * 0.1))?;
-    check_ram(port, PIECE, last, page, "na chegada (fim)")?;
+    check_ram(port, PIECE, last, page, "on arrival (end)")?;
     when_ready_with(
         port,
         &[COMMAND, SYSTEM_WRITE, page, 15, 0, key[0], key[1], key[2]],
@@ -226,10 +229,10 @@ fn write_page(
     ] {
         let [lo, hi] = pos.to_le_bytes();
         when_ready(port, READ, lo, hi)?;
-        check_ram(port, part.len(), part, page, "depois de gravada")?;
+        check_ram(port, part.len(), part, page, "after writing")?;
     }
     step(1.0);
-    debug!(page, "página do sistema gravada");
+    debug!(page, "system page written");
     Ok(())
 }
 
@@ -245,7 +248,7 @@ fn check_ram(port: &mut impl ViaPort, n: usize, part: &[u8], page: u8, when: &st
     let r = when_ready(port, CHECKSUM, lo, hi)?;
     let got = u32::from_le_bytes([r[5], r[6], r[7], r[8]]);
     if got != checksum(part) {
-        return Err(Error::Checksum(format!("página {page} do sistema, {when}")));
+        return Err(Error::Checksum(format!("system page {page}, {when}")));
     }
     Ok(())
 }
@@ -285,7 +288,7 @@ fn when_ready_with(port: &mut impl ViaPort, args: &[u8]) -> Result<[u8; VIA_PACK
         }
         if started.elapsed() > BUSY_LIMIT {
             return Err(Error::InvalidValue(
-                "a memória de imagens do teclado não ficou pronta".into(),
+                "the keyboard's image memory did not become ready".into(),
             ));
         }
         sleep(Duration::from_millis(5));
@@ -296,7 +299,7 @@ fn accepted(r: [u8; VIA_PACKET]) -> Result<[u8; VIA_PACKET]> {
     match r[4] {
         0 => Ok(r),
         s => Err(Error::InvalidValue(format!(
-            "o teclado recusou o pedido 0x{:02x} do envio ({s})",
+            "the keyboard refused upload request 0x{:02x} ({s})",
             r[1]
         ))),
     }
@@ -310,7 +313,7 @@ fn send(port: &mut impl ViaPort, packet: &[u8; VIA_PACKET]) -> Result<[u8; VIA_P
         match exchange(port, packet, 4) {
             Err(Error::Timeout { .. }) if attempt < ATTEMPTS => {
                 attempt += 1;
-                debug!(attempt, sub = packet[1], "sem resposta; repetindo");
+                debug!(attempt, sub = packet[1], "no reply; repeating");
             }
             other => return other,
         }

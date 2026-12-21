@@ -486,14 +486,14 @@ mod tests {
             crate::gradient::RAINBOW_STOPS
         );
         s.ensure_animations();
-        assert_eq!(s.animations.len(), 1, "só uma vez");
+        assert_eq!(s.animations.len(), 1, "only once");
     }
 
     #[test]
     fn a_dark_keyboard_chosen_on_purpose_stays_dark() {
         let mut s = fresh();
         s.ensure_animations();
-        assert!(s.animations.is_empty(), "apagado não vira camada");
+        assert!(s.animations.is_empty(), "a deleted one does not become a layer");
         assert!(matches!(
             s.plan(true),
             Plan::Direct { light, .. } if light.effect == 0
@@ -520,14 +520,14 @@ mod tests {
         s.ensure_animations();
         s.add_animation(1);
         s.add_animation(4);
-        assert_eq!(s.animations[0].effect, 4, "a nova fica em cima");
+        assert_eq!(s.animations[0].effect, 4, "the new one goes on top");
         assert_eq!((s.active, s.effect), (Some(0), 4));
         s.select(1);
         assert_eq!(s.effect, 1);
         s.remove_animation(1);
         assert_eq!((s.active, s.effect), (Some(0), 4));
         s.remove_animation(0);
-        assert_eq!((s.active, s.effect), (None, 0), "sem camada, apagado");
+        assert_eq!((s.active, s.effect), (None, 0), "without a layer, off");
     }
 
     #[test]
@@ -543,7 +543,7 @@ mod tests {
         assert_eq!(s.active, Some(2));
         s.select(0);
         s.move_animation(2, 0);
-        assert_eq!(s.active, Some(1), "a camada escolhida desceu um lugar");
+        assert_eq!(s.active, Some(1), "the chosen layer moved down one place");
     }
 
     #[test]
@@ -556,7 +556,7 @@ mod tests {
         assert_eq!(visible, [false, true, false]);
         s.animations[0].visible = true;
         s.migrate_layers();
-        assert!(s.animations[0].visible, "a migração roda uma vez só");
+        assert!(s.animations[0].visible, "the migration runs only once");
     }
 
     #[test]
@@ -565,7 +565,7 @@ mod tests {
         s.add_animation(5);
         assert!(matches!(s.plan(true), Plan::Direct { light, .. } if light.effect == 5));
         s.add_animation(effects::WAVE);
-        assert_eq!(s.plan(true), Plan::Composed, "onda do app: o app desenha");
+        assert_eq!(s.plan(true), Plan::Composed, "app wave: the app draws");
         s.set_visible(0, false, true);
         assert!(matches!(s.plan(true), Plan::Direct { light, .. } if light.effect == 5));
         s.set_visible(0, true, true);
@@ -582,17 +582,17 @@ mod tests {
         let mut s = fresh();
         s.add_animation(1);
         s.add_animation(8);
-        assert_eq!(s.visible().count(), 1, "reação esconde as outras");
+        assert_eq!(s.visible().count(), 1, "the reaction hides the others");
         s.add_animation(4);
         // Layers, top first: 4, 8, 1. The reaction gave way; the first one stays hidden.
         assert!(!s.animations[1].visible);
         assert_eq!(s.visible().count(), 1);
         s.set_visible(2, true, true);
-        assert_eq!(s.visible().count(), 2, "comuns convivem");
+        assert_eq!(s.visible().count(), 2, "plain ones coexist");
         s.set_visible(1, true, true);
-        assert_eq!(s.visible().count(), 1, "a reação volta sozinha");
+        assert_eq!(s.visible().count(), 1, "the reaction comes back on its own");
         s.set_visible(0, true, false);
-        assert_eq!(s.visible().count(), 1, "sem composição, só uma");
+        assert_eq!(s.visible().count(), 1, "without blending, only one");
     }
 
     #[test]

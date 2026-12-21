@@ -36,16 +36,16 @@ const UPLOAD_SECS_PER_FRAME: f32 = 2.7;
 pub use crate::theme::{blue, green, orange, red};
 
 /// Name of the screen upload (the same one the worker uses).
-pub const UPLOAD: &str = "Envio";
+pub const UPLOAD: &str = "Upload";
 /// Name of the operation that writes the keyboard clock (the same one the worker uses).
-pub const CLOCK_WRITE: &str = "Relógio do teclado";
+pub const CLOCK_WRITE: &str = "Keyboard clock";
 /// Name of the backup operation.
-pub const BACKUP: &str = "Cópia de segurança";
+pub const BACKUP: &str = "Backup";
 /// Name of the firmware write operation.
-pub const FLASH: &str = "Gravação do firmware";
+pub const FLASH: &str = "Firmware flash";
 /// Names for confirming the version under test and for going back to the other bank's version.
-pub const CONFIRM: &str = "Confirmar firmware";
-pub const ROLL_BACK: &str = "Voltar ao firmware anterior";
+pub const CONFIRM: &str = "Confirm firmware";
+pub const ROLL_BACK: &str = "Revert to the previous firmware";
 
 /// Wait between two lighting sends while the user drags a control.
 const KEYBOARD_INTERVAL: Duration = Duration::from_millis(60);
@@ -78,16 +78,16 @@ impl Page {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Lights => t("Iluminação"),
-            Self::Keys => t("Remapeamento"),
+            Self::Lights => t("Lighting"),
+            Self::Keys => t("Remapping"),
             Self::Macros => t("Macros"),
-            Self::Profiles => t("Perfis"),
-            Self::Screens => t("Tela"),
+            Self::Profiles => t("Profiles"),
+            Self::Screens => t("Screen"),
             Self::Hooks => t("Hooks"),
             Self::Extras => t("Extras"),
-            Self::Updates => t("Atualizações"),
-            Self::Report => t("Reportar problema"),
-            Self::Settings => t("Configurações"),
+            Self::Updates => t("Updates"),
+            Self::Report => t("Report a problem"),
+            Self::Settings => t("Settings"),
         }
     }
 
@@ -135,24 +135,24 @@ pub enum SettingsTab {
 /// Page and tab for the name given in `--page`.
 type Route = (Page, Option<ScreenTab>, Option<SettingsTab>);
 
-/// Accepts the current menu names and the old ones ("Relógios", "Firmware"...).
+/// Accepts the menu names and a few short aliases ("lights", "clocks", "firmware"...).
 fn route(name: &str) -> Option<Route> {
     let name = name.trim().to_lowercase();
     Some(match name.as_str() {
-        "iluminação" | "iluminacao" | "luzes" => (Page::Lights, None, None),
-        "remapeamento" | "teclas" => (Page::Keys, None, None),
+        "lighting" | "lights" => (Page::Lights, None, None),
+        "remapping" | "keys" => (Page::Keys, None, None),
         "macros" => (Page::Macros, None, None),
-        "perfis" => (Page::Profiles, None, None),
-        "tela" | "telas" => (Page::Screens, Some(ScreenTab::List), None),
-        "relógios" | "relogios" => (Page::Screens, Some(ScreenTab::Clocks), None),
+        "profiles" => (Page::Profiles, None, None),
+        "screen" | "screens" => (Page::Screens, Some(ScreenTab::List), None),
+        "clocks" => (Page::Screens, Some(ScreenTab::Clocks), None),
         "hooks" | "claude" | "claude code" => (Page::Hooks, None, None),
-        "atalhos" => (Page::Screens, Some(ScreenTab::List), None),
-        "extras" | "testar" | "typing" | "minigames" => (Page::Extras, None, None),
-        "firmware" | "atualizações" | "atualizacoes" => (Page::Updates, None, None),
-        "teclado" | "dispositivo" => (Page::Settings, None, Some(SettingsTab::Keyboard)),
-        "app" | "tema" | "sobre" => (Page::Settings, None, Some(SettingsTab::App)),
-        "configurações" | "configuracoes" => (Page::Settings, None, None),
-        "reportar problema" | "problema" | "bug" => (Page::Report, None, None),
+        "shortcuts" => (Page::Screens, Some(ScreenTab::List), None),
+        "extras" | "test" | "typing" | "minigames" => (Page::Extras, None, None),
+        "updates" | "firmware" => (Page::Updates, None, None),
+        "keyboard" | "device" => (Page::Settings, None, Some(SettingsTab::Keyboard)),
+        "app" | "theme" | "about" => (Page::Settings, None, Some(SettingsTab::App)),
+        "settings" => (Page::Settings, None, None),
+        "report a problem" | "problem" | "bug" => (Page::Report, None, None),
         _ => return None,
     })
 }
@@ -487,7 +487,7 @@ impl GmkApp {
             Err(_) => Vec::new(),
         };
         for e in self.registered.iter().filter_map(|r| r.as_ref().err()) {
-            tracing::warn!(error = %e, "atalho não registrado");
+            tracing::warn!(error = %e, "shortcut not registered");
         }
     }
 
@@ -495,7 +495,7 @@ impl GmkApp {
         if let Err(e) = self.settings.save() {
             self.message = Some(Message {
                 ok: false,
-                text: tr!("Não deu para salvar a configuração: {erro}", erro = e),
+                text: tr!("Could not save the settings: {error}", error = e),
             });
         }
         self.worker
@@ -636,11 +636,11 @@ impl GmkApp {
                     self.backup_note = Some(match result {
                         Ok(dir) => Message {
                             ok: true,
-                            text: tr!("Cópia feita e conferida em {pasta}.", pasta = dir.display()),
+                            text: tr!("Backup made and verified in {folder}.", folder = dir.display()),
                         },
                         Err(e) => Message {
                             ok: false,
-                            text: tr!("A cópia não foi feita: {erro}", erro = e),
+                            text: tr!("The backup was not made: {error}", error = e),
                         },
                     });
                 }
@@ -669,13 +669,13 @@ impl GmkApp {
                     if what == ROLL_BACK {
                         self.install_rolled = true;
                     }
-                    if what != "Leitura" {
+                    if what != "Reading" {
                         self.message = Some(Message {
                             ok: true,
                             text: tr!(
-                                "{what}: pronto em {tempo}",
+                                "{what}: done in {time}",
                                 what = crate::i18n::t_dyn(&what),
-                                tempo = format_duration(elapsed)
+                                time = format_duration(elapsed)
                             ),
                         });
                     }
@@ -700,7 +700,7 @@ impl GmkApp {
         if screens.is_empty() || screens.len() != self.drafts.len() {
             return;
         }
-        tracing::info!(layout = ?layout_of(&screens), "envio pedido");
+        tracing::info!(layout = ?layout_of(&screens), "upload requested");
         self.message = None;
         // From here on, the list is the keyboard's.
         self.edited = false;
@@ -715,48 +715,46 @@ impl GmkApp {
     /// Connection status: color, short text and explanation.
     pub fn connection(&self) -> (Color32, &'static str, String) {
         match &self.conn {
-            Conn::Unknown => (theme::muted(), t("Procurando…"), String::new()),
+            Conn::Unknown => (theme::muted(), t("Searching…"), String::new()),
             Conn::Connected => (
                 green(),
-                t("Cabo USB"),
-                t("Firmware original. Cor por tecla e troca de teclas precisam do firmware do projeto.")
+                t("USB cable"),
+                t("Factory firmware. Per-key color and key remapping need the project firmware.")
                     .into(),
             ),
             Conn::Simulated => (
                 blue(),
-                t("Simulado"),
-                t("Nada vai para um teclado de verdade.").into(),
+                t("Simulated"),
+                t("Nothing is sent to a real keyboard.").into(),
             ),
             Conn::Receiver => (
                 orange(),
-                t("Teclado dormindo?"),
-                t("O receptor 2.4 GHz está ligado. Aperte uma tecla para acordar o teclado, ou use o \
-                 cabo.")
+                t("Keyboard asleep?"),
+                t("The 2.4 GHz receiver is plugged in. Press a key to wake the keyboard, or use the cable.")
                 .into(),
             ),
             Conn::Project { wireless, .. } => (
                 green(),
                 if *wireless {
-                    t("Sem fio, 2.4 GHz")
+                    t("Wireless, 2.4 GHz")
                 } else {
-                    t("Cabo USB")
+                    t("USB cable")
                 },
-                t("Com o firmware do projeto.").into(),
+                t("Running the project firmware.").into(),
             ),
             Conn::Bluetooth => (
                 blue(),
                 t("Bluetooth"),
-                t("Pelo Bluetooth o teclado funciona, mas o app não consegue configurá-lo. Use o \
-                 cabo USB ou o receptor 2.4 GHz.")
+                t("The keyboard works over Bluetooth, but the app can't configure it that way. Use the USB cable or the 2.4 GHz receiver.")
                 .into(),
             ),
             Conn::Unsupported => (
                 orange(),
-                t("Use o cabo USB"),
-                t("Interface não encontrada.").into(),
+                t("Use the USB cable"),
+                t("Interface not found.").into(),
             ),
-            Conn::NotFound => (red(), t("Teclado não encontrado"), String::new()),
-            Conn::Error(e) => (red(), t("Erro na busca"), e.clone()),
+            Conn::NotFound => (red(), t("Keyboard not found"), String::new()),
+            Conn::Error(e) => (red(), t("Search error"), e.clone()),
         }
     }
 
@@ -843,7 +841,7 @@ impl GmkApp {
 
         let drag = ui.interact(
             rect,
-            egui::Id::unique("janela_arrastar"),
+            egui::Id::unique("window_drag"),
             Sense::click_and_drag(),
         );
         if drag.double_clicked() {
@@ -862,7 +860,7 @@ impl GmkApp {
             theme::text(),
         );
         let tag = if self.conn == Conn::Simulated {
-            t("SCREEN · SIMULADO")
+            t("SCREEN · SIMULATED")
         } else {
             "SCREEN"
         };
@@ -880,9 +878,9 @@ impl GmkApp {
             Icon::Maximize
         };
         let buttons = [
-            (Icon::Close, t("Fechar")),
-            (size, t("Maximizar")),
-            (Icon::Minimize, t("Minimizar")),
+            (Icon::Close, t("Close")),
+            (size, t("Maximize")),
+            (Icon::Minimize, t("Minimize")),
         ];
         let width = 46.0;
         for (i, (kind, label)) in buttons.into_iter().enumerate() {
@@ -891,7 +889,7 @@ impl GmkApp {
                 egui::pos2(right - width, rect.top()),
                 egui::pos2(right, rect.bottom()),
             );
-            let response = ui.interact(r, egui::Id::unique(("janela", i)), Sense::click());
+            let response = ui.interact(r, egui::Id::unique(("window", i)), Sense::click());
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
             let (fill, color) = match (response.hovered(), kind == Icon::Close) {
                 (true, true) => (Color32::from_rgb(196, 43, 28), Color32::WHITE),
@@ -935,7 +933,7 @@ impl GmkApp {
             egui::pos2(bar.left() + 26.0, bar.center().y),
             Vec2::splat(30.0),
         );
-        let response = ui.interact(r, egui::Id::unique("menu_lateral"), Sense::click());
+        let response = ui.interact(r, egui::Id::unique("side_menu"), Sense::click());
         let p = ui.painter();
         if response.hovered() {
             p.rect_filled(r, 7.0, theme::raised());
@@ -949,9 +947,9 @@ impl GmkApp {
         theme::icon(p, mark, Icon::Menu, color);
         let folded = self.sidebar_folded(&ctx);
         let tip = if folded {
-            t("Expandir menu")
+            t("Expand menu")
         } else {
-            t("Recolher menu")
+            t("Collapse menu")
         };
         if response
             .on_hover_text(tip)
@@ -982,7 +980,7 @@ impl GmkApp {
                 Vec2::splat(30.0),
             );
             x -= 34.0;
-            let response = ui.interact(r, egui::Id::unique(("ferramenta", which)), Sense::click());
+            let response = ui.interact(r, egui::Id::unique(("tool", which)), Sense::click());
             let on = which == 2 && self.page == Page::Settings;
             let p = ui.painter();
             if response.hovered() || on {
@@ -999,9 +997,9 @@ impl GmkApp {
             match which {
                 0 => {
                     let tip = if light {
-                        crate::i18n::t("Tema escuro")
+                        crate::i18n::t("Dark theme")
                     } else {
-                        crate::i18n::t("Tema claro")
+                        crate::i18n::t("Light theme")
                     };
                     if response.on_hover_text(tip).clicked() {
                         self.settings.appearance.mode = if light {
@@ -1024,7 +1022,7 @@ impl GmkApp {
                             }
                         }
                     });
-                    response.on_hover_text(crate::i18n::t("Idioma"));
+                    response.on_hover_text(crate::i18n::t("Language"));
                     if let Some(lang) = chosen.filter(|l| *l != current) {
                         self.settings.language = lang;
                         self.save_settings();
@@ -1032,7 +1030,7 @@ impl GmkApp {
                 }
                 _ => {
                     if response
-                        .on_hover_text(crate::i18n::t("Configurações"))
+                        .on_hover_text(crate::i18n::t("Settings"))
                         .clicked()
                     {
                         self.page = Page::Settings;
@@ -1106,13 +1104,13 @@ impl GmkApp {
     fn device_block(&mut self, ui: &mut egui::Ui, fold: f32) {
         let (color, text, hint) = self.connection();
         let name = match (&self.conn, self.settings.device) {
-            (Conn::Simulated, _) => t("GMK87 simulado").to_string(),
+            (Conn::Simulated, _) => t("Simulated GMK87").to_string(),
             (_, Some(d)) if self.keyboard_ready() => {
                 format!("{:04X}:{:04X}", d.vendor_id, d.product_id)
             }
             (Conn::Bluetooth, _) => "Zuoya GMK87".to_string(),
             _ if self.keyboard_ready() => "Zuoya GMK87".to_string(),
-            _ => t("Nenhum teclado").to_string(),
+            _ => t("No keyboard").to_string(),
         };
         let link = self.link();
         // With v9 the keyboard reports whether it is charging; before that, on the cable, assume it is.
@@ -1199,7 +1197,7 @@ impl GmkApp {
         if !hint.is_empty() {
             tip.push(hint);
         }
-        tip.push(t("Clique para escolher o dispositivo.").to_string());
+        tip.push(t("Click to choose the device.").to_string());
         if response.on_hover_text(tip.join("\n")).clicked() {
             self.open_device_picker();
         }
@@ -1228,11 +1226,10 @@ impl GmkApp {
         let mut refresh = false;
         let modal = egui::Modal::new(egui::Id::unique("device_picker")).show(ctx, |ui| {
             ui.set_width(520.0);
-            ui.heading(t("Selecionar dispositivo"));
+            ui.heading(t("Select device"));
             ui.label(
                 RichText::new(t(
-                    "Use quando o teclado está ligado mas o app não o reconhece sozinho (outra \
-                     revisão, outro receptor). O app só fala com o aparelho escolhido.",
+                    "Use this when the keyboard is connected but the app does not recognize it on its own (another revision, another receiver). The app only talks to the device you pick.",
                 ))
                 .color(theme::muted()),
             );
@@ -1240,19 +1237,19 @@ impl GmkApp {
             let auto = theme::row().show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
-                        ui.strong(t("Automático"));
+                        ui.strong(t("Automatic"));
                         ui.label(
-                            RichText::new(t("Procura o GMK87 pelo cabo ou pelo receptor 2.4 GHz."))
+                            RichText::new(t("Looks for the GMK87 over the cable or the 2.4 GHz receiver."))
                                 .small()
                                 .color(theme::muted()),
                         );
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if current.is_none() {
-                            ui.label(RichText::new(t("em uso")).color(theme::green()));
+                            ui.label(RichText::new(t("in use")).color(theme::green()));
                             false
                         } else {
-                            ui.button(t("Usar")).clicked()
+                            ui.button(t("Use")).clicked()
                         }
                     })
                     .inner
@@ -1264,9 +1261,9 @@ impl GmkApp {
             }
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                ui.checkbox(&mut self.all_devices, t("Mostrar todos os aparelhos HID"));
+                ui.checkbox(&mut self.all_devices, t("Show all HID devices"));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    refresh = ui.button(t("Atualizar lista")).clicked();
+                    refresh = ui.button(t("Refresh list")).clicked();
                 });
             });
             egui::ScrollArea::vertical()
@@ -1275,11 +1272,11 @@ impl GmkApp {
                     None => {
                         ui.horizontal(|ui| {
                             ui.spinner();
-                            ui.label(t("Procurando aparelhos…"));
+                            ui.label(t("Looking for devices…"));
                         });
                     }
                     Some(Err(e)) => {
-                        ui.colored_label(red(), tr!("Não deu para listar: {erro}", erro = e));
+                        ui.colored_label(red(), tr!("Could not list the devices: {error}", error = e));
                     }
                     Some(Ok(list)) => {
                         let shown: Vec<&DeviceSummary> = list
@@ -1289,8 +1286,7 @@ impl GmkApp {
                         if shown.is_empty() {
                             ui.label(
                                 RichText::new(t(
-                                    "Nenhum aparelho parecido com o teclado. Marque \"Mostrar \
-                                     todos\" para ver o resto.",
+                                    "No device that looks like the keyboard. Tick \"Show all\" to see the rest.",
                                 ))
                                 .color(theme::muted()),
                             );
@@ -1306,7 +1302,7 @@ impl GmkApp {
                                             d.id.vendor_id, d.id.product_id, d.revision
                                         )];
                                         if d.config {
-                                            tags.push(t("interface da tela").into());
+                                            tags.push(t("screen interface").into());
                                         }
                                         if d.via {
                                             tags.push("VIA".into());
@@ -1321,14 +1317,14 @@ impl GmkApp {
                                         egui::Layout::right_to_left(egui::Align::Center),
                                         |ui| {
                                             if current == Some(d.id) {
-                                                ui.label(RichText::new(t("em uso")).color(green()));
+                                                ui.label(RichText::new(t("in use")).color(green()));
                                             } else if ui
                                                 .add_enabled(
                                                     d.via || d.config,
-                                                    egui::Button::new(t("Usar")),
+                                                    egui::Button::new(t("Use")),
                                                 )
                                                 .on_disabled_hover_text(t(
-                                                    "Sem interface que o app saiba usar",
+                                                    "No interface the app knows how to use",
                                                 ))
                                                 .clicked()
                                             {
@@ -1343,7 +1339,7 @@ impl GmkApp {
                 });
             ui.add_space(8.0);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.button(t("Fechar")).clicked()
+                ui.button(t("Close")).clicked()
             })
             .inner
         });
@@ -1362,29 +1358,26 @@ impl GmkApp {
     /// middle of the window.
     fn no_keyboard(&mut self, ui: &mut egui::Ui) {
         let (title, text) = match &self.conn {
-            Conn::Unknown => (t("Procurando o teclado…"), String::new()),
+            Conn::Unknown => (t("Looking for the keyboard…"), String::new()),
             Conn::Receiver => (
-                t("Teclado dormindo?"),
-                t("O receptor 2.4 GHz está ligado, mas o teclado não respondeu. Aperte uma tecla \
-                 para acordá-lo, ou ligue o cabo USB.")
+                t("Keyboard asleep?"),
+                t("The 2.4 GHz receiver is plugged in, but the keyboard did not answer. Press a key to wake it, or plug in the USB cable.")
                 .into(),
             ),
             Conn::Unsupported => (
-                t("Teclado não reconhecido"),
-                t("Há um aparelho ligado, mas sem a interface de configuração. Use o cabo USB ou \
-                 escolha o aparelho certo na lista.")
+                t("Keyboard not recognized"),
+                t("A device is connected, but without the configuration interface. Use the USB cable or pick the right device from the list.")
                 .into(),
             ),
-            Conn::Error(e) => (t("Erro ao procurar aparelhos"), e.clone()),
+            Conn::Error(e) => (t("Error while looking for devices"), e.clone()),
             Conn::Bluetooth => (
-                t("Conectado pelo Bluetooth"),
-                t("O teclado funciona pelo Bluetooth, mas o app só consegue configurá-lo pelo cabo USB ou pelo receptor 2.4 GHz. Ligue um dos dois para continuar.")
+                t("Connected over Bluetooth"),
+                t("The keyboard works over Bluetooth, but the app can only configure it through the USB cable or the 2.4 GHz receiver. Connect one of them to continue.")
                 .into(),
             ),
             _ => (
-                t("Nenhum teclado encontrado"),
-                t("Ligue o GMK87 pelo cabo USB ou pelo receptor 2.4 GHz. Se ele estiver ligado e \
-                 mesmo assim não aparecer, escolha o aparelho na lista.")
+                t("No keyboard found"),
+                t("Connect the GMK87 with the USB cable or the 2.4 GHz receiver. If it is connected and still does not show up, pick the device from the list.")
                 .into(),
             ),
         };
@@ -1406,7 +1399,7 @@ impl GmkApp {
                     if let Some(d) = self.settings.device {
                         ui.label(
                             RichText::new(tr!(
-                                "Usando o aparelho escolhido {id}.",
+                                "Using the device you chose, {id}.",
                                 id = format!("{:04X}:{:04X}", d.vendor_id, d.product_id)
                             ))
                             .small()
@@ -1422,13 +1415,13 @@ impl GmkApp {
                         };
                         ui.add_space((ui.available_width() - width).max(0.0) / 2.0);
                         if ui
-                            .add(theme::primary(t("Selecionar dispositivo")))
+                            .add(theme::primary(t("Select device")))
                             .clicked()
                         {
                             self.open_device_picker();
                         }
                         if self.settings.device.is_some()
-                            && ui.button(t("Voltar ao automático")).clicked()
+                            && ui.button(t("Back to automatic")).clicked()
                         {
                             self.use_device(None);
                         }
@@ -1448,15 +1441,15 @@ impl GmkApp {
                 ui,
                 &mut self.screen_tab,
                 &[
-                    (ScreenTab::List, t("Telas")),
-                    (ScreenTab::Clocks, t("Relógios")),
+                    (ScreenTab::List, t("Screens")),
+                    (ScreenTab::Clocks, t("Clocks")),
                 ],
             ),
             Page::Settings => theme::tabs(
                 ui,
                 &mut self.settings_tab,
                 &[
-                    (SettingsTab::Keyboard, t("Teclado")),
+                    (SettingsTab::Keyboard, t("Keyboard")),
                     (SettingsTab::App, t("App")),
                 ],
             ),
@@ -1464,7 +1457,7 @@ impl GmkApp {
                 ui,
                 &mut self.extras_tab,
                 &[
-                    (ExtrasTab::KeyTest, t("Testar o teclado")),
+                    (ExtrasTab::KeyTest, t("Keyboard test")),
                     (ExtrasTab::Typing, "Typing test"),
                     (ExtrasTab::Games, t("Minigames")),
                 ],
@@ -1504,7 +1497,7 @@ impl GmkApp {
     fn show_now(&mut self, ui: &mut egui::Ui) {
         {
             let can_show = self.can_show();
-            ui.label(t("Mostrar agora"));
+            ui.label(t("Show now"));
             let screens = (0..self.layout.screens.len() as u8).map(Target::Screen);
             for target in std::iter::once(Target::Clock).chain(screens) {
                 let text = self.layout.target_label(target);
@@ -1517,19 +1510,18 @@ impl GmkApp {
             if ui
                 .add_enabled(
                     self.can_sync_time(),
-                    egui::Button::new(t("Sincronizar hora")),
+                    egui::Button::new(t("Sync time")),
                 )
-                .on_hover_text(t("Grava a hora do computador no teclado"))
+                .on_hover_text(t("Writes the computer's time to the keyboard"))
                 .on_disabled_hover_text(t(
-                    "Pelo cabo com o firmware de fábrica, ou com o firmware do projeto v8 (também \
-                     sem fio)",
+                    "Over the cable with the factory firmware, or with project firmware v8 (also wireless)",
                 ))
                 .clicked()
             {
                 self.worker.send(Request::SyncTime);
             }
             if ui
-                .add_enabled(can_show, egui::Button::new(t("Ler de novo")))
+                .add_enabled(can_show, egui::Button::new(t("Read again")))
                 .clicked()
             {
                 self.worker.send(Request::Refresh);
@@ -1558,7 +1550,7 @@ impl GmkApp {
                 ui,
                 &mut self.lights_tab,
                 &[
-                    (LightsTab::Animations, t("Animações")),
+                    (LightsTab::Animations, t("Animations")),
                     (LightsTab::Side, "LED"),
                 ],
             ),
@@ -1569,7 +1561,7 @@ impl GmkApp {
                 theme::tabs_centered(
                     ui,
                     &mut tab,
-                    &[(0, t("Teclado")), (1, t("Camada FN")), (2, t("Macros"))],
+                    &[(0, t("Keyboard")), (1, t("FN layer")), (2, t("Macros"))],
                 );
                 if tab != before {
                     self.keys_macros = tab == 2;
@@ -1639,7 +1631,7 @@ impl GmkApp {
             self.sync_active_profile();
             if let Err(e) = self.settings.save() {
                 self.keyboard_error =
-                    Some(tr!("não deu para salvar a configuração: {erro}", erro = e));
+                    Some(tr!("could not save the settings: {error}", error = e));
             }
         }
         if self.keyboard_dirty || self.keyboard_unsaved {
@@ -1653,26 +1645,26 @@ impl GmkApp {
         let loading = self.drafts.iter().any(|d| d.slot.is_loading());
         let broken = self.drafts.iter().any(|d| d.slot.error().is_some());
         let ready = self.can_upload() && !over && !loading && !broken && !self.drafts.is_empty();
-        let button = theme::primary(t("Enviar para o teclado")).min_size(Vec2::new(180.0, 34.0));
+        let button = theme::primary(t("Send to the keyboard")).min_size(Vec2::new(180.0, 34.0));
         let project = matches!(self.conn, Conn::Project { upload: true, .. });
         let hint = if matches!(self.conn, Conn::Project { upload: false, .. }) {
-            t("Esta versão do firmware do projeto só troca de tela").to_string()
+            t("This version of the project firmware can only switch screens").to_string()
         } else if !project && !self.online() {
-            t("Conecte o teclado pelo cabo USB").to_string()
+            t("Connect the keyboard with the USB cable").to_string()
         } else if self.drafts.is_empty() {
-            t("Adicione pelo menos uma tela").to_string()
+            t("Add at least one screen").to_string()
         } else if over {
             tr!(
-                "As telas somam {total} quadros; o teclado guarda {max}. Tire telas ou reduza os GIFs.",
+                "The screens add up to {total} frames; the keyboard holds {max}. Remove screens or shorten the GIFs.",
                 total = total,
                 max = MAX_TOTAL_FRAMES
             )
         } else if broken {
-            t("Troque ou remova a tela com erro").to_string()
+            t("Replace or remove the screen with the error").to_string()
         } else if loading {
-            t("Esperando as imagens carregarem").to_string()
+            t("Waiting for the images to load").to_string()
         } else {
-            t("Apaga as telas do teclado e grava as desta lista").to_string()
+            t("Erases the keyboard's screens and uploads the ones in this list").to_string()
         };
         if ui
             .add_enabled(ready, button)
@@ -1690,17 +1682,17 @@ impl GmkApp {
             return;
         };
         let action = match busy.what.as_str() {
-            CLOCK_WRITE => t("Gravando o relógio"),
-            BACKUP => t("Lendo o chip"),
-            FLASH => t("Gravando o firmware"),
-            _ => t("Enviando quadros"),
+            CLOCK_WRITE => t("Writing the clock"),
+            BACKUP => t("Reading the chip"),
+            FLASH => t("Flashing the firmware"),
+            _ => t("Sending frames"),
         };
         let secs = busy.started.elapsed().as_secs_f32();
         let (fraction, text) = match busy.progress {
             None => (
                 0.0,
                 tr!(
-                    "Apagando a memória do teclado… {secs} s (não desconecte o teclado)",
+                    "Erasing the keyboard memory… {secs} s (do not unplug the keyboard)",
                     secs = format!("{secs:.0}")
                 ),
             ),
@@ -1708,7 +1700,7 @@ impl GmkApp {
                 let f = p.fraction();
                 let rest = if f > 0.01 {
                     tr!(
-                        " · faltam ~{secs} s",
+                        " · ~{secs} s left",
                         secs = format!("{:.0}", secs / f * (1.0 - f))
                     )
                 } else {
@@ -1717,7 +1709,7 @@ impl GmkApp {
                 (
                     f,
                     tr!(
-                        "{action}: {pct}%{rest} (não desconecte o teclado)",
+                        "{action}: {pct}%{rest} (do not unplug the keyboard)",
                         action = action,
                         pct = format!("{:.0}", f * 100.0),
                         rest = rest
@@ -1742,7 +1734,7 @@ impl GmkApp {
         }
         let (ok, text) = (message.ok, message.text.clone());
         let mut close = false;
-        egui::Area::new(egui::Id::unique("aviso"))
+        egui::Area::new(egui::Id::unique("notice"))
             .anchor(egui::Align2::RIGHT_BOTTOM, Vec2::new(-20.0, -20.0))
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
@@ -1772,38 +1764,35 @@ impl GmkApp {
         let project = matches!(self.conn, Conn::Project { .. });
         let modal = egui::Modal::new(egui::Id::unique("confirm_upload")).show(ctx, |ui| {
             ui.set_width(380.0);
-            ui.heading(t("Enviar para o teclado?"));
+            ui.heading(t("Send to the keyboard?"));
             ui.add_space(6.0);
             ui.label(t(
-                "O envio apaga todas as imagens que estão no teclado. Ele não deixa ler essas \
-                 imagens de volta, então elas não podem ser recuperadas de lá.",
+                "Sending erases every image on the keyboard. The keyboard does not let them be read back, so they cannot be recovered from it.",
             ));
             ui.label(if project {
                 tr!(
-                    "{n} tela(s), {total} quadros. Só os que mudaram são regravados, cerca de 1 s \
-                     cada (fotos, uns 10 s); não desligue o teclado nesse tempo.",
+                    "{n} screen(s), {total} frames. Only the ones that changed are rewritten, about 1 s each (photos, around 10 s); do not turn the keyboard off meanwhile.",
                     n = self.drafts.len(),
                     total = total
                 )
             } else {
                 tr!(
-                    "{n} tela(s), {total} quadros. Leva cerca de {secs} s; não desconecte o teclado \
-                     nesse tempo.",
+                    "{n} screen(s), {total} frames. It takes about {secs} s; do not unplug the keyboard meanwhile.",
                     n = self.drafts.len(),
                     total = total,
                     secs = format!("{:.0}", total as f32 * UPLOAD_SECS_PER_FRAME)
                 )
             });
             if simulated {
-                ui.colored_label(blue(), t("Modo simulado: nada é gravado de verdade."));
+                ui.colored_label(blue(), t("Simulated mode: nothing is really written."));
             }
             ui.add_space(8.0);
             let mut choice = None;
             ui.horizontal(|ui| {
-                if ui.add(theme::primary(t("Apagar e enviar"))).clicked() {
+                if ui.add(theme::primary(t("Erase and send"))).clicked() {
                     choice = Some(true);
                 }
-                if ui.button(t("Cancelar")).clicked() {
+                if ui.button(t("Cancel")).clicked() {
                     choice = Some(false);
                 }
             });
@@ -1839,7 +1828,7 @@ impl GmkApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.message = Some(Message {
                 ok: false,
-                text: t("Espere o envio terminar antes de fechar.").into(),
+                text: t("Wait for the upload to finish before closing.").into(),
             });
         } else if self.tray.is_some()
             && self.owns_pipe
@@ -1848,7 +1837,7 @@ impl GmkApp {
         {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
-            tracing::info!("janela escondida; o app continua na bandeja");
+            tracing::info!("window hidden; the app keeps running in the tray");
         }
     }
 }
@@ -1884,7 +1873,7 @@ impl eframe::App for GmkApp {
         self.find_edge(&ctx);
         self.sync_key_hook(&ctx);
         self.sync_game(&ctx);
-        egui::Panel::top("janela")
+        egui::Panel::top("window")
             .frame(egui::Frame::new().fill(theme::sidebar()))
             .exact_size(TITLE_HEIGHT)
             .resizable(false)
@@ -1894,7 +1883,7 @@ impl eframe::App for GmkApp {
             self.sidebar_peek = false;
         }
         let folded = self.sidebar_folded(&ctx);
-        let fold = ctx.animate_bool_with_time(egui::Id::unique("menu_recolhido"), folded, 0.18);
+        let fold = ctx.animate_bool_with_time(egui::Id::unique("menu_folded"), folded, 0.18);
         let fold = fold * fold * (3.0 - 2.0 * fold);
         egui::Panel::left("nav")
             .frame(
@@ -1910,21 +1899,21 @@ impl eframe::App for GmkApp {
         // Screen upload: the progress is shown in the Screens page card.
         let shown_in_card = list && self.busy.as_ref().is_some_and(|b| b.what == UPLOAD);
         if self.uploading() && !shown_in_card {
-            egui::Panel::bottom("andamento")
+            egui::Panel::bottom("progress")
                 .frame(bar.inner_margin(space(24, 8)))
                 .show_separator_line(false)
                 .show(ui, |ui| self.progress_bar(ui));
         }
         // The profile being edited, on the pages that change what a profile stores.
         if !locked && matches!(self.page, Page::Lights | Page::Keys) {
-            egui::Panel::bottom("perfil")
+            egui::Panel::bottom("profile")
                 .frame(bar.inner_margin(space(24, 8)))
                 .show_separator_line(false)
                 .show(ui, |ui| self.profile_footer(ui));
         }
         let back = egui::Frame::new().fill(theme::bg());
         if !locked {
-            egui::Panel::top("titulo")
+            egui::Panel::top("title")
                 .frame(back.inner_margin(egui::Margin {
                     left: 24,
                     right: 24,
@@ -1935,7 +1924,7 @@ impl eframe::App for GmkApp {
                 .show(ui, |ui| self.page_header(ui));
         }
         if board {
-            egui::Panel::top("teclado")
+            egui::Panel::top("keyboard")
                 .frame(back.inner_margin(space(24, 10)))
                 .show_separator_line(false)
                 .show(ui, |ui| self.keyboard_view(ui));
@@ -1990,8 +1979,8 @@ impl eframe::App for GmkApp {
                             ui.add_space(14.0);
                             theme::section(
                                 ui,
-                                t("Atalhos"),
-                                t("combinações que trocam a tela, com qualquer programa em foco"),
+                                t("Shortcuts"),
+                                t("combinations that switch the screen, whatever program is focused"),
                             );
                             self.shortcuts_page(ui);
                         }
@@ -2118,7 +2107,7 @@ fn battery(
     }
     let label = match (percent, charging) {
         (Some(n), _) => format!("{n}%"),
-        (None, true) => t("carregando").to_string(),
+        (None, true) => t("charging").to_string(),
         (None, false) => String::new(),
     };
     if show_label && !label.is_empty() {
@@ -2131,10 +2120,10 @@ fn battery(
         );
     }
     match (percent, charging) {
-        (Some(n), true) => tr!("Bateria em {n}%, carregando pelo cabo", n = n),
-        (Some(n), false) => tr!("Bateria em {n}%", n = n),
-        (None, true) => t("Carregando pelo cabo").to_string(),
-        (None, false) => t("O teclado ainda não informa o nível da bateria").to_string(),
+        (Some(n), true) => tr!("Battery at {n}%, charging over the cable", n = n),
+        (Some(n), false) => tr!("Battery at {n}%", n = n),
+        (None, true) => t("Charging over the cable").to_string(),
+        (None, false) => t("The keyboard doesn't report its battery level yet").to_string(),
     }
 }
 
@@ -2143,16 +2132,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn menu_names_old_and_new_open_the_same_pages() {
+    fn menu_names_and_aliases_open_the_same_pages() {
         let page = |n| route(n).map(|r| r.0);
-        assert_eq!(page("Iluminação"), Some(Page::Lights));
-        assert_eq!(page("luzes"), Some(Page::Lights));
-        assert_eq!(page("remapeamento"), Some(Page::Keys));
-        assert_eq!(page("teclas"), Some(Page::Keys));
-        assert_eq!(page("tela"), Some(Page::Screens));
-        assert_eq!(page("atalhos"), Some(Page::Screens));
+        assert_eq!(page("Lighting"), Some(Page::Lights));
+        assert_eq!(page("lights"), Some(Page::Lights));
+        assert_eq!(page("remapping"), Some(Page::Keys));
+        assert_eq!(page("keys"), Some(Page::Keys));
+        assert_eq!(page("screen"), Some(Page::Screens));
+        assert_eq!(page("shortcuts"), Some(Page::Screens));
         assert_eq!(page("hooks"), Some(Page::Hooks));
         assert_eq!(page("claude code"), Some(Page::Hooks));
-        assert_eq!(page("não existe"), None);
+        assert_eq!(page("does not exist"), None);
     }
 }

@@ -32,7 +32,7 @@ fn state() -> &'static Mutex<State> {
     static STATE: OnceLock<Mutex<State>> = OnceLock::new();
     STATE.get_or_init(|| {
         std::thread::Builder::new()
-            .name("som".into())
+            .name("sound".into())
             .spawn(meter_thread)
             .ok();
         Mutex::new(State {
@@ -206,13 +206,13 @@ mod tests {
 
         let loud = VecDeque::from(vec![[1.0; 2]; HISTORY]);
         let colors = draw(&loud, 1.0, [255, 0, 0], false);
-        assert!(colors[led_at(true)][0] > 200, "topo aceso");
+        assert!(colors[led_at(true)][0] > 200, "top lit");
 
         let half = VecDeque::from(vec![[0.2; 2]; HISTORY]);
         let colors = draw(&half, 1.0, [255, 0, 0], false);
         assert!(
             colors[led_at(false)][0] > colors[led_at(true)][0],
-            "sobe de baixo"
+            "rises from the bottom"
         );
     }
 

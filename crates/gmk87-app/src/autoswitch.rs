@@ -269,7 +269,7 @@ mod tests {
         let mut a = AutoSwitch::new(settings(10));
         a.on_state(ClaudeState::Working);
         let Poll::WriteNow(target, state) = a.poll(None, t0) else {
-            panic!("deveria trocar");
+            panic!("should have switched");
         };
         a.retry(target, state, t0);
         assert_eq!(

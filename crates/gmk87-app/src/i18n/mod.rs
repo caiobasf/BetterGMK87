@@ -1,9 +1,9 @@
-//! App languages: Portuguese (the text written in the code), English and Simplified Chinese.
+//! App languages: English (the text written in the code), Portuguese and Simplified Chinese.
 //!
 //! Every interface text goes through [`t`] (fixed text) or [`tr!`](crate::tr) (with values
-//! in the middle, like `"{n} teclas trocadas"`). The key is the Portuguese text itself; the
+//! in the middle, like `"{n} keys swapped"`). The key is the English text itself; the
 //! translations live in the tables of this directory, one per group of pages. Without a
-//! translation, the Portuguese shows (never an empty text). The test
+//! translation, the English shows (never an empty text). The test
 //! `every_marked_text_is_translated` checks that every text marked in the code is in the
 //! tables.
 
@@ -18,14 +18,14 @@ mod tables;
 /// Interface language.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum Language {
-    #[default]
     Pt,
+    #[default]
     En,
     Zh,
 }
 
 impl Language {
-    pub const ALL: [Self; 3] = [Self::Pt, Self::En, Self::Zh];
+    pub const ALL: [Self; 3] = [Self::En, Self::Pt, Self::Zh];
 
     /// Name of the language in itself (as shown in the menu).
     pub const fn native(self) -> &'static str {
@@ -50,17 +50,17 @@ static CURRENT: AtomicU8 = AtomicU8::new(0);
 
 pub fn current() -> Language {
     match CURRENT.load(Ordering::Relaxed) {
-        1 => Language::En,
+        1 => Language::Pt,
         2 => Language::Zh,
-        _ => Language::Pt,
+        _ => Language::En,
     }
 }
 
 /// Applies the chosen language (call every frame; cheap). In Chinese, enables the Chinese fonts.
 pub fn sync(ctx: &eframe::egui::Context, language: Language) {
     let code = match language {
-        Language::Pt => 0,
-        Language::En => 1,
+        Language::En => 0,
+        Language::Pt => 1,
         Language::Zh => 2,
     };
     CURRENT.store(code, Ordering::Relaxed);
@@ -69,39 +69,39 @@ pub fn sync(ctx: &eframe::egui::Context, language: Language) {
     }
 }
 
-/// Portuguese → (English, Chinese).
+/// English → (Portuguese, Chinese).
 fn map() -> &'static HashMap<&'static str, (&'static str, &'static str)> {
     static MAP: OnceLock<HashMap<&'static str, (&'static str, &'static str)>> = OnceLock::new();
     MAP.get_or_init(|| {
         tables::ALL
             .iter()
             .flat_map(|t| t.iter())
-            .map(|&(pt, en, zh)| (pt, (en, zh)))
+            .map(|&(en, pt, zh)| (en, (pt, zh)))
             .collect()
     })
 }
 
 /// The text in the current language.
-pub fn t(pt: &'static str) -> &'static str {
+pub fn t(en: &'static str) -> &'static str {
     match current() {
-        Language::Pt => pt,
-        Language::En => map().get(pt).map_or(pt, |e| e.0),
-        Language::Zh => map().get(pt).map_or(pt, |e| e.1),
+        Language::En => en,
+        Language::Pt => map().get(en).map_or(en, |e| e.0),
+        Language::Zh => map().get(en).map_or(en, |e| e.1),
     }
 }
 
 /// A text that only exists at run time (an operation name, a stored text). It is not seen by
 /// the tables test: whoever uses it must add the translation by hand.
-pub fn t_dyn(pt: &str) -> String {
-    let found = map().get(pt);
+pub fn t_dyn(en: &str) -> String {
+    let found = map().get(en);
     match (current(), found) {
-        (Language::En, Some(e)) => e.0.to_string(),
+        (Language::Pt, Some(e)) => e.0.to_string(),
         (Language::Zh, Some(e)) => e.1.to_string(),
-        _ => pt.to_string(),
+        _ => en.to_string(),
     }
 }
 
-/// Text with values in the middle: `tr!("{n} teclas", n = 3)`. The translation keeps the same
+/// Text with values in the middle: `tr!("{n} keys", n = 3)`. The translation keeps the same
 /// `{name}` placeholders.
 #[macro_export]
 macro_rules! tr {
@@ -205,11 +205,11 @@ mod tests {
     fn every_marked_text_is_translated() {
         let missing: Vec<_> = marked()
             .into_iter()
-            .filter(|(_, pt)| !map().contains_key(pt.as_str()))
+            .filter(|(_, en)| !map().contains_key(en.as_str()))
             .collect();
         assert!(
             missing.is_empty(),
-            "{} texto(s) sem tradução:\n{}",
+            "{} text(s) without a translation:\n{}",
             missing.len(),
             missing
                 .iter()
@@ -222,11 +222,11 @@ mod tests {
     #[test]
     fn tables_have_no_duplicates_or_blanks() {
         let mut seen = std::collections::HashSet::new();
-        for &(pt, en, zh) in tables::ALL.iter().flat_map(|t| t.iter()) {
-            assert!(seen.insert(pt), "repetido: {pt:?}");
+        for &(en, pt, zh) in tables::ALL.iter().flat_map(|t| t.iter()) {
+            assert!(seen.insert(en), "duplicate: {en:?}");
             assert!(
-                !en.trim().is_empty() && !zh.trim().is_empty(),
-                "vazio: {pt:?}"
+                !pt.trim().is_empty() && !zh.trim().is_empty(),
+                "blank: {en:?}"
             );
         }
     }
@@ -242,18 +242,18 @@ mod tests {
             v.sort();
             v
         };
-        for &(pt, en, zh) in tables::ALL.iter().flat_map(|t| t.iter()) {
-            assert_eq!(names(pt), names(en), "inglês: {pt:?}");
-            assert_eq!(names(pt), names(zh), "chinês: {pt:?}");
+        for &(en, pt, zh) in tables::ALL.iter().flat_map(|t| t.iter()) {
+            assert_eq!(names(en), names(pt), "Portuguese: {en:?}");
+            assert_eq!(names(en), names(zh), "Chinese: {en:?}");
         }
     }
 
     #[test]
-    fn falls_back_to_portuguese() {
+    fn falls_back_to_english() {
         CURRENT.store(1, Ordering::Relaxed);
         assert_eq!(
-            t("texto que não existe nas tabelas"),
-            "texto que não existe nas tabelas"
+            t("text that is not in the tables"),
+            "text that is not in the tables"
         );
         CURRENT.store(0, Ordering::Relaxed);
     }

@@ -1,4 +1,4 @@
-//! Image upload session (PROTOCOLO.md §4.1 and §7).
+//! Image upload session (PROTOCOL.md §4.1 and §7).
 //!
 //! An upload rewrites **both slots**. Official app sequence, after the read:
 //! `01`, `01`, `06`, `02`, `23`, `21`×N, `02`.
@@ -147,12 +147,12 @@ impl<T: Transport> Keyboard<T> {
         let frames = usize::from(config.slot0_frames()) + usize::from(config.slot1_frames());
         if config.slot0_frames() == 0 || config.slot1_frames() == 0 {
             return Err(Error::InvalidValue(
-                "a config precisa de pelo menos 1 quadro em cada slot".into(),
+                "the config needs at least 1 frame in each slot".into(),
             ));
         }
         if data.len() != frames * FRAME_BYTES {
             return Err(Error::InvalidValue(format!(
-                "buffer de {} bytes não bate com {frames} quadros de {FRAME_BYTES} bytes",
+                "buffer of {} bytes does not match {frames} frames of {FRAME_BYTES} bytes",
                 data.len()
             )));
         }
@@ -165,7 +165,7 @@ impl<T: Transport> Keyboard<T> {
             frames,
             bytes = data.len(),
             packets = packet_count(data.len()),
-            "iniciando envio"
+            "starting upload"
         );
 
         self.send(Command::Init, 0, &[])?;
@@ -186,7 +186,7 @@ impl<T: Transport> Keyboard<T> {
         }
 
         self.send(Command::Commit, 0, &[])?;
-        debug!(ms = started.elapsed().as_millis() as u64, "envio concluído");
+        debug!(ms = started.elapsed().as_millis() as u64, "upload finished");
         Ok(())
     }
 }

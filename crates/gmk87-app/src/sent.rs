@@ -62,7 +62,22 @@ pub fn dir(simulated: bool) -> PathBuf {
 }
 
 fn frame_path(dir: &Path, screen: usize, i: usize) -> PathBuf {
-    dir.join(format!("tela{screen:02}_{i:02}.png"))
+    dir.join(format!("screen{screen:02}_{i:02}.png"))
+}
+
+/// Records saved by earlier versions named the frames `tela00_00.png`, and the new name wins
+/// when both exist.
+fn frame_path_or_legacy(dir: &Path, screen: usize, i: usize) -> PathBuf {
+    let path = frame_path(dir, screen, i);
+    if path.exists() {
+        return path;
+    }
+    let legacy = dir.join(format!("tela{screen:02}_{i:02}.png"));
+    if legacy.exists() {
+        legacy
+    } else {
+        path
+    }
 }
 
 fn read_meta(dir: &Path) -> Option<Meta> {
@@ -106,7 +121,7 @@ impl Sent {
             .map(|(n, m)| {
                 let frames = (0..usize::from(m.frames))
                     .map(|i| {
-                        image::open(frame_path(dir, n, i))
+                        image::open(frame_path_or_legacy(dir, n, i))
                             .ok()
                             .map(|f| f.into_rgb8())
                     })
@@ -171,12 +186,19 @@ impl Stored {
     }
 
     fn path(dir: &Path) -> PathBuf {
+        dir.with_extension("frames.json")
+    }
+
+    /// Name used before the English rename (`sent.quadros.json`); only read, then replaced.
+    fn legacy_path(dir: &Path) -> PathBuf {
         dir.with_extension("quadros.json")
     }
 
     /// Without the file (upload made by an earlier app version), the upload copy is used.
     pub fn load(dir: &Path) -> Self {
-        match std::fs::read_to_string(Self::path(dir)) {
+        let text = std::fs::read_to_string(Self::path(dir))
+            .or_else(|_| std::fs::read_to_string(Self::legacy_path(dir)));
+        match text {
             Ok(text) => serde_json::from_str(&text)
                 .ok()
                 .filter(|s: &Self| s.0.len() == MAX_TOTAL_FRAMES)
@@ -189,8 +211,11 @@ impl Stored {
         let result = serde_json::to_string(self)
             .map_err(io::Error::other)
             .and_then(|text| std::fs::write(Self::path(dir), text));
+        if result.is_ok() {
+            let _ = std::fs::remove_file(Self::legacy_path(dir));
+        }
         if let Err(e) = result {
-            tracing::warn!(error = %e, "não deu para anotar os quadros do teclado");
+            tracing::warn!(error = %e, "could not record the keyboard frames");
         }
     }
 
@@ -234,8 +259,8 @@ mod tests {
         };
         let sent = Sent {
             screens: vec![
-                screen("duas cores", ScreenKind::Image, &both),
-                screen("azul", ScreenKind::Image, &blue),
+                screen("two colors", ScreenKind::Image, &both),
+                screen("blue", ScreenKind::Image, &blue),
                 screen("status", ScreenKind::Status, &red),
             ],
             sent_at: "08/12 14:00".into(),
@@ -249,12 +274,38 @@ mod tests {
 
         // Saving again replaces everything (no stale frames left over).
         Sent {
-            screens: vec![screen("azul", ScreenKind::Image, &blue)],
+            screens: vec![screen("blue", ScreenKind::Image, &blue)],
             ..sent
         }
         .save(&dir)
         .unwrap();
         assert!(!frame_path(&dir, 0, 1).exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A record saved before the English rename (`tela00_00.png`, `sent.quadros.json`) loads.
+    #[test]
+    fn legacy_file_names_still_load() {
+        let dir = std::env::temp_dir().join(format!("gmk87-sent-legacy-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let screen = Screen {
+            name: "a".into(),
+            kind: ScreenKind::Image,
+            animation: Animation::solid([1, 200, 3]),
+            delay_ms: 100,
+        };
+        let sent = Sent {
+            screens: vec![screen],
+            sent_at: String::new(),
+        };
+        sent.save(&dir).unwrap();
+        std::fs::rename(frame_path(&dir, 0, 0), dir.join("tela00_00.png")).unwrap();
+        assert!(Sent::load(&dir).is_some());
+        let stored = Stored::from_sent(&sent);
+        stored.save(&dir);
+        std::fs::rename(Stored::path(&dir), Stored::legacy_path(&dir)).unwrap();
+        assert_eq!(Stored::load(&dir), stored);
+        let _ = std::fs::remove_file(Stored::legacy_path(&dir));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -273,7 +324,7 @@ mod tests {
             sent_at: String::new(),
         };
         let frames = frame_data(&sent.screens);
-        assert_eq!(frames.len(), 2, "uma tela só leva um quadro preto");
+        assert_eq!(frames.len(), 2, "a screen only takes one black frame");
         let mut s = Stored::from_sent(&sent);
         s.save(&dir);
         assert_eq!(Stored::load(&dir), s);

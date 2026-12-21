@@ -54,7 +54,7 @@ pub fn spawn(tx: Sender<Request>, enabled: bool) -> Arc<Shared> {
         .name("spotify".into())
         .spawn(move || run(&reader, &tx));
     if let Err(e) = spawned {
-        tracing::warn!(error = %e, "sem a thread do Spotify");
+        tracing::warn!(error = %e, "no Spotify thread");
     }
     shared
 }
@@ -166,8 +166,8 @@ pub fn sample(t: f64) -> NowPlaying {
     });
     let length = 214.0;
     NowPlaying {
-        title: "Nome da musica".into(),
-        artist: "Artista".into(),
+        title: "Song name".into(),
+        artist: "Artist".into(),
         cover: Some(Arc::new(cover)),
         position: Duration::from_secs_f64((40.0 + t) % length),
         duration: Duration::from_secs_f64(length),
@@ -397,7 +397,7 @@ mod tests {
     #[test]
     fn long_titles_are_cut() {
         let lines = wrap(
-            "uma musica com um nome bem comprido demais para a tela",
+            "a song with a name far too long for the screen",
             60,
             1,
             2,

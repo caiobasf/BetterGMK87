@@ -1,4 +1,4 @@
-//! Image/GIF → 240×135 frames → RGB565 (PROTOCOLO.md §7).
+//! Image/GIF → 240×135 frames → RGB565 (PROTOCOL.md §7).
 
 use std::fmt;
 use std::io::Cursor;
@@ -40,11 +40,11 @@ impl FromStr for Fit {
 
     fn from_str(s: &str) -> Result<Self> {
         match s.trim().to_lowercase().as_str() {
-            "cover" | "cobrir" => Ok(Self::Cover),
-            "contain" | "conter" => Ok(Self::Contain),
-            "stretch" | "esticar" => Ok(Self::Stretch),
+            "cover" => Ok(Self::Cover),
+            "contain" => Ok(Self::Contain),
+            "stretch" => Ok(Self::Stretch),
             other => Err(Error::InvalidValue(format!(
-                "ajuste '{other}' (use cover, contain ou stretch)"
+                "fit '{other}' (use cover, contain or stretch)"
             ))),
         }
     }
@@ -89,7 +89,7 @@ impl Animation {
     /// Loads PNG, JPG, BMP or GIF (animated or not).
     pub fn load(path: &Path, options: LoadOptions) -> Result<Self> {
         let bytes = std::fs::read(path)
-            .map_err(|e| Error::Image(format!("não deu para ler {}: {e}", path.display())))?;
+            .map_err(|e| Error::Image(format!("could not read {}: {e}", path.display())))?;
         Self::from_bytes(&bytes, options)
     }
 
@@ -97,7 +97,7 @@ impl Animation {
     pub fn from_bytes(bytes: &[u8], options: LoadOptions) -> Result<Self> {
         let (sources, delays) = decode(bytes, options.max_frames)?;
         let frames = sources.iter().map(|f| fit_frame(f, options.fit)).collect();
-        debug!(frames = delays.len(), "imagem carregada");
+        debug!(frames = delays.len(), "image loaded");
         Self::from_frames(frames, delays)
     }
 
@@ -108,12 +108,12 @@ impl Animation {
         }
         if frames.len() != delays_ms.len() {
             return Err(Error::InvalidValue(
-                "número de delays diferente do número de quadros".into(),
+                "number of delays differs from the number of frames".into(),
             ));
         }
         if let Some(f) = frames.iter().find(|f| f.dimensions() != (W, H)) {
             return Err(Error::InvalidValue(format!(
-                "quadro {}×{} (precisa ser {W}×{H})",
+                "frame {}x{} (must be {W}x{H})",
                 f.width(),
                 f.height()
             )));
@@ -236,7 +236,7 @@ impl Source {
     /// Loads PNG, JPG, BMP or GIF (animated or not).
     pub fn load(path: &Path) -> Result<Self> {
         let bytes = std::fs::read(path)
-            .map_err(|e| Error::Image(format!("não deu para ler {}: {e}", path.display())))?;
+            .map_err(|e| Error::Image(format!("could not read {}: {e}", path.display())))?;
         Self::from_bytes(&bytes)
     }
 
@@ -333,7 +333,7 @@ fn decode(bytes: &[u8], max_frames: Option<usize>) -> Result<(Vec<RgbaImage>, Ve
 /// Counts a file's frames without storing any (to split the limit between the slots).
 pub fn count_frames(path: &Path) -> Result<usize> {
     let bytes = std::fs::read(path)
-        .map_err(|e| Error::Image(format!("não deu para ler {}: {e}", path.display())))?;
+        .map_err(|e| Error::Image(format!("could not read {}: {e}", path.display())))?;
     let format = ImageReader::new(Cursor::new(&bytes))
         .with_guessed_format()
         .map_err(|e| Error::Image(e.to_string()))?
@@ -784,7 +784,7 @@ mod tests {
 
     #[test]
     fn fit_parsing() {
-        assert_eq!("cobrir".parse::<Fit>().unwrap(), Fit::Cover);
+        assert_eq!("cover".parse::<Fit>().unwrap(), Fit::Cover);
         assert_eq!("contain".parse::<Fit>().unwrap(), Fit::Contain);
         assert_eq!("stretch".parse::<Fit>().unwrap(), Fit::Stretch);
         assert!("x".parse::<Fit>().is_err());

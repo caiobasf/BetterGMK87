@@ -120,10 +120,10 @@ fn replug_picture(ui: &mut egui::Ui) {
     let (rect, _) = ui.allocate_exact_size(vec2(width, 50.0), Sense::hover());
     let p = ui.painter();
     let labels = [
-        t("tire o cabo"),
-        t("chave em OFF"),
-        t("chave em ON"),
-        t("cabo de volta"),
+        t("unplug cable"),
+        t("switch OFF"),
+        t("switch ON"),
+        t("cable back in"),
     ];
     let w = rect.width() / labels.len() as f32;
     for (i, label) in labels.iter().enumerate() {
@@ -157,14 +157,12 @@ impl GmkApp {
     /// Step-by-step install wizard for the latest version.
     pub fn install_wizard(&mut self, ui: &mut egui::Ui) {
         let latest = &HISTORY[0];
-        // "v8": the short name, which reads well after the article ("Instalar a v8").
-        let short = latest.name.trim_start_matches("Projeto ");
-        theme::eyebrow(ui, &tr!("Instalar a {short} · uma vez só", short = short));
+        // "v8": the short name, which reads well after the article ("Install v8").
+        let short = latest.name.trim_start_matches("Project ");
+        theme::eyebrow(ui, &tr!("Install {short} · one time only", short = short));
         ui.label(
             RichText::new(tr!(
-                "Depois da {short}, as atualizações são feitas daqui, com um clique. Para chegar \
-                 nela, o teclado passa um momento pelo firmware de fábrica, o único que aceita \
-                 receber outro.",
+                "Once you have {short}, updates are done from here with one click. To get there, the keyboard briefly goes through the factory firmware, the only one that accepts another.",
                 short = short
             ))
             .small()
@@ -199,16 +197,16 @@ impl GmkApp {
             ui,
             1,
             if backup_ok { Step::Done } else { Step::Now },
-            t("Cópia de segurança"),
-            t("Guarda no computador tudo o que está no chip, para poder voltar atrás."),
+            t("Backup"),
+            t("Saves everything on the chip to the computer, so you can go back."),
             |ui| {
                 if backing_up {
                     waiting(
                         ui,
-                        t("Lendo o chip… não desconecte o teclado (uns 3 minutos)."),
+                        t("Reading the chip… do not disconnect the keyboard (about 3 minutes)."),
                     );
                 } else if can_back_up {
-                    let button = theme::primary(t("Fazer cópia de segurança"));
+                    let button = theme::primary(t("Make a backup"));
                     if ui.add_enabled(self.busy.is_none(), button).clicked() {
                         self.backup_note = None;
                         self.worker.send(Request::Backup);
@@ -216,15 +214,14 @@ impl GmkApp {
                 } else {
                     ui.label(
                         RichText::new(t(
-                            "Este firmware não deixa ler o chip. Sem a cópia, a volta é o próprio \
-                             firmware de fábrica, que continua guardado no outro banco.",
+                            "This firmware does not allow reading the chip. Without the backup, the way back is the factory firmware itself, which is still stored in the other bank.",
                         ))
                         .small()
                         .color(theme::muted()),
                     );
                     ui.checkbox(
                         &mut self.install_skip_backup,
-                        t("Seguir sem cópia de segurança"),
+                        t("Continue without a backup"),
                     );
                 }
             },
@@ -240,23 +237,22 @@ impl GmkApp {
                 (true, false) => Step::Now,
                 _ => Step::Later,
             },
-            t("Voltar ao firmware de fábrica"),
+            t("Go back to the factory firmware"),
             t(
-                "Marca o de fábrica para ligar na próxima vez. Nada é apagado, e o teclado segue \
-                 funcionando até ser religado.",
+                "Marks the factory one to start next time. Nothing is erased, and the keyboard keeps working until it is turned off and on again.",
             ),
             |ui| match project {
                 Some((_, true, _)) => {
-                    ui.colored_label(orange(), t("Ligue o teclado pelo cabo USB."));
+                    ui.colored_label(orange(), t("Connect the keyboard with the USB cable."));
                 }
                 Some(_) => {
-                    let button = theme::primary(t("Voltar ao de fábrica"));
+                    let button = theme::primary(t("Go back to factory"));
                     if ui.add_enabled(self.busy.is_none(), button).clicked() {
                         self.worker.send(Request::Confirm(false));
                     }
                 }
                 None => {
-                    ui.colored_label(orange(), t("Conecte o teclado pelo cabo USB."));
+                    ui.colored_label(orange(), t("Connect the keyboard with the USB cable."));
                 }
             },
         );
@@ -271,19 +267,18 @@ impl GmkApp {
             ui,
             3,
             replug,
-            t("Desligar e ligar o teclado"),
+            t("Turn the keyboard off and on"),
             t(
-                "O firmware de agora não sabe reiniciar sozinho, e o teclado tem bateria: só tirar o \
-                 cabo não basta.",
+                "The current firmware cannot restart by itself, and the keyboard has a battery: just unplugging the cable is not enough.",
             ),
             |ui| {
                 replug_picture(ui);
                 waiting(
                     ui,
                     if matches!(self.conn, Conn::Project { .. }) {
-                        t("Esperando o teclado voltar com o firmware de fábrica…")
+                        t("Waiting for the keyboard to come back with the factory firmware…")
                     } else {
-                        t("Esperando o teclado aparecer de novo no cabo…")
+                        t("Waiting for the keyboard to show up on the cable again…")
                     },
                 );
             },
@@ -298,24 +293,24 @@ impl GmkApp {
             } else {
                 Step::Later
             },
-            &tr!("Gravar a {short}", short = short),
-            t("Cerca de 1 minuto. Não tire o cabo nem desligue o computador nesse tempo."),
+            &tr!("Flash {short}", short = short),
+            t("About 1 minute. Do not unplug the cable or turn off the computer during this time."),
             |ui| {
                 if flashing {
-                    waiting(ui, t("Gravando… acompanhe a barra embaixo."));
+                    waiting(ui, t("Flashing… follow the bar at the bottom."));
                     return;
                 }
                 let Some(file) = &file else {
                     ui.colored_label(
                         red(),
                         tr!(
-                            "Arquivo não encontrado: firmware\\projeto\\{file}",
+                            "File not found: firmware\\project\\{file}",
                             file = latest.file
                         ),
                     );
                     return;
                 };
-                let label = tr!("Gravar a {short}", short = short);
+                let label = tr!("Flash {short}", short = short);
                 if ui
                     .add_enabled(self.busy.is_none(), theme::primary(&label))
                     .clicked()
@@ -327,7 +322,7 @@ impl GmkApp {
         );
 
         // 5. Test and confirm: opens by itself when the keyboard comes back with the new version.
-        step(ui, 5, Step::Later, t("Testar e confirmar"), "", |_| {});
+        step(ui, 5, Step::Later, t("Test and confirm"), "", |_| {});
 
         if let Some(note) = &self.backup_note {
             ui.add_space(4.0);

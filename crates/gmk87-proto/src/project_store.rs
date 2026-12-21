@@ -1,4 +1,4 @@
-//! Project firmware v8 requests (`firmware/README.md`, "Versão 8"): settings saved on the
+//! Project firmware v8 requests (`firmware/README.md`, "Version 8"): settings saved on the
 //! keyboard, wireless time sync and the state of the firmware banks. Over the cable or 2.4G.
 //!
 //! Response byte 4: `0` done, `1` refused, `3` written but not verified.
@@ -67,10 +67,10 @@ fn request(port: &mut impl ViaPort, args: &[u8]) -> Result<[u8; VIA_PACKET]> {
     match r[4] {
         0 => Ok(r),
         3 => Err(Error::Checksum(
-            "o teclado gravou, mas a conferência falhou".into(),
+            "the keyboard wrote it, but the verification failed".into(),
         )),
         s => Err(Error::InvalidValue(format!(
-            "o teclado recusou o pedido 0x{:02x} ({s})",
+            "the keyboard refused request 0x{:02x} ({s})",
             args[1]
         ))),
     }
@@ -351,7 +351,7 @@ pub mod macros {
                         for c in t.chars() {
                             if !(c.is_ascii_graphic() || c == ' ' || c == '\n' || c == '\t') {
                                 return Err(Error::InvalidValue(format!(
-                                    "a macro só aceita letras sem acento e sinais do teclado (\"{c}\")"
+                                    "macros only accept unaccented letters and keyboard symbols (\"{c}\")"
                                 )));
                             }
                             out.push(c as u8);
@@ -364,7 +364,7 @@ pub mod macros {
         }
         if out.len() > BUFFER {
             return Err(Error::InvalidValue(format!(
-                "as macros passam de {BUFFER} bytes ({})",
+                "macros exceed {BUFFER} bytes ({})",
                 out.len()
             )));
         }
@@ -376,7 +376,7 @@ pub mod macros {
     /// [`save`].
     pub fn write(port: &mut impl ViaPort, buffer: &[u8]) -> Result<()> {
         if buffer.len() > BUFFER {
-            return Err(Error::InvalidValue("buffer de macros grande demais".into()));
+            return Err(Error::InvalidValue("macro buffer too large".into()));
         }
         for (k, chunk) in buffer.chunks(PIECE).enumerate() {
             let [hi, lo] = ((k * PIECE) as u16).to_be_bytes();
@@ -394,19 +394,19 @@ pub mod macros {
 
         #[test]
         fn text_and_actions_round_trip() {
-            let mut buf = b"ola\n".to_vec();
+            let mut buf = b"hello\n".to_vec();
             buf.push(0);
             buf.extend_from_slice(&[1, 2, 0xE0, b'c', 1, 3, 0xE0, 0]);
             buf.extend_from_slice(&[1, 4, b'1', b'0', b'0', b'|', b'x', 0]);
             buf.resize(BUFFER, 0);
             let m = decode(&buf);
             assert_eq!(m.len(), COUNT);
-            assert_eq!(m[0], vec![Part::Text("ola\n".into())]);
+            assert_eq!(m[0], vec![Part::Text("hello\n".into())]);
             assert_eq!(m[1][0], Part::Action(vec![1, 2, 0xE0]));
             assert_eq!(m[1][1], Part::Text("c".into()));
             assert_eq!(m[2][0], Part::Action(b"\x01\x04100|".to_vec()));
             assert_eq!(encode(&m).unwrap(), buf);
-            assert!(encode(&[vec![Part::Text("ç".into())]]).is_err());
+            assert!(encode(&[vec![Part::Text("\u{e7}".into())]]).is_err());
             assert!(encode(&[vec![Part::Text("a".repeat(600))]]).is_err());
         }
     }

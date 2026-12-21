@@ -20,14 +20,14 @@ use gmk87_proto::{
 #[command(
     name = "gmk87",
     version,
-    about = "Controla a tela do teclado Zuoya GMK87 (cabo USB)"
+    about = "Controls the screen of the Zuoya GMK87 keyboard (USB cable)"
 )]
 struct Cli {
-    /// Mostra o log detalhado no terminal (pacotes em hex com -vv).
+    /// Shows the detailed log in the terminal (hex packets with -vv).
     #[arg(short, long, global = true, action = clap::ArgAction::Count)]
     verbose: u8,
 
-    /// Usa um teclado simulado em vez do aparelho.
+    /// Uses a simulated keyboard instead of the real device.
     #[arg(long, global = true)]
     sim: bool,
 
@@ -37,24 +37,24 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// Lista as interfaces HID do fabricante (VID 0x320F) sem abrir nenhuma.
+    /// Lists the vendor's HID interfaces (VID 0x320F) without opening any.
     List {
-        /// Lista todos os aparelhos HID do sistema.
+        /// Lists all HID devices on the system.
         #[arg(long)]
         all: bool,
     },
-    /// Lê e mostra o estado do teclado (só leitura).
+    /// Reads and shows the keyboard state (read-only).
     Info,
-    /// Acerta o relógio do teclado com a hora do PC.
+    /// Sets the keyboard clock to the PC time.
     Time,
-    /// Escolhe o que a tela mostra: 0/clock, 1/slot0 ou 2/slot1.
+    /// Chooses what the screen shows: 0/clock, 1/slot0 or 2/slot1.
     Show {
         #[arg(value_parser = parse_mode)]
         mode: DisplayMode,
     },
-    /// Salva config, teclas e macros numa pasta nova (só leitura; imagens não podem ser lidas).
-    Backup { pasta: std::path::PathBuf },
-    /// Envia imagens/GIFs para os dois slots (apaga o que estava lá).
+    /// Saves config, keys and macros to a new folder (read-only; images cannot be read back).
+    Backup { folder: std::path::PathBuf },
+    /// Uploads images/GIFs to both slots (erases what was there).
     Upload(upload_cmd::UploadArgs),
 }
 
@@ -68,7 +68,7 @@ fn main() {
 
     if let Err(e) = run(cli) {
         tracing::error!(target: "gmk87::exit", "{e:#}");
-        eprintln!("erro: {e:#}");
+        eprintln!("error: {e:#}");
         std::process::exit(1);
     }
 }
@@ -76,11 +76,11 @@ fn main() {
 fn run(cli: Cli) -> Result<()> {
     match cli.command {
         Cmd::List { all } => list(all),
-        Cmd::Backup { pasta } => {
+        Cmd::Backup { folder } => {
             if cli.sim {
-                anyhow::bail!("o teclado simulado não tem teclas para salvar");
+                anyhow::bail!("the simulated keyboard has no keys to save");
             }
-            backup_cmd::run(&pasta)
+            backup_cmd::run(&folder)
         }
         Cmd::Upload(args) => {
             // Convert and validate the images before opening the keyboard.
@@ -88,23 +88,23 @@ fn run(cli: Cli) -> Result<()> {
                 return Ok(());
             };
             if cli.sim {
-                println!("(teclado simulado)");
+                println!("(simulated keyboard)");
                 let mut kb = Keyboard::new(SimulatedKeyboard::default());
                 upload_cmd::execute(&mut kb, &prepared)
             } else {
                 upload_cmd::confirm(&args)?;
                 let transport = open_keyboard()?;
-                tracing::info!(interface = ?transport.interface(), "conectado");
+                tracing::info!(interface = ?transport.interface(), "connected");
                 upload_cmd::execute(&mut Keyboard::new(transport), &prepared)
             }
         }
         cmd => {
             if cli.sim {
-                println!("(teclado simulado)");
+                println!("(simulated keyboard)");
                 execute(cmd, Keyboard::new(SimulatedKeyboard::default()))
             } else {
                 let transport = open_keyboard()?;
-                tracing::info!(interface = ?transport.interface(), "conectado");
+                tracing::info!(interface = ?transport.interface(), "connected");
                 execute(cmd, Keyboard::new(transport))
             }
         }
@@ -113,17 +113,17 @@ fn run(cli: Cli) -> Result<()> {
 
 fn execute<T: Transport>(cmd: Cmd, mut kb: Keyboard<T>) -> Result<()> {
     match cmd {
-        Cmd::List { .. } | Cmd::Upload(_) | Cmd::Backup { .. } => unreachable!("tratado em run()"),
+        Cmd::List { .. } | Cmd::Upload(_) | Cmd::Backup { .. } => unreachable!("handled in run()"),
         Cmd::Info => {
-            let state = kb.read_state().context("falha ao ler o teclado")?;
+            let state = kb.read_state().context("failed to read the keyboard")?;
             print_state(&state);
         }
         Cmd::Time => {
             let now = Local::now().naive_local();
             let started = Instant::now();
-            let config = kb.sync_time(now).context("falha ao acertar a hora")?;
+            let config = kb.sync_time(now).context("failed to set the time")?;
             println!(
-                "Hora acertada: {} ({} ms)",
+                "Time set: {} ({} ms)",
                 config.datetime_display(),
                 started.elapsed().as_millis()
             );
@@ -132,10 +132,10 @@ fn execute<T: Transport>(cmd: Cmd, mut kb: Keyboard<T>) -> Result<()> {
             let now = Local::now().naive_local();
             let started = Instant::now();
             kb.set_display_mode(mode, now)
-                .with_context(|| format!("falha ao trocar a tela para {mode}"))?;
+                .with_context(|| format!("failed to switch the screen to {mode}"))?;
             let ms = started.elapsed().as_millis();
-            tracing::info!(%mode, ms, "modo trocado");
-            println!("Tela: {mode} ({ms} ms)");
+            tracing::info!(%mode, ms, "mode switched");
+            println!("Screen: {mode} ({ms} ms)");
         }
     }
     Ok(())
@@ -150,21 +150,21 @@ fn list(all: bool) -> Result<()> {
     let interfaces = list_interfaces(filter)?;
 
     if interfaces.is_empty() {
-        println!("Nenhum aparelho com VID 0x320F encontrado.");
+        println!("No device with VID 0x320F found.");
         println!(
-            "Conecte o teclado pelo cabo USB (Bluetooth não expõe a interface de configuração)."
+            "Connect the keyboard with the USB cable (Bluetooth does not expose the configuration interface)."
         );
         return Ok(());
     }
 
-    println!("VID:PID    IF  USAGE      PRODUTO");
+    println!("VID:PID    IF  USAGE      PRODUCT");
     for i in &interfaces {
         let mark = if i.is_config_interface() {
-            "  <- configuração (cabo)"
+            "  <- configuration (cable)"
         } else if i.is_receiver() && i.has_config_usage_page() {
-            "  <- receptor 2.4G (a tela só responde pelo cabo)"
+            "  <- 2.4G receiver (the screen only responds over the cable)"
         } else if i.has_config_usage_page() {
-            "  <- usage page de configuração, PID diferente"
+            "  <- configuration usage page, different PID"
         } else {
             ""
         };
@@ -183,7 +183,7 @@ fn list(all: bool) -> Result<()> {
 
     if !interfaces.iter().any(|i| i.is_config_interface()) {
         println!();
-        println!("A interface de configuração (usage page 0xFF1C, PID 0x5055) não apareceu.");
+        println!("The configuration interface (usage page 0xFF1C, PID 0x5055) did not show up.");
     }
     Ok(())
 }
@@ -192,25 +192,25 @@ fn print_state(state: &DeviceState) {
     let c: &Config = &state.config;
     let info = &state.info;
     let mode = c.display_mode().map_or_else(
-        || format!("desconhecido ({})", c.byte(offset::DISPLAY_MODE)),
+        || format!("unknown ({})", c.byte(offset::DISPLAY_MODE)),
         |m| m.to_string(),
     );
 
     println!(
-        "Aparelho   {:04x}:{:04x}",
+        "Device     {:04x}:{:04x}",
         info.vendor_id(),
         info.product_id()
     );
-    println!("Tela       {mode}");
+    println!("Screen     {mode}");
     println!(
-        "Quadros    slot 0: {}  slot 1: {}",
+        "Frames     slot 0: {}  slot 1: {}",
         c.slot0_frames(),
         c.slot1_frames()
     );
     println!("Delay      {} ms", c.frame_delay_ms());
-    println!("Relógio    {}", c.datetime_display());
+    println!("Clock      {}", c.datetime_display());
     println!(
-        "Underglow  efeito {} brilho {} velocidade {}",
+        "Underglow  effect {} brightness {} speed {}",
         c.byte(offset::UNDERGLOW_EFFECT),
         c.byte(offset::UNDERGLOW_BRIGHTNESS),
         c.byte(offset::UNDERGLOW_SPEED)

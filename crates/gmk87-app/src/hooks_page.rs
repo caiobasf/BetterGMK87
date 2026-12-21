@@ -31,7 +31,7 @@ impl HookKind {
     fn name(self) -> &'static str {
         match self {
             Self::Claude => t("Claude Code"),
-            Self::Status => t("Tela de status"),
+            Self::Status => t("Status screen"),
             Self::Spotify => "Spotify",
             Self::Discord => "Discord",
         }
@@ -39,10 +39,10 @@ impl HookKind {
 
     fn description(self) -> &'static str {
         match self {
-            Self::Claude => t("Troca a tela conforme o estado do Claude Code."),
-            Self::Status => t("Uso da sessão do Claude Code desenhado na tela do teclado."),
-            Self::Spotify => t("A música tocando no Spotify, com a capa e a linha de reprodução."),
-            Self::Discord => t("A call em que você está e quem está nela."),
+            Self::Claude => t("Switches the screen as Claude Code's state changes."),
+            Self::Status => t("Claude Code session usage drawn on the keyboard screen."),
+            Self::Spotify => t("The song playing on Spotify, with the cover and the playback line."),
+            Self::Discord => t("The call you are in and who is in it."),
         }
     }
 
@@ -54,11 +54,11 @@ impl HookKind {
 
 /// The store's rows and their hooks; an empty row shows "coming soon".
 const STORE: [(&str, &[HookKind]); 5] = [
-    ("Código", &[HookKind::Claude, HookKind::Status]),
-    ("Sistema", &[]),
-    ("Mídia", &[HookKind::Spotify]),
+    ("Code", &[HookKind::Claude, HookKind::Status]),
+    ("System", &[]),
+    ("Media", &[HookKind::Spotify]),
     ("Social", &[HookKind::Discord]),
-    ("Outros", &[]),
+    ("Others", &[]),
 ];
 
 /// Size of a store card: the title, the demo screen (240×135) and the button.
@@ -138,7 +138,7 @@ impl GmkApp {
     pub fn hooks_page(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let page = ui.available_rect_before_wrap();
         let open = ctx.animate_bool_with_time(
-            egui::Id::unique("ajustes_hook"),
+            egui::Id::unique("hook_settings"),
             self.hook_open.is_some(),
             0.25,
         );
@@ -147,7 +147,7 @@ impl GmkApp {
         }
         if open < 1.0 {
             egui::ScrollArea::vertical()
-                .id_salt("loja_hooks")
+                .id_salt("hooks_store")
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     let installed: Vec<HookKind> = STORE
@@ -155,9 +155,9 @@ impl GmkApp {
                         .flat_map(|(_, kinds)| kinds.iter().copied())
                         .filter(|&k| self.hook_installed(k))
                         .collect();
-                    self.hook_row(ui, t("Instalados"), &installed, t("Nenhum hook instalado"));
+                    self.hook_row(ui, t("Installed hooks"), &installed, t("No hooks installed"));
                     for (title, kinds) in STORE {
-                        self.hook_row(ui, t(title), kinds, t("Em breve"));
+                        self.hook_row(ui, t(title), kinds, t("Coming soon"));
                     }
                 });
             // The demos move.
@@ -189,7 +189,7 @@ impl GmkApp {
         ui.label(egui::RichText::new(title).font(crate::theme::legend(17.0)));
         ui.add_space(8.0);
         egui::ScrollArea::horizontal()
-            .id_salt(("fileira_hooks", title))
+            .id_salt(("hooks_row", title))
             .auto_shrink([false, true])
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -260,7 +260,7 @@ impl GmkApp {
             p.text(
                 button.left_center(),
                 egui::Align2::LEFT_CENTER,
-                t("Em breve"),
+                t("Coming soon"),
                 egui::FontId::proportional(13.5),
                 crate::theme::muted(),
             );
@@ -270,7 +270,7 @@ impl GmkApp {
             p.text(
                 at + Vec2::new(14.0, 0.0),
                 egui::Align2::LEFT_CENTER,
-                t("Instalado"),
+                t("Installed"),
                 egui::FontId::proportional(13.5),
                 crate::theme::text(),
             );
@@ -282,7 +282,7 @@ impl GmkApp {
             }
         } else {
             if ui
-                .put(button, crate::theme::primary(t("Adicionar")))
+                .put(button, crate::theme::primary(t("Add")))
                 .clicked()
             {
                 self.install_hook(kind);
@@ -321,14 +321,14 @@ impl GmkApp {
         match &now {
             Some(n) => {
                 let state = if n.playing {
-                    t("Tocando")
+                    t("Playing")
                 } else {
-                    t("Pausado")
+                    t("Paused")
                 };
                 ui.label(format!("{state}: {} - {}", n.title, n.artist));
             }
             None if self.settings.spotify => {
-                ui.weak(t("Spotify fechado ou sem música."));
+                ui.weak(t("Spotify closed or not playing."));
             }
             None => {}
         }
@@ -342,17 +342,17 @@ impl GmkApp {
         ) {
             ui.colored_label(
                 orange(),
-                t("Aparece na tela com o firmware do projeto v6, pelo cabo."),
+                t("Shows on the screen with project firmware v6, over the cable."),
             );
         }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             if self.settings.spotify {
-                if ui.button(t("Remover")).clicked() {
+                if ui.button(t("Remove")).clicked() {
                     self.set_spotify(false);
                     self.hook_open = None;
                 }
-            } else if ui.add(crate::theme::primary(t("Adicionar"))).clicked() {
+            } else if ui.add(crate::theme::primary(t("Add"))).clicked() {
                 self.set_spotify(true);
             }
         });
@@ -377,7 +377,7 @@ impl GmkApp {
         let mut close = self.hook_open.is_some() && ui.input(|i| i.key_pressed(egui::Key::Escape));
         let mut sheet = ui.new_child(
             egui::UiBuilder::new()
-                .id_salt("ajustes_hook")
+                .id_salt("hook_settings")
                 .max_rect(rect)
                 .sense(egui::Sense::click()),
         );
@@ -396,7 +396,7 @@ impl GmkApp {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
                     .add(egui::Button::new("X").frame(false))
-                    .on_hover_text(t("Fechar"))
+                    .on_hover_text(t("Close"))
                     .clicked()
                 {
                     close = true;
@@ -405,17 +405,16 @@ impl GmkApp {
         });
         ui.add_space(10.0);
         egui::ScrollArea::vertical()
-            .id_salt(("ajustes_hook", kind as u8))
+            .id_salt(("hook_settings", kind as u8))
             .auto_shrink([false, false])
             .show(ui, |ui| match kind {
                 HookKind::Claude => {
                     self.claude_panel(ui);
                     ui.add_space(8.0);
                     if ui
-                        .button(t("Adicionar o mascote às telas"))
+                        .button(t("Add the mascot to the screens"))
                         .on_hover_text(t(
-                            "Põe duas animações na lista: martelando (trabalhando) e parado (esperando ou \
-                             terminou). Nada é enviado ao teclado sem clicar em Enviar.",
+                            "Adds two animations to the list: hammering (working) and idle (waiting or finished). Nothing is sent to the keyboard until you click Send.",
                         ))
                         .clicked()
                     {
@@ -442,10 +441,10 @@ impl GmkApp {
             .collect();
         ui.checkbox(
             &mut s.enabled,
-            t("Trocar a tela conforme o estado do Claude Code"),
+            t("Switch the screen according to Claude Code's state"),
         );
         ui.add_enabled_ui(s.enabled, |ui| {
-            ui.label(t("Quando o Claude Code estiver... mostrar na tela:"));
+            ui.label(t("When Claude Code is... show on the screen:"));
             egui::Grid::new("claude_map")
                 .num_columns(2)
                 .spacing([8.0, 4.0])
@@ -465,14 +464,12 @@ impl GmkApp {
                     }
                 });
             ui.horizontal(|ui| {
-                ui.label(t("Intervalo mínimo:"));
+                ui.label(t("Minimum interval:"));
                 ui.add(
                     egui::Slider::new(&mut s.min_interval_s, 2..=MAX_MIN_INTERVAL_S).suffix(" s"),
                 )
                 .on_hover_text(t(
-                    "Tempo mínimo entre duas trocas automáticas. Cada troca grava a \
-                         configuração do teclado; estados que chegam nesse meio tempo se \
-                         juntam e só o último vale.",
+                    "Minimum time between two automatic switches. Each switch writes the keyboard's settings; states that arrive in the meantime are merged and only the last one counts.",
                 ));
             });
         });
@@ -481,21 +478,21 @@ impl GmkApp {
             self.save_settings();
         }
         match &self.claude_status {
-            Some(text) => ui.label(tr!("Último: {text}", text = text)),
-            None => ui.weak(t("Nenhum evento recebido ainda.")),
+            Some(text) => ui.label(tr!("Last: {text}", text = text)),
+            None => ui.weak(t("No events received yet.")),
         };
         if !self.owns_pipe {
-            ui.colored_label(orange(), t("Outra cópia do app está recebendo os hooks."));
+            ui.colored_label(orange(), t("Another copy of the app is receiving the hooks."));
         }
 
         ui.add_space(4.0);
         let (color, text) = match &self.hooks_status {
-            Ok(hooks::Status::Installed) => (green(), t("Hooks instalados").to_string()),
+            Ok(hooks::Status::Installed) => (green(), t("Hooks installed").to_string()),
             Ok(hooks::Status::Outdated) => (
                 orange(),
-                t("Hooks de outra versão ou de outro caminho").to_string(),
+                t("Hooks from another version or another path").to_string(),
             ),
-            Ok(hooks::Status::Missing) => (Color32::GRAY, t("Hooks não instalados").to_string()),
+            Ok(hooks::Status::Missing) => (Color32::GRAY, t("Hooks not installed").to_string()),
             Err(e) => (red(), tr!("Hooks: {error}", error = e)),
         };
         ui.colored_label(color, text);
@@ -506,29 +503,28 @@ impl GmkApp {
         );
         ui.horizontal(|ui| {
             let label = if present {
-                t("Reinstalar")
+                t("Reinstall")
             } else {
-                t("Instalar hooks")
+                t("Install hooks")
             };
             if ui
                 .add_enabled(!installed, egui::Button::new(label))
                 .on_hover_text(t(
-                    "Adiciona os hooks em ~/.claude/settings.json, apontando para este \
-                     executável. O resto do arquivo não muda e uma cópia é guardada antes.",
+                    "Adds the hooks to ~/.claude/settings.json, pointing to this executable. The rest of the file doesn't change and a copy is saved first.",
                 ))
                 .clicked()
             {
                 self.change_hooks(true);
             }
             if ui
-                .add_enabled(present, egui::Button::new(t("Remover")))
+                .add_enabled(present, egui::Button::new(t("Remove")))
                 .clicked()
             {
                 self.change_hooks(false);
             }
             if ui
-                .button(t("Verificar"))
-                .on_hover_text(t("Ler o settings.json de novo"))
+                .button(t("Check"))
+                .on_hover_text(t("Read settings.json again"))
                 .clicked()
             {
                 self.refresh_hooks_status();
@@ -539,8 +535,7 @@ impl GmkApp {
                 ui.colored_label(
                     orange(),
                     t(
-                        "O caminho do app tem espaços; os hooks funcionam no Git Bash, mas \
-                     prefira uma pasta sem espaços.",
+                        "The app's path has spaces; the hooks work in Git Bash, but prefer a folder without spaces.",
                     ),
                 );
             }
@@ -549,15 +544,15 @@ impl GmkApp {
 
     fn usage_panel(&mut self, ui: &mut egui::Ui) {
         let (color, text) = match &self.statusline_status {
-            Ok(statusline::Status::Installed) => (green(), t("Status line instalada")),
-            Ok(statusline::Status::Outdated) => (orange(), t("Status line de outro caminho")),
+            Ok(statusline::Status::Installed) => (green(), t("Status line installed")),
+            Ok(statusline::Status::Outdated) => (orange(), t("Status line from another path")),
             Ok(statusline::Status::Other) => (
                 Color32::GRAY,
-                t("Há outra status line (ela continua aparecendo se instalar)"),
+                t("There is another status line (it keeps showing if you install)"),
             ),
-            Ok(statusline::Status::Missing) => (Color32::GRAY, t("Status line não instalada")),
+            Ok(statusline::Status::Missing) => (Color32::GRAY, t("Status line not installed")),
             Err(e) if e.is_empty() => (Color32::GRAY, ""),
-            Err(_) => (red(), t("Status line: erro ao ler o settings.json")),
+            Err(_) => (red(), t("Status line: error reading settings.json")),
         };
         ui.colored_label(color, text);
         let installed = matches!(self.statusline_status, Ok(statusline::Status::Installed));
@@ -570,22 +565,20 @@ impl GmkApp {
                 .add_enabled(
                     !installed,
                     egui::Button::new(if ours {
-                        t("Reinstalar")
+                        t("Reinstall")
                     } else {
-                        t("Instalar status line")
+                        t("Install status line")
                     }),
                 )
                 .on_hover_text(t(
-                    "Põe este app como status line do Claude Code em ~/.claude/settings.json. \
-                     Ela mostra contexto e uso no terminal e manda os números para cá. Uma \
-                     status line que já existia é guardada e continua aparecendo.",
+                    "Sets this app as Claude Code's status line in ~/.claude/settings.json. It shows context and usage in the terminal and sends the numbers here. An existing status line is kept and keeps showing.",
                 ))
                 .clicked()
             {
                 self.change_statusline(true);
             }
             if ui
-                .add_enabled(ours, egui::Button::new(t("Remover")))
+                .add_enabled(ours, egui::Button::new(t("Remove")))
                 .clicked()
             {
                 self.change_statusline(false);
@@ -595,16 +588,14 @@ impl GmkApp {
         let mut s = self.settings.claude.clone();
         ui.checkbox(
             &mut s.status_enabled,
-            t("Manter uma tela de status no teclado"),
+            t("Keep a status screen on the keyboard"),
         )
         .on_hover_text(t(
-            "Quando o Claude termina uma tarefa, o app gera a imagem de status e envia tudo \
-                 de novo: as outras telas iguais ao último envio, mais a de status (1 quadro). \
-                 Só envia se os números mudaram e o intervalo passou.",
+            "When Claude finishes a task, the app generates the status image and sends everything again: the other screens as in the last send, plus the status one (1 frame). It only sends if the numbers changed and the interval has passed.",
         ));
         ui.add_enabled_ui(s.status_enabled, |ui| {
             ui.horizontal(|ui| {
-                ui.label(t("No máximo a cada"));
+                ui.label(t("At most every"));
                 ui.add(
                     egui::Slider::new(
                         &mut s.status_min_minutes,
@@ -613,7 +604,7 @@ impl GmkApp {
                     .suffix(" min"),
                 )
                 .on_hover_text(t(
-                    "Cada atualização regrava todas as telas (leva ~2,7 s por quadro gravado).",
+                    "Each update rewrites all the screens (takes ~2.7 s per frame written).",
                 ));
             });
         });
@@ -627,7 +618,7 @@ impl GmkApp {
                 ui.label(u.summary());
             }
             None => {
-                ui.weak(t("Nenhum número recebido da status line ainda."));
+                ui.weak(t("No numbers received from the status line yet."));
             }
         }
         if let Some(tex) = &self.usage_texture {
@@ -636,15 +627,14 @@ impl GmkApp {
         if !self.recorded {
             ui.colored_label(
                 orange(),
-                t("Envie as telas por este app uma vez antes: ele guarda uma cópia para reenviar \
-                 junto com o status."),
+                t("Send the screens from this app once first: it keeps a copy to resend along with the status."),
             );
         }
         let can = self.can_upload() && self.usage.is_some() && self.recorded;
         if ui
-            .add_enabled(can, egui::Button::new(t("Enviar status agora")))
+            .add_enabled(can, egui::Button::new(t("Send status now")))
             .on_hover_text(t(
-                "Regrava tudo: as outras telas iguais ao último envio, mais a de status.",
+                "Rewrites everything: the other screens as in the last send, plus the status one.",
             ))
             .clicked()
         {
@@ -665,23 +655,21 @@ impl GmkApp {
         })();
         self.message = Some(match result {
             Ok(()) => {
-                tracing::info!(install, "status line do Claude Code");
+                tracing::info!(install, "Claude Code status line");
                 Message {
                     ok: true,
                     text: if install {
-                        t("Status line instalada (cópia do anterior em settings.json.gmk87-backup). \
-                           Vale para as próximas sessões do Claude Code.")
+                        t("Status line installed (copy of the previous one in settings.json.gmk87-backup). It applies to upcoming Claude Code sessions.")
                         .to_string()
                     } else {
-                        t("Status line removida (cópia do anterior em settings.json.gmk87-backup). \
-                           Vale para as próximas sessões do Claude Code.")
+                        t("Status line removed (copy of the previous one in settings.json.gmk87-backup). It applies to upcoming Claude Code sessions.")
                         .to_string()
                     },
                 }
             }
             Err(e) => Message {
                 ok: false,
-                text: tr!("Não deu para alterar a status line: {error}", error = e),
+                text: tr!("Couldn't change the status line: {error}", error = e),
             },
         });
         self.refresh_hooks_status();
@@ -692,7 +680,7 @@ impl GmkApp {
             .and_then(|exe| statusline::file_status(&exe))
             .map_err(|e| e.to_string());
         self.hooks_status = (|| {
-            let path = hooks::settings_path().ok_or(t("pasta do usuário desconhecida"))?;
+            let path = hooks::settings_path().ok_or(t("unknown user folder"))?;
             let exe = std::env::current_exe().map_err(|e| e.to_string())?;
             let settings = hooks::read(&path).map_err(|e| e.to_string())?;
             Ok(hooks::status(&settings, &exe))
@@ -702,7 +690,7 @@ impl GmkApp {
     /// Installs (`true`) or removes (`false`) the hooks in `~/.claude/settings.json`.
     fn change_hooks(&mut self, install: bool) {
         let result = (|| -> Result<PathBuf, String> {
-            let path = hooks::settings_path().ok_or(t("pasta do usuário desconhecida"))?;
+            let path = hooks::settings_path().ok_or(t("unknown user folder"))?;
             let exe = std::env::current_exe().map_err(|e| e.to_string())?;
             let mut settings = hooks::read(&path).map_err(|e| e.to_string())?;
             if install {
@@ -715,19 +703,17 @@ impl GmkApp {
         })();
         self.message = Some(match result {
             Ok(path) => {
-                tracing::info!(install, path = %path.display(), "hooks do Claude Code");
+                tracing::info!(install, path = %path.display(), "Claude Code hooks");
                 Message {
                     ok: true,
                     text: if install {
                         tr!(
-                            "Hooks instalados em {path} (cópia do anterior em settings.json.gmk87-backup). \
-                             Valem para as próximas sessões do Claude Code.",
+                            "Hooks installed in {path} (copy of the previous one in settings.json.gmk87-backup). They apply to upcoming Claude Code sessions.",
                             path = path.display()
                         )
                     } else {
                         tr!(
-                            "Hooks removidos em {path} (cópia do anterior em settings.json.gmk87-backup). \
-                             Valem para as próximas sessões do Claude Code.",
+                            "Hooks removed from {path} (copy of the previous one in settings.json.gmk87-backup). They apply to upcoming Claude Code sessions.",
                             path = path.display()
                         )
                     },
@@ -735,7 +721,7 @@ impl GmkApp {
             }
             Err(e) => Message {
                 ok: false,
-                text: tr!("Não deu para alterar os hooks: {error}", error = e),
+                text: tr!("Couldn't change the hooks: {error}", error = e),
             },
         });
         self.refresh_hooks_status();
@@ -767,7 +753,7 @@ impl GmkApp {
             Err(e) => {
                 self.message = Some(Message {
                     ok: false,
-                    text: tr!("Não deu para gravar as animações: {error}", error = e),
+                    text: tr!("Couldn't write the animations: {error}", error = e),
                 });
             }
         }
@@ -806,7 +792,7 @@ fn discord_demo() -> image::RgbImage {
     let mut img = image::RgbImage::from_pixel(240, 135, Rgb([30, 31, 34]));
     crate::font::draw_text(&mut img, 10, 10, "# CALL", 2, Rgb([235, 235, 235]));
     let people = [
-        ("VOCE", [88, 101, 242], true),
+        ("YOU", [88, 101, 242], true),
         ("ANA", [235, 69, 158], false),
         ("LEO", [87, 242, 135], false),
     ];

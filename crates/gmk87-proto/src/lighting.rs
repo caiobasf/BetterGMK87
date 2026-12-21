@@ -58,9 +58,7 @@ impl Lighting {
             || self.brightness > MAX_BRIGHTNESS
             || self.speed > MAX_SPEED
         {
-            return Err(Error::InvalidValue(format!(
-                "luz fora dos limites: {self:?}"
-            )));
+            return Err(Error::InvalidValue(format!("light out of range: {self:?}")));
         }
         Ok(())
     }
@@ -84,7 +82,7 @@ impl Lighting {
         self.check()?;
         if self.effect == PER_KEY {
             return Err(Error::InvalidValue(
-                "cor por tecla precisa do firmware do projeto".into(),
+                "per-key color needs the project firmware".into(),
             ));
         }
         config.set_lighting(
@@ -99,7 +97,7 @@ impl Lighting {
 }
 
 /// Side LED, under Page Down: 3 LEDs (85–87 in the firmware's color frame). Config: 28
-/// mode, 29 brightness, 31 rainbow, 32 color index (`firmware/README.md`, "LED lateral").
+/// mode, 29 brightness, 31 rainbow, 32 color index (`firmware/README.md`, "Side LED").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SideLight {
     /// See [`SIDE_MODES`]; 4 and 5 do not light up and 7 or more freezes the LEDs, so they are
@@ -121,11 +119,11 @@ pub const SIDE_SPECTRUM: u8 = 1;
 
 /// Modes that light up (and off), in interface order.
 pub const SIDE_MODES: [(u8, &str); 5] = [
-    (SIDE_STEADY, "Fixo"),
-    (SIDE_BREATHING, "Respiração"),
-    (SIDE_WAVE, "Onda"),
-    (SIDE_SPECTRUM, "Arco-íris girando"),
-    (SIDE_OFF, "Apagado"),
+    (SIDE_STEADY, "Steady"),
+    (SIDE_BREATHING, "Breathing"),
+    (SIDE_WAVE, "Wave"),
+    (SIDE_SPECTRUM, "Rotating rainbow"),
+    (SIDE_OFF, "Off"),
 ];
 
 const SIDE_SET: u8 = 0x1F;
@@ -146,7 +144,7 @@ impl SideLight {
     fn check(&self) -> Result<()> {
         if !SIDE_MODES.iter().any(|(m, _)| *m == self.mode) || self.brightness > MAX_BRIGHTNESS {
             return Err(Error::InvalidValue(format!(
-                "LED lateral fora dos limites: {self:?}"
+                "side LED out of range: {self:?}"
             )));
         }
         Ok(())
@@ -265,7 +263,7 @@ pub fn apply_via(port: &mut impl ViaPort, l: &Lighting) -> Result<()> {
     l.check()?;
     if l.effect == PER_KEY {
         return Err(Error::InvalidValue(
-            "cor por tecla precisa do firmware do projeto v6".into(),
+            "per-key color needs project firmware v6".into(),
         ));
     }
     for args in [
@@ -284,7 +282,7 @@ pub fn apply_via(port: &mut impl ViaPort, l: &Lighting) -> Result<()> {
 pub fn set_key(port: &mut impl ViaPort, layer: u8, position: u8, code: u16) -> Result<()> {
     if layer > 3 || usize::from(position) * 2 >= LAYER_BYTES {
         return Err(Error::InvalidValue(format!(
-            "tecla {position} da camada {layer}"
+            "key {position} of layer {layer}"
         )));
     }
     let [hi, lo] = code.to_be_bytes();
@@ -308,7 +306,7 @@ fn send(port: &mut impl ViaPort, args: &[u8], key: usize) -> Result<[u8; VIA_PAC
             Ok(r) if r[4] == 0 => return last,
             Ok(_) => {
                 return Err(Error::InvalidValue(
-                    "o teclado recusou o ajuste de luz".into(),
+                    "the keyboard refused the light setting".into(),
                 ))
             }
             Err(Error::Timeout { .. }) => {}

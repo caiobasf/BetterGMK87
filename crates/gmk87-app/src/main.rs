@@ -1,13 +1,13 @@
-//! GMK87 Screen — controls the screen of the Zuoya GMK87 keyboard.
+//! BetterGMK87 — controls the screen of the Zuoya GMK87 keyboard.
 //!
 //! ```text
-//! gmk87-claude [--sim | --sim-ausente] [--background] [--page NAME] [--slot0 FILE] [--slot1 FILE] [-v|-vv]
+//! gmk87-claude [--sim | --sim-absent] [--background] [--page NAME] [--slot0 FILE] [--slot1 FILE] [-v|-vv]
 //! gmk87-claude event <working|waiting|idle>
 //! gmk87-claude hooks [status|install|remove]
 //! gmk87-claude statusline
 //! ```
 //!
-//! - `--sim`: simulated keyboard; `--sim-ausente`: simulated but disconnected until a device is
+//! - `--sim`: simulated keyboard; `--sim-absent`: simulated but disconnected until a device is
 //!   chosen. `--slot0`/`--slot1`: put images in the list right away (nothing is sent without
 //!   confirmation). `--background`: starts with only the tray icon.
 //! - `event`: used by the Claude Code hooks. Notifies the running app (and starts it in the
@@ -95,26 +95,26 @@ fn main() -> eframe::Result {
             let dir = PathBuf::from(args.next().unwrap_or_else(|| ".".into()));
             std::process::exit(match export_animations(&dir) {
                 Ok(()) => {
-                    println!("animações gravadas em {}", dir.display());
+                    println!("animations written to {}", dir.display());
                     0
                 }
                 Err(e) => {
-                    eprintln!("erro: {e}");
+                    eprintln!("error: {e}");
                     1
                 }
             });
         }
-        Some("export-relogio") => {
+        Some("export-clocks") => {
             args.next();
             let from = PathBuf::from(args.next().unwrap_or_default());
-            let out = PathBuf::from(args.next().unwrap_or_else(|| "relogios.png".into()));
+            let out = PathBuf::from(args.next().unwrap_or_else(|| "clocks.png".into()));
             std::process::exit(match export_clock_faces(&from, &out) {
                 Ok(()) => {
-                    println!("prévias gravadas em {}", out.display());
+                    println!("previews written to {}", out.display());
                     0
                 }
                 Err(e) => {
-                    eprintln!("erro: {e}");
+                    eprintln!("error: {e}");
                     1
                 }
             });
@@ -139,14 +139,14 @@ fn main() -> eframe::Result {
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--sim" => simulated = true,
-            "--sim-ausente" => (simulated, absent) = (true, true),
+            "--sim-absent" => (simulated, absent) = (true, true),
             "--background" => background = true,
             "--page" => page = args.next(),
             "-v" => verbose += 1,
             "-vv" => verbose += 2,
             "--slot0" => preload[0] = args.next().map(PathBuf::from),
             "--slot1" => preload[1] = args.next().map(PathBuf::from),
-            other => eprintln!("aviso: argumento ignorado: {other}"),
+            other => eprintln!("warning: ignored argument: {other}"),
         }
     }
     let _guard = logging::init(verbose);
@@ -178,22 +178,22 @@ fn main() -> eframe::Result {
     let owns_pipe = match server {
         Ok(Server::Started) => true,
         Ok(Server::AlreadyRunning) if simulated => {
-            tracing::warn!("outro app já recebe os hooks; o simulado roda sem eles");
+            tracing::warn!("another app already receives the hooks; the simulated one runs without them");
             false
         }
         Ok(Server::AlreadyRunning) => {
-            tracing::info!("o app já está aberto; pedindo para mostrar a janela");
+            tracing::info!("the app is already open; asking it to show the window");
             if !background {
                 let _ = ipc::send(&Message::Show, Duration::from_secs(1));
             }
             return Ok(());
         }
         Err(e) => {
-            tracing::warn!(error = %e, "sem canal para os hooks do Claude Code");
+            tracing::warn!(error = %e, "no channel for the Claude Code hooks");
             false
         }
     };
-    tracing::info!(simulated, background, owns_pipe, "abrindo o app");
+    tracing::info!(simulated, background, owns_pipe, "opening the app");
 
     let settings = AppSettings::load();
     let notify_slot = ctx_slot.clone();
@@ -212,10 +212,10 @@ fn main() -> eframe::Result {
             let _ = tx.send(Request::Shortcut(action));
         })
     } else {
-        Err("outra cópia do app já está usando os atalhos".into())
+        Err("another copy of the app is already using the shortcuts".into())
     };
     if let Err(e) = &hotkeys {
-        tracing::warn!(error = %e, "sem atalhos globais");
+        tracing::warn!(error = %e, "no global shortcuts");
     }
 
     let icon = window_icon();
@@ -226,9 +226,9 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: viewport
             .with_title(if simulated {
-                "GMK87 Screen (simulado)"
+                "BetterGMK87 (simulated)"
             } else {
-                "GMK87 Screen"
+                "BetterGMK87"
             })
             .with_inner_size([1240.0, 880.0])
             .with_min_inner_size([940.0, 620.0])
@@ -239,14 +239,14 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     let result = eframe::run_native(
-        "GMK87 Screen",
+        "BetterGMK87",
         options,
         Box::new(move |cc| {
             let _ = ctx_slot.set(cc.egui_ctx.clone());
             let quit = Arc::new(AtomicBool::new(false));
             let tray = icon.as_ref().and_then(|icon| {
                 tray::create(&cc.egui_ctx, icon, quit.clone())
-                    .map_err(|e| tracing::warn!(error = %e, "sem ícone na bandeja"))
+                    .map_err(|e| tracing::warn!(error = %e, "no tray icon"))
                     .ok()
             });
             Ok(Box::new(app::GmkApp::new(
@@ -266,7 +266,7 @@ fn main() -> eframe::Result {
         }),
     );
     if let Err(e) = &result {
-        tracing::error!(error = %e, "a janela não abriu");
+        tracing::error!(error = %e, "the window did not open");
     }
     result
 }
@@ -276,11 +276,11 @@ fn run_event(state: Option<String>) -> i32 {
     let state: ClaudeState = match state.as_deref().map(str::parse) {
         Some(Ok(s)) => s,
         Some(Err(e)) => {
-            eprintln!("erro: {e}");
+            eprintln!("error: {e}");
             return 1;
         }
         None => {
-            eprintln!("uso: gmk87-claude event <working|waiting|idle>");
+            eprintln!("usage: gmk87-claude event <working|waiting|idle>");
             return 1;
         }
     };
@@ -293,7 +293,7 @@ fn run_event(state: Option<String>) -> i32 {
         Ok(false) => {
             // No app open: start it in the background and retry for a few seconds.
             if let Err(e) = spawn_background() {
-                eprintln!("aviso: não deu para iniciar o app: {e}");
+                eprintln!("warning: could not start the app: {e}");
                 return 0;
             }
             let deadline = Instant::now() + Duration::from_secs(5);
@@ -303,11 +303,11 @@ fn run_event(state: Option<String>) -> i32 {
                     return 0;
                 }
             }
-            eprintln!("aviso: o app não respondeu");
+            eprintln!("warning: the app did not respond");
             0
         }
         Err(e) => {
-            eprintln!("aviso: falha ao falar com o app: {e}");
+            eprintln!("warning: failed to talk to the app: {e}");
             0
         }
     }
@@ -319,29 +319,29 @@ fn run_hooks(action: Option<&str>) -> i32 {
     let result = (|| -> std::io::Result<String> {
         let exe = std::env::current_exe()?;
         let path = hooks::settings_path()
-            .ok_or_else(|| std::io::Error::other("não achei a pasta do usuário"))?;
+            .ok_or_else(|| std::io::Error::other("could not find the user folder"))?;
         let mut settings = hooks::read(&path)?;
         let describe = |s: &serde_json::Value| match hooks::status(s, &exe) {
-            hooks::Status::Missing => "não instalados",
-            hooks::Status::Installed => "instalados",
-            hooks::Status::Outdated => "desatualizados (reinstale)",
+            hooks::Status::Missing => "not installed",
+            hooks::Status::Installed => "installed",
+            hooks::Status::Outdated => "outdated (reinstall)",
         };
         match action.unwrap_or("status") {
             "status" => Ok(format!(
-                "hooks {} em {}",
+                "hooks {} in {}",
                 describe(&settings),
                 path.display()
             )),
             "install" => {
                 if hooks::path_has_spaces(&exe) {
                     return Err(std::io::Error::other(
-                        "o caminho do .exe tem espaço; mova para uma pasta sem espaço",
+                        "the .exe path has a space; move it to a folder without spaces",
                     ));
                 }
                 hooks::install(&mut settings, &exe)?;
                 hooks::write(&path, &settings)?;
                 Ok(format!(
-                    "hooks {} em {} (cópia anterior em settings.json.gmk87-backup)",
+                    "hooks {} in {} (previous copy in settings.json.gmk87-backup)",
                     describe(&settings),
                     path.display()
                 ))
@@ -350,13 +350,13 @@ fn run_hooks(action: Option<&str>) -> i32 {
                 hooks::remove(&mut settings);
                 hooks::write(&path, &settings)?;
                 Ok(format!(
-                    "hooks {} em {}",
+                    "hooks {} in {}",
                     describe(&settings),
                     path.display()
                 ))
             }
             other => Err(std::io::Error::other(format!(
-                "ação desconhecida: {other} (use status, install ou remove)"
+                "unknown action: {other} (use status, install or remove)"
             ))),
         }
     })();
@@ -366,13 +366,13 @@ fn run_hooks(action: Option<&str>) -> i32 {
             0
         }
         Err(e) => {
-            eprintln!("erro: {e}");
+            eprintln!("error: {e}");
             1
         }
     }
 }
 
-/// `gmk87-claude export-relogio SYSTEM.bin OUTPUT.png`: sheet with previews of the keyboard
+/// `gmk87-claude export-clocks SYSTEM.bin OUTPUT.png`: sheet with previews of the keyboard
 /// clock, one row per palette and one column per digit style. Only reads the copy of the
 /// drawings.
 fn export_clock_faces(from: &std::path::Path, out: &std::path::Path) -> anyhow::Result<()> {
@@ -380,7 +380,7 @@ fn export_clock_faces(from: &std::path::Path, out: &std::path::Path) -> anyhow::
     let original = gmk87_proto::system_image::SystemImage::parse(std::fs::read(from)?)?;
     let now = chrono::NaiveDate::from_ymd_opt(2026, 12, 17)
         .and_then(|d| d.and_hms_opt(21, 47, 0))
-        .ok_or_else(|| anyhow::anyhow!("data"))?;
+        .ok_or_else(|| anyhow::anyhow!("date"))?;
     let (cols, rows) = (DigitStyle::ALL.len() as u32, PALETTES.len() as u32);
     let mut sheet =
         image::RgbImage::from_pixel(cols * 244 + 4, rows * 139 + 4, image::Rgb([40, 40, 40]));
@@ -400,7 +400,7 @@ fn export_clock_faces(from: &std::path::Path, out: &std::path::Path) -> anyhow::
 }
 
 /// `gmk87-claude export-anim FOLDER`: writes the Claude mascot scenes as GIFs (and a sheet with
-/// all the frames, `claude-quadros.png`, to review the art).
+/// all the frames, `claude-frames.png`, to review the art).
 fn export_animations(dir: &std::path::Path) -> anyhow::Result<()> {
     use image::RgbImage;
 
@@ -423,7 +423,7 @@ fn export_animations(dir: &std::path::Path) -> anyhow::Result<()> {
         }
     }
     if let Some(sheet) = sheet {
-        sheet.save(dir.join("claude-quadros.png"))?;
+        sheet.save(dir.join("claude-frames.png"))?;
     }
     Ok(())
 }
@@ -437,7 +437,7 @@ fn run_statusline_admin(action: &str) -> i32 {
             "install" => {
                 if hooks::path_has_spaces(&exe) {
                     return Err(std::io::Error::other(
-                        "o caminho do .exe tem espaço; mova para uma pasta sem espaço",
+                        "the .exe path has a space; move it to a folder without spaces",
                     ));
                 }
                 statusline::install_file(&exe)?;
@@ -445,15 +445,15 @@ fn run_statusline_admin(action: &str) -> i32 {
             "remove" => statusline::remove_file()?,
             other => {
                 return Err(std::io::Error::other(format!(
-                    "ação desconhecida: {other} (use status, install ou remove)"
+                    "unknown action: {other} (use status, install or remove)"
                 )))
             }
         }
         Ok(match statusline::file_status(&exe)? {
-            statusline::Status::Missing => "status line: nenhuma".into(),
-            statusline::Status::Other => "status line: de outro programa (não é a do app)".into(),
-            statusline::Status::Installed => "status line: instalada".into(),
-            statusline::Status::Outdated => "status line: desatualizada (reinstale)".into(),
+            statusline::Status::Missing => "status line: none".into(),
+            statusline::Status::Other => "status line: from another program (not the app's)".into(),
+            statusline::Status::Installed => "status line: installed".into(),
+            statusline::Status::Outdated => "status line: outdated (reinstall)".into(),
         })
     })();
     match result {
@@ -462,7 +462,7 @@ fn run_statusline_admin(action: &str) -> i32 {
             0
         }
         Err(e) => {
-            eprintln!("erro: {e}");
+            eprintln!("error: {e}");
             1
         }
     }
@@ -517,7 +517,7 @@ fn window_icon() -> Option<egui::IconData> {
             })
         }
         Err(e) => {
-            tracing::warn!(error = %e, "ícone da janela inválido");
+            tracing::warn!(error = %e, "invalid window icon");
             None
         }
     }

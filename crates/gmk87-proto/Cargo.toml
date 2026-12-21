@@ -1,6 +1,6 @@
 [package]
 name = "gmk87-proto"
-description = "Protocolo USB HID da tela do teclado Zuoya GMK87"
+description = "USB HID protocol for the Zuoya GMK87 keyboard screen"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -19,5 +19,5 @@ hidapi = { version = "2.6.7", default-features = false, features = ["windows-nat
 hidapi = "2.6.7"
 
 [dev-dependencies]
-# The firmware flashing packets are checked against the gravador, tested in the simulator.
-gravador = { path = "../../firmware/ferramentas/gravador" }
+# The firmware flashing packets are checked against the flasher, tested in the simulator.
+flasher = { path = "../../firmware/tools/flasher" }

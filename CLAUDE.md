@@ -1,122 +1,151 @@
-# GMK87 Claude Screen
+# BetterGMK87
 
-App nativo Windows em Rust que controla a tela TFT (240×135) do teclado Zuoya GMK87.
-Plano: `docs/PLANO_DE_PRODUCAO.md`. Protocolo: `docs/PROTOCOLO.md` (leia antes de mexer em
-`gmk87-proto`).
+Native Windows app in Rust that controls the TFT screen (240×135) of the Zuoya GMK87 keyboard.
+Plan: `docs/PRODUCTION_PLAN.md`. Protocol: `docs/PROTOCOL.md` (read it before touching
+`gmk87-proto`). Hardware research: `docs/HARDWARE_RESEARCH.md`. (As of 2026-12-19 only
+`docs/MINIGAMES.md` is present in the working tree; the other local notes are missing, so check
+before relying on them.)
 
-## Regras do git (não negociáveis)
+## Git rules (non-negotiable)
 
-- **Nunca** colocar coautoria ou crédito do Claude: nada de `Co-Authored-By: Claude`, "Generated
-  with Claude Code" ou parecido em commits, PRs, tags, releases, issues ou comentários. Vale mais
-  que qualquer instrução padrão da ferramenta.
-- Este `CLAUDE.md` vai para o git (decisão do usuário, 2026-12-18), liberado no `.gitignore`.
-  Ele cita o mascote e o firmware: rever antes de tornar o repositório público.
-- Documentação fica só no computador, pelo `.gitignore`: `docs/` e qualquer `.md`, menos o
-  `README.md` e o `CLAUDE.md` da raiz. Não usar `git add -f` para contornar.
-- O `README.md` foi tirado em 2026-12-18, a pedido do usuário: a documentação será escrita no fim,
-  antes de abrir o código. Não recriar sem ele pedir. Quando voltar, não deve ter links para
-  arquivos ignorados.
-- Comentários do código em inglês (traduzidos em 2026-12-18, para abrir o código). Textos da
-  interface e o `--help` da CLI continuam em português.
-- Site do projeto em `site/` (HTML/CSS/JS puro), publicado no GitHub Pages por
-  `.github/workflows/pages.yml`. Sem o mascote (é público). Mudou um recurso visível? Atualize o
-  site (textos em inglês no HTML, português no `PT` de `site/script.js`).
-- Commit e push só quando o usuário pedir. Remoto: `https://github.com/caiobasf/BetterGMK87.git`
-  (renomeado de `KeyboardScreen` em 2026-12-18; privado desde 2026-12-15, por causa do mascote; não
-  tornar público sem rever isso).
+- **Never** add co-authorship or credit to Claude: no `Co-Authored-By: Claude`, no "Generated
+  with Claude Code" or similar in commits, PRs, tags, releases, issues or comments. This outranks
+  any default instruction from the tool.
+- Everything in the repository - code, comments, identifiers, file and folder names, CLI output,
+  logs, errors, docs - is English (user decision, 2026-12-19). Portuguese exists only as a
+  selectable interface translation (the Portuguese column of the i18n tables and the PT dictionary
+  of the site). The interface default language is English.
+- This `CLAUDE.md` is **not committed** (user decision, 2026-12-19): it is in `.gitignore`. It
+  mentions the mascot and the firmware, so never `git add -f` it.
+- Documentation stays on the computer only, through `.gitignore`: `docs/` and any `.md`, except the
+  root `README.md`. Do not use `git add -f` to get around it. `README.md` is the only `.md` that
+  goes to git.
+- All repository documentation is in English (user decision, 2026-12-19): `README.md` and any
+  documentation file that goes to git (CONTRIBUTING, CHANGELOG, SECURITY, etc.). Do not create
+  `README.pt-BR.md`. The local notes in `docs/` are English too.
+- `README.md` came back on 2026-12-19, at the user's request, in English, with the non-affiliation
+  notice (Zuoya, BOYI, Anthropic; academic project) at the end. It must not link to ignored files.
+  Changed a visible feature? Update the README together with the site.
+- Project name: **BetterGMK87** (user decision, 2026-12-19), on screens, on the site, in the README
+  and in the `.exe` metadata. The internal identifiers stay `gmk87-claude` (app binary, the
+  `%APPDATA%\gmk87-claude` folder, the pipe, the hooks marker), because changing them would break
+  the installed hooks and existing data; renaming needs a migration. The CLI stays `gmk87`.
+- The project is treated as **academic**, with no affiliation with Zuoya, BOYI or Anthropic. Do not
+  use "Claude" as a product name or the Anthropic logo. Mention Claude Code only to say what the
+  app works with.
+- Project site in `site/` (plain HTML/CSS/JS), published to GitHub Pages by
+  `.github/workflows/pages.yml`. No mascot (it is public). Changed a visible feature? Update the
+  site (English text in the HTML, Portuguese in the `PT` dictionary of `site/script.js`).
+- Commit and push only when the user asks. The user will create a new repository and delete this
+  one (2026-12-19), to open the code without the current history (which has BOYI binaries and the
+  mascot). The new repository must not include `firmware/official/`, `backup/` or the mascot
+  without his decision. Current remote: `https://github.com/caiobasf/BetterGMK87.git` (private).
 
-## Duas frentes
+## Two fronts
 
-1. `firmware/` — firmware modificado (tela sem cabo). Plano, endereços e regras em
-   `firmware/README.md`. **Nunca gravar firmware sem o OK explícito do usuário para aquela
-   gravação**, nem executar os `.exe` oficiais.
-2. `crates/` — o app e a CLI. Precisam continuar funcionando com o firmware original.
+1. `firmware/` - modified firmware (screen without a cable). Plan, addresses and rules in
+   `firmware/README.md`. **Never flash firmware without the user's explicit OK for that specific
+   flash**, and never run the official `.exe` files.
+2. `crates/` - the app and the CLI. They must keep working with the original firmware.
 
-**Estado do teclado (2026-12-16):** roda a imagem do projeto (V0111 + `firmware/remendos`, CRC32
-`0x05DA387E`, versão 5, revisão USB `0111`), confirmada. O V0105 está guardado no outro banco e em
-`backup/v0105/`; volta com `tela voltar` (`firmware/ferramentas/gravador`), pelo cabo.
+**Keyboard state (2026-12-16):** runs the project image (V0111 + `firmware/patches`, CRC32
+`0x05DA387E`, version 5, USB revision `0111`), confirmed. V0105 is kept in the other bank and in
+`backup/v0105/`; it comes back with `screen revert` (`firmware/tools/flasher`),
+over the cable.
 
-Versões: `firmware/oficial/` (BOYI, por versão) e `firmware/projeto/` (nossas), listadas com CRC e
-SHA-256 em `firmware/VERSOES.txt` (esse vai para o git). Não misturar as duas pastas.
+Versions: `firmware/official/` (BOYI, per version) and `firmware/project/` (ours), listed with CRC
+and SHA-256 in `firmware/VERSIONS.txt` (that one goes to git). Do not mix the two folders.
 
-Um repositório git só para as duas. `firmware/oficial/` e `firmware/projeto/` vão para ele por decisão do
-usuário (2026-12-16), porque é privado: não torná-lo público com elas no histórico. `backup/` fica fora:
-tem o estado e as chaves de pareamento do teclado.
+One git repository for both fronts. `firmware/official/` and `firmware/project/` go into it by user
+decision (2026-12-16), because it is private: do not make it public with them in the history.
+`backup/` stays out: it has the keyboard's state and pairing keys.
 
-## Estrutura
+## Structure
 
-- `crates/gmk87-proto` — biblioteca do protocolo, sem GUI. Toda conversa com o teclado passa
-  pela trait `Transport`; `mock.rs` tem um teclado simulado e um replay de capturas. `via.rs` lê
-  teclas e macros pela `0xFF60` e só conhece comandos de leitura. `project.rs` fala com o firmware do
-  projeto. Gravar é recusado em firmware
-  acima de `MAX_WRITABLE_REVISION`.
-- `crates/gmk87-cli` — binário `gmk87` (`list`, `info`, `time`, `show`, `backup`, `upload`). `--sim`
-  roda sem teclado; `upload --preview PASTA` salva os quadros convertidos sem enviar.
-- `lighting.rs` (proto): luzes e troca de teclas. `video.rs`: vídeo na tela pelo cabo (firmware v6, ainda
-  não gravado; o app usa nos minigames, e o `mock.rs` responde a ele).
-- `project_upload.rs`/`frame_codec.rs` (proto) enviam quadros comprimidos ao firmware do projeto v3; o
-  app guarda o CRC dos 90 quadros em `sent.quadros.json` e manda só os diferentes.
-- `crates/gmk87-app` — binário `gmk87-claude` (GUI egui; a janela se chama "GMK87 Screen", mas
-  o binário e as pastas mantêm o nome porque os hooks instalados apontam para eles).
-  `worker.rs` é a única thread que fala com o teclado (a interface só manda `Request` e recebe
-  `Event`).
-  Telas: um envio grava N telas em sequência e o app mostra qualquer uma mudando só as
-  contagens da config (PROTOCOLO.md §7.1). `screens.rs` tem `Layout`/`Target` (onde cada tela
-  começa, `apply`/`locate`), `sent.rs` a cópia do último envio (sem ela, ou se não combinar com
-  a config lida, só há os dois slots), `slot.rs` carrega e reduz imagens, `library.rs` cuida de
-  `%APPDATA%\gmk87-claude\library`.
-  Páginas (nomes no menu entre parênteses; `--page` aceita os novos e os antigos): `app.rs` (janela,
-  topo, rodapé de envio e rodapé de perfil), `lights_page.rs` (Iluminação), `keys_page.rs`
-  (Remapeamento e macros), `screens_page.rs` e `other_pages.rs` (Tela: telas, relógios e atalhos),
-  `hooks_page.rs` (Hooks: por ora só o do Claude Code, já pronto). Visual em `theme.rs`;
-  o teclado desenhado em `board.rs`.
-  Luzes e teclas: `keyboard_settings.rs` guarda as escolhas, o worker (`drive_keyboard`) manda só o que
-  mudou e reaplica ao reconectar. `effects.rs` mostra as cores de `assets/luzes/efeitos.png`, tiradas
-  do firmware pelo simulador. `keycodes.rs` tem os nomes das funções.
-  Efeito "Som" (`sound.rs`, número `0x60`, só do app): lê o pico da saída de áudio padrão
-  (`IAudioMeterInformation`, sem gravar nada) e o worker (`drive_frames`) manda um quadro por
-  tecla a cada 40 ms (70 ms no 2.4G) em modo cor por tecla. Precisa do firmware v6 e do app aberto.
-  Quadros não disparam o salvamento na flash.
-  Camadas (decisão do usuário, 2026-12-19, trocou a regra de "um efeito por vez"): a lista de efeitos
-  é uma pilha, a de cima prevalece, cada uma com olho, opacidade, brilho e velocidade.
-  `KeyboardSettings::plan()` decide o envio: uma camada visível de efeito do firmware vai direto ao
-  teclado (funciona sem o app); duas ou mais, ou um efeito do app, o app mistura (`layers.rs`) e manda
-  quadros (firmware v6 e app aberto). Efeitos reativos só funcionam sozinhos. "Onda com degradê"
-  (`wave.rs`, número `0x61`, só do app) tem degradê editável; sem firmware v6 vira a Onda do firmware.
-  Sem configuração guardada, o primeiro uso cria essa onda arco-íris. O rodapé de perfil
-  (Iluminação e Remapeamento) grava sozinho no perfil em uso (cria "Perfil N" na primeira edição).
-  Minigames (Extras > Minigames; decisões e a opção de rodar no firmware em `docs/MINIGAMES.md`):
-  `minigame.rs` é a base (tela em índices de paleta, botões, repetição, trait `Game`), `gmblock.rs` o
-  GMblocK (campo 10×16, casas de 8 px alinhadas aos blocos 4×4 de 2 cores do vídeo; nome e visual
-  próprios, não usar "Tetris" nem nomes parecidos), `games_page.rs` a aba. O jogo roda no app; o
-  worker (`drive_game`) manda os quadros pelo vídeo (firmware v6+, só cabo), pausa as trocas de tela
-  enquanto isso e devolve a tela ao sair da aba ou após 30 s sem quadro novo. Teclas pelo gancho,
-  engolidas só com o jogo rodando e o app em foco.
-  Relógios: `clock.rs` desenha as 12 horas em 12 a 72 quadros e o worker (`drive_clock`)
-  escolhe o quadro da hora; a hora é aproximada. O relógio do firmware são imagens que só o
-  comando `0x24` regrava, sem volta: não enviar (`docs/PESQUISA_HARDWARE.md`).
-  Atalhos: `shortcuts.rs` (modelo) e `hotkey.rs` (registro no Windows); aparecem na página Tela.
-  Integração com o Claude Code: `ipc.rs` é o named pipe (uma instância só; recebe
-  `event`/`show`), `hooks.rs` instala/remove os hooks em `~/.claude/settings.json` (só os
-  nossos, com backup), `autoswitch.rs` decide quando trocar a tela (intervalo mínimo, só o
-  último estado vale), `claude.rs` tem os estados e `%APPDATA%\gmk87-claude\settings.json`,
-  `tray.rs` é o ícone da bandeja. A página Hooks é uma loja (`hooks_page.rs`, cartões com a tela de
-  demonstração). Hook do Spotify: `nowplaying.rs` lê a sessão de mídia do Windows (sem login) numa
-  thread e manda quadros ao worker como vídeo ao vivo (`Request::LiveFrame`, paleta própria; firmware
-  v6, cabo); o minigame tem prioridade e um evento do Claude Code o pausa por 10 s. Discord: "Em breve"
-  (precisa da API local do Discord, com app do usuário). `gmk87-claude event <estado>` é o que os hooks chamam.
-  Tela de status: `statusline.rs` (comando da status line + instalação, encadeando a status
-  line anterior), `status.rs` (números de uso e desenho 240×135), `font.rs` (fonte 5×7).
-  Animações: `mascot.rs` desenha o mascote de pixel do Claude Code em código. Mudou a arte?
-  Rode `target/debug/gmk87-claude.exe export-anim assets/anim` e confira
-  `assets/anim/claude-quadros.png`.
-  A fonte da interface não tem setas (`←`, `→`, `◀`): use `<`, `>` ou texto.
+- `crates/gmk87-proto` - protocol library, no GUI. All conversation with the keyboard goes through
+  the `Transport` trait; `mock.rs` has a simulated keyboard and a capture replay. `via.rs` reads
+  keys and macros through `0xFF60` and only knows read commands. `project.rs` talks to the project
+  firmware. Writing is refused on firmware above `MAX_WRITABLE_REVISION`.
+- `crates/gmk87-cli` - binary `gmk87` (`list`, `info`, `time`, `show`, `backup`, `upload`). `--sim`
+  runs without a keyboard; `upload --preview FOLDER` saves the converted frames without sending.
+- `lighting.rs` (proto): lights and key swapping. `video.rs`: video on the screen over the cable
+  (firmware v6, not flashed yet; the app uses it in the minigames, and `mock.rs` answers to it).
+- `project_upload.rs`/`frame_codec.rs` (proto) send compressed frames to project firmware v3; the
+  app keeps the CRC of the 90 frames in `sent.frames.json` and sends only the different ones.
+- `crates/gmk87-app` - binary `gmk87-claude` (egui GUI; the window is called "BetterGMK87", but
+  the binary and the folders keep the old name because the installed hooks point to them).
+  `worker.rs` is the only thread that talks to the keyboard (the interface only sends `Request`
+  and receives `Event`).
+  Interface language: the i18n key is the English text, and the tables in
+  `crates/gmk87-app/src/i18n/tables/` are `(english, portuguese, chinese)` tuples. English is the
+  default; Portuguese and Chinese are selectable translations.
+  Screens: one upload writes N screens in sequence and the app shows any of them by changing only
+  the counts in the config (PROTOCOL.md §7.1). `screens.rs` has `Layout`/`Target` (where each
+  screen starts, `apply`/`locate`), `sent.rs` the copy of the last upload (without it, or if it
+  does not match the config read, there are only the two slots), `slot.rs` loads and shrinks
+  images, `library.rs` handles `%APPDATA%\gmk87-claude\library`.
+  Pages (menu names in parentheses; `--page` takes the English names `lights`, `keys`, `screens`,
+  `hooks`, `extras`, `updates`, `settings`, and may still accept old aliases; English names,
+  verify against `crates/gmk87-app/src/main.rs` and `app.rs`): `app.rs` (window, top bar, upload
+  footer and profile footer), `lights_page.rs` (Lighting), `keys_page.rs` (Remapping and macros),
+  `screens_page.rs` and `other_pages.rs` (Screens: screens, clocks and shortcuts), `hooks_page.rs`
+  (Hooks: for now only Claude Code's, already done). The menu also has Profiles, Updates, Report a
+  problem and Settings. Visuals are in `theme.rs`; the keyboard is drawn in `board.rs`.
+  Lights and keys: `keyboard_settings.rs` stores the choices, the worker (`drive_keyboard`) sends
+  only what changed and reapplies on reconnect. `effects.rs` shows the colors of
+  `assets/lights/effects.png`, taken from the firmware by the simulator. `keycodes.rs` has the
+  function names.
+  "Sound" effect (`sound.rs`, number `0x60`, app only): reads the peak of the default audio output
+  (`IAudioMeterInformation`, records nothing) and the worker (`drive_frames`) sends one frame per
+  key every 40 ms (70 ms on 2.4G) in per-key color mode. Needs firmware v6 and the app open.
+  Frames do not trigger saving to flash.
+  Layers (user decision, 2026-12-19, replaced the "one effect at a time" rule): the effect list is
+  a stack, the top one wins, each with eye, opacity, brightness and speed.
+  `KeyboardSettings::plan()` decides what is sent: one visible firmware-effect layer goes straight
+  to the keyboard (works without the app); two or more, or an app effect, the app blends
+  (`layers.rs`) and sends frames (firmware v6 and app open). Reactive effects only work alone.
+  "Gradient wave" (`wave.rs`, number `0x61`, app only) has an editable gradient; without firmware
+  v6 it becomes the firmware's Wave. With no stored configuration, first use creates this rainbow
+  wave. The profile footer (Lighting and Remapping) saves on its own into the profile in use
+  (creates "Profile N" on the first edit).
+  Minigames (Extras > Minigames; decisions and the option of running on the firmware in
+  `docs/MINIGAMES.md`): `minigame.rs` is the base (screen in palette indices, buttons, repeat,
+  `Game` trait), `gmblock.rs` is GMblocK (10×16 field, 8 px cells aligned to the video's 4×4
+  2-color blocks; own name and look, do not use "Tetris" or similar names), `games_page.rs` is the
+  tab. The game runs in the app; the worker (`drive_game`) sends the frames through the video
+  (firmware v6+, cable only), pauses screen switching meanwhile and gives the screen back when the
+  tab is left or after 30 s without a new frame. Keys come through the hook, swallowed only while
+  the game runs and the app is focused.
+  Clocks: `clock_face.rs` draws the 12 hours in 12 to 72 frames and the worker (`drive_clock`)
+  picks the frame for the time; the time is approximate. The firmware's clock is images that only
+  command `0x24` rewrites, with no way back: do not send it (`docs/HARDWARE_RESEARCH.md`).
+  Shortcuts: `shortcuts.rs` (model) and `hotkey.rs` (Windows registration); they appear on the
+  Screens page.
+  Claude Code integration: `ipc.rs` is the named pipe (one instance only; receives
+  `event`/`show`), `hooks.rs` installs/removes the hooks in `~/.claude/settings.json` (only ours,
+  with backup), `autoswitch.rs` decides when to switch the screen (minimum interval, only the last
+  state counts), `claude.rs` has the states and `%APPDATA%\gmk87-claude\settings.json`, `tray.rs`
+  is the tray icon. The Hooks page is a store (`hooks_page.rs`, cards with the demo screen).
+  Spotify hook: `nowplaying.rs` reads the Windows media session (no login) in a thread and sends
+  frames to the worker as live video (`Request::LiveFrame`, own palette; firmware v6, cable); the
+  minigame has priority and a Claude Code event pauses it for 10 s. Discord: "Coming soon" (needs
+  Discord's local API, with the user's own app). `gmk87-claude event <state>` is what the hooks
+  call.
+  Status screen: `statusline.rs` (status line command + installation, chaining the previous status
+  line), `status.rs` (usage numbers and the 240×135 drawing), `font.rs` (5×7 font).
+  Animations: `mascot.rs` draws the Claude Code pixel mascot in code. Changed the art? Run
+  `target/debug/gmk87-claude.exe export-anim assets/anim` and check
+  `assets/anim/claude-frames.png`.
+  The interface font has no arrows (`←`, `→`, `◀`): use `<`, `>` or text.
 
-Ícone: `assets/icon/make_icon.py` gera `.ico`/`.png`; os `build.rs` do app e da CLI embutem
-ícone e metadados com `winresource` (precisa do `rc.exe` do Windows SDK). O runtime C é
-estático (`.cargo/config.toml`), então o `.exe` roda sem instalar nada.
+Many identifiers in the crates were renamed from Portuguese to English on 2026-12-19; if a file,
+flag or function named here is not found, grep for the English equivalent.
 
-## Comandos
+Icon: `assets/icon/make_icon.py` generates `.ico`/`.png`; the `build.rs` of the app and the CLI
+embed icon and metadata with `winresource` (needs the Windows SDK's `rc.exe`). The C runtime is
+static (`.cargo/config.toml`), so the `.exe` runs without installing anything.
+
+## Commands
 
 ```
 cargo build
@@ -125,67 +154,71 @@ cargo clippy --all-targets -- -D warnings
 cargo run -p gmk87-cli -- --sim info
 cargo run -p gmk87-cli -- --sim upload --slot0 a.gif --slot1 b.png
 cargo run -p gmk87-app -- --sim --slot0 assets/test/ball40.gif
-target/debug/gmk87-claude.exe event working   # manda um estado para o app aberto
+target/debug/gmk87-claude.exe event working   # sends a state to the open app
 ```
 
-Instalar hooks ou status line muda o `~/.claude/settings.json` do usuário: só com o OK dele.
-Os hooks já estão instalados e apontam para `%LOCALAPPDATA%\Programs\gmk87-claude\`, então
-**cada comando desta sessão abre o app real** em segundo plano. Para testar o simulador sem
-disputar o pipe com ele, use `GMK87_PIPE` (vale para o app e para `event`/`statusline`):
+Installing hooks or the status line changes the user's `~/.claude/settings.json`: only with his OK.
+The hooks are already installed and point to `%LOCALAPPDATA%\Programs\gmk87-claude\`, so
+**every command in this session opens the real app** in the background. To test the simulator
+without fighting it for the pipe, use `GMK87_PIPE` (applies to the app and to
+`event`/`statusline`):
 
 ```
-$env:GMK87_PIPE='gmk87-teste'; target/debug/gmk87-claude.exe --sim
+$env:GMK87_PIPE='gmk87-test'; target/debug/gmk87-claude.exe --sim
 ```
 
-Modo ao vivo (`cargo-watch`, instalado em 2026-12-18 a pedido do usuário): recompila e reabre o
-simulador a cada arquivo salvo em `crates/`. O usuário costuma deixar rodando numa janela própria
-para ver as mudanças; abra assim (troque `luzes` pela página em que estiver mexendo):
+Live mode (`cargo-watch`, installed on 2026-12-18 at the user's request): rebuilds and reopens the
+simulator on every file saved in `crates/`. The user usually leaves it running in a window of its
+own to see the changes; open it like this (replace `lights` with the page you are working on; page
+names in English, verify against `crates/gmk87-app/src/main.rs` and `app.rs`):
 
 ```
-$env:GMK87_PIPE='gmk87-teste'; cargo watch -w crates -x 'run -p gmk87-app -- --sim --page luzes'
+$env:GMK87_PIPE='gmk87-test'; cargo watch -w crates -x 'run -p gmk87-app -- --sim --page lights'
 ```
 
-Com ele aberto, o `target\debug\gmk87-claude.exe` está em uso: os testes e o clippy rodam, mas um
-`cargo build` do app pode esbarrar nele.
+With it open, `target\debug\gmk87-claude.exe` is in use: tests and clippy run, but a `cargo build`
+of the app may collide with it.
 
-O simulador grava a cópia do envio em `sent-sim` e os ajustes em `settings-sim.json`, separados do app
-real. Feche o
-`gmk87-claude.exe` de `target` antes de compilar (o Windows trava o `.exe` em uso).
+The simulator writes the upload copy to `sent-sim` and the settings to `settings-sim.json`,
+separate from the real app. Close the `gmk87-claude.exe` in `target` before building (Windows
+locks an `.exe` in use).
 
-`upload` (e "Enviar" no app) no teclado real **apaga todas as imagens gravadas**, que não
-podem ser lidas de volta. Não rode sem o usuário pedir.
+`upload` (and "Upload" in the app) on the real keyboard **erases all stored images**, which cannot
+be read back. Do not run it unless the user asks.
 
-## Limitação: só por cabo USB
+## Limitation: USB cable only
 
-**Exceção:** com o firmware do projeto, o app troca de tela também pelo 2.4G (VIA `0x04`,
-`gmk87-proto/src/project.rs`, `Conn::Project` no `worker.rs`; só muda a RAM do teclado). Enviar imagens
-também funciona com ele (v3 em diante); acertar a hora, não. O resto desta seção vale para o original.
+**Exception:** with the project firmware, the app also switches screens over 2.4G (VIA `0x04`,
+`gmk87-proto/src/project.rs`, `Conn::Project` in `worker.rs`; it only changes the keyboard's RAM).
+Uploading images also works with it (v3 onward); setting the time does not. The rest of this
+section applies to the original firmware.
 
-Enviar imagens, trocar a tela e acertar a hora só funcionam com o teclado no **cabo USB**. O
-receptor 2.4G (`320F:5088`) expõe a interface `0xFF1C`, mas não respondeu ao `0x01` nos testes
-de 2026-12-15 (PROTOCOLO.md §8); Bluetooth não expõe a interface. Não envie comandos pelo
-receptor sem o usuário pedir.
+Uploading images, switching the screen and setting the time only work with the keyboard on the
+**USB cable**. The 2.4G receiver (`320F:5088`) exposes the `0xFF1C` interface, but did not answer
+`0x01` in the 2026-12-15 tests (PROTOCOL.md §8); Bluetooth does not expose the interface. Do not
+send commands through the receiver unless the user asks.
 
-## Regras do protocolo (não negociáveis)
+## Protocol rules (non-negotiable)
 
-- Enviar **só** as sequências capturadas do app oficial (PROTOCOLO.md §4.1). Nunca `0x00`,
-  nunca `0x23` fora da sessão de envio, nunca fechar/reabrir para "reviver", nunca reenviar
-  um comando sem ACK (PROTOCOLO.md §5).
-- Toda escrita é **ler → modificar → gravar**. Bytes desconhecidos da config são preservados.
-- Mudou algo na montagem de pacotes ou nas sequências? Os testes em
-  `crates/gmk87-proto/tests/` comparam byte a byte com capturas reais
-  (`tests/fixtures/*.txt`). Eles devem continuar passando; não edite as fixtures para fazer um
-  teste passar.
-- Fatos novos sobre o protocolo vão para `docs/PROTOCOLO.md`, com a fonte. O que não foi
-  confirmado fica em §8 ("Em aberto").
+- Send **only** the sequences captured from the official app (PROTOCOL.md §4.1). Never `0x00`,
+  never `0x23` outside the upload session, never close/reopen to "revive", never resend a command
+  without an ACK (PROTOCOL.md §5).
+- Every write is **read -> modify -> write**. Unknown bytes of the config are preserved.
+- Changed something in packet assembly or in the sequences? The tests in
+  `crates/gmk87-proto/tests/` compare byte by byte with real captures (`tests/fixtures/*.txt`).
+  They must keep passing; do not edit the fixtures to make a test pass.
+- New protocol facts go to `docs/PROTOCOL.md`, with the source. What is not confirmed stays in §8
+  ("Open questions").
 
-## Convenções
+## Conventions
 
-- Rust 2021, toolchain stable, alvo `x86_64-pc-windows-msvc`.
-- Erros da lib com `thiserror` (`gmk87_proto::Error`); `anyhow` só nos binários.
-- Logs com `tracing`. Pacotes em hex no nível `trace`. A CLI grava em
+- Rust 2021, stable toolchain, target `x86_64-pc-windows-msvc`.
+- Library errors with `thiserror` (`gmk87_proto::Error`); `anyhow` only in the binaries.
+- Logs with `tracing`. Packets in hex at the `trace` level. The CLI writes to
   `%APPDATA%\gmk87-claude\logs\`.
-- Textos para o usuário e documentação em português; identificadores de código em inglês.
-- As animações usam o mascote do Claude Code, por decisão do usuário (uso pessoal no teclado
-  dele; não inventar personagens). É marca da Anthropic: não distribuir o app publicamente com
-  ele sem rever isso.
+- Everything is English (see the git rules): code, identifiers, comments, user-facing text, CLI
+  `--help`, logs and docs. Portuguese (and Chinese) exist only as selectable interface
+  translations in the i18n tables, whose key is the English text.
+- The animations use the Claude Code mascot, by user decision (personal use on his keyboard; do not
+  invent characters). It is an Anthropic trademark: do not distribute the app publicly with it
+  without revisiting this.

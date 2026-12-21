@@ -51,48 +51,48 @@ pub enum Origin {
     Unknown,
 }
 
-/// Known versions, by CRC32 (`firmware/VERSOES.txt`).
+/// Known versions, by CRC32 (`firmware/VERSIONS.txt`).
 const KNOWN: [(u32, &str, Origin); 12] = [
-    (0x7A1B_C5FC, "V0105 (fábrica)", Origin::Factory),
-    (0xB890_4DD7, "V0111 (fábrica)", Origin::Factory),
-    (0x5DCC_7862, "projeto v1", Origin::Project),
-    (0x350F_4A91, "projeto v1b", Origin::Project),
-    (0xD1D7_DE5F, "projeto v2", Origin::Project),
-    (0x1FFD_DDED, "projeto v3", Origin::Project),
-    (0x1F14_9D6A, "projeto v4", Origin::Project),
-    (0x05DA_387E, "projeto v5", Origin::Project),
-    (0x5E68_635B, "projeto v6", Origin::Project),
-    (0x47C1_53FA, "projeto v7", Origin::Project),
-    (0x2EE7_8D02, "projeto v8", Origin::Project),
-    (0x9A0F_F193, "projeto v9", Origin::Project),
+    (0x7A1B_C5FC, "V0105 (factory)", Origin::Factory),
+    (0xB890_4DD7, "V0111 (factory)", Origin::Factory),
+    (0x5DCC_7862, "project v1", Origin::Project),
+    (0x350F_4A91, "project v1b", Origin::Project),
+    (0xD1D7_DE5F, "project v2", Origin::Project),
+    (0x1FFD_DDED, "project v3", Origin::Project),
+    (0x1F14_9D6A, "project v4", Origin::Project),
+    (0x05DA_387E, "project v5", Origin::Project),
+    (0x5E68_635B, "project v6", Origin::Project),
+    (0x47C1_53FA, "project v7", Origin::Project),
+    (0x2EE7_8D02, "project v8", Origin::Project),
+    (0x9A0F_F193, "project v9", Origin::Project),
 ];
 
 /// Name and origin of a firmware by CRC32.
 pub fn identify_firmware(crc: u32) -> (String, Origin) {
     KNOWN.iter().find(|(c, ..)| *c == crc).map_or_else(
-        || (format!("desconhecido {crc:08X}"), Origin::Unknown),
+        || (format!("unknown {crc:08X}"), Origin::Unknown),
         |(_, name, origin)| ((*name).to_string(), *origin),
     )
 }
 
 /// Checks the internals of a GMK87 firmware image and returns its CRC32 (the same one the
-/// official updater and the `gravador` use).
+/// official updater and the `flasher` use).
 pub fn check_image(img: &[u8]) -> Result<u32> {
     if !(0x1_0000..=0x3_0000).contains(&img.len()) || img.len() % 16 != 4 {
         return Err(Error::InvalidValue(format!(
-            "imagem de firmware com tamanho inesperado: {:#x}",
+            "firmware image with unexpected size: {:#x}",
             img.len()
         )));
     }
     let word = |i: usize| u32::from_le_bytes([img[i], img[i + 1], img[i + 2], img[i + 3]]);
     if &img[0x20..0x24] != b"KNLT" || word(0x18) as usize != img.len() {
         return Err(Error::InvalidValue(
-            "não é uma imagem de firmware deste teclado".into(),
+            "not a firmware image for this keyboard".into(),
         ));
     }
     let crc = checksum(&img[..img.len() - 4]);
     if crc != word(img.len() - 4) {
-        return Err(Error::Checksum("CRC32 da imagem de firmware".into()));
+        return Err(Error::Checksum("CRC32 of the firmware image".into()));
     }
     Ok(crc)
 }
@@ -142,7 +142,7 @@ pub fn read_flash(
     mut progress: impl FnMut(usize),
 ) -> Result<Vec<u8>> {
     if start + len > FLASH_LEN {
-        return Err(Error::InvalidValue("leitura além da flash".into()));
+        return Err(Error::InvalidValue("read past the end of the flash".into()));
     }
     let mut out = Vec::with_capacity(len);
     while out.len() < len {
@@ -164,14 +164,14 @@ fn image_request(port: &mut impl ViaPort, args: [u8; 4]) -> Result<[u8; VIA_PACK
             2 => std::thread::sleep(std::time::Duration::from_millis(2)),
             s => {
                 return Err(Error::InvalidValue(format!(
-                    "o teclado recusou a leitura 0x{:02x} ({s})",
+                    "the keyboard refused read 0x{:02x} ({s})",
                     args[1]
                 )))
             }
         }
     }
     Err(Error::InvalidValue(
-        "a memória de imagens do teclado ficou ocupada".into(),
+        "the keyboard's image memory stayed busy".into(),
     ))
 }
 
@@ -210,11 +210,11 @@ fn image_chunk(
         }
         debug!(
             start,
-            attempt, "trecho da memória de imagens não conferiu; de novo"
+            attempt, "image memory span did not verify; trying again"
         );
     }
     Err(Error::Checksum(format!(
-        "trecho {start:#x} da memória de imagens"
+        "span {start:#x} of the image memory"
     )))
 }
 
@@ -227,7 +227,7 @@ pub fn read_images(
 ) -> Result<Vec<u8>> {
     if !range.start.is_multiple_of(IMAGE_UNIT) {
         return Err(Error::InvalidValue(
-            "começo fora de um bloco de 4 KB".into(),
+            "start is not on a 4 KB block boundary".into(),
         ));
     }
     image_request(port, [COMMAND, 0x10, 0, 0])?;
@@ -264,7 +264,7 @@ mod tests {
 
     #[test]
     fn real_project_images_pass_the_check() {
-        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../firmware/projeto");
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../firmware/project");
         let Ok(list) = std::fs::read_dir(dir) else {
             return;
         };
