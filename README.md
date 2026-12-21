@@ -40,6 +40,7 @@ before flashing anything.
 - [Getting started](#getting-started)
 - [Using the app](#using-the-app)
 - [Updates and versions](#updates-and-versions)
+- [Resource usage](#resource-usage)
 - [Command-line tool](#command-line-tool)
 - [Claude Code integration](#claude-code-integration)
 - [Modified firmware](#modified-firmware)
@@ -160,6 +161,36 @@ The app can tell you when a newer release exists:
 - It is the only network access the app makes. Turn it off in **Settings > Check for app updates
   once a day**.
 - The keyboard firmware has its own version numbers (v1, v2, ...) and is checked separately.
+
+## Resource usage
+
+A customization tool should not weigh on your computer, so the app was measured while idle. These are
+the numbers for the published v0.1.0 `.exe`, sampled every second for 2.5 minutes after a 20 second
+warm-up, on Windows 11 with 12 logical processors:
+
+| Situation | CPU (one core) | CPU (whole PC) | Memory | Network, disk |
+| --- | --- | --- | --- | --- |
+| In the tray, window hidden | 7% | 0.6% | 130 MB | none |
+| In the tray, with a Claude Code event every 10 s | 7% | 0.6% | 119 MB | none, 0.06 KB/s written |
+| Window open on the Lighting page, untouched | 21% | 1.7% | 121 MB | none |
+| A copy in daily use, with a real keyboard | 6% | 0.5% | 95 MB | none, 0.04 KB/s written |
+
+How to read it:
+
+- "One core" is a percentage of a single CPU core; "whole PC" divides that by the 12 logical
+  processors. Peaks over a one-second window stayed under 40% of one core.
+- Memory is the average working set (never above 132 MB in these runs). About 60-100 MB of it is
+  private to the app, and the rest is shared system libraries.
+- The window costs more than the tray because the Lighting page redraws the keyboard preview about 30
+  times per second. Close the window (it goes to the tray) and it drops back to the first row.
+- The app opens no network connection while idle. The only network access is the optional update check
+  (one request a day, see above).
+- The first three rows used the built-in simulator, so they do not include the cost of polling a real
+  keyboard over USB. The last row does.
+- Not measured: the sound-reactive lighting effect, the minigame and the Spotify screen. They send
+  frames to the keyboard continuously and use more CPU while they run.
+
+To measure it yourself, run `tools\measure_usage.ps1 -Exe path\to\gmk87-claude.exe -Out results.json`.
 
 ## Command-line tool
 
