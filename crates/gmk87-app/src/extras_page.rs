@@ -1,9 +1,4 @@
 //! "Extras" page: key test, typing test and minigames (`games_page.rs`).
-//!
-//! Key test: with the page open, each pressed key shows as sunken in the drawing. With
-//! "Test keyboard", keys already tested turn green in the drawing and, with the
-//! project firmware that lights keys one by one (v6 onward), on the keyboard too. Once all are
-//! tested, the drawing and the keyboard play a rainbow and the lights return to what they were.
 
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
@@ -16,7 +11,6 @@ use crate::i18n::t;
 use crate::worker::Conn;
 use crate::{board, keycodes, keyhook, theme, tr};
 
-/// Tabs of the "Extras" page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExtrasTab {
     KeyTest,
@@ -24,9 +18,8 @@ pub enum ExtrasTab {
     Games,
 }
 
-/// How long the end-of-test rainbow lasts.
 const CELEBRATION: Duration = Duration::from_secs(5);
-/// "Wave" effect, in rainbow, for the end of the test on the keyboard.
+/// Firmware "Wave" effect, used for the end-of-test rainbow.
 const WAVE: u8 = 1;
 /// Color of untested and tested keys, on the keyboard.
 const UNTESTED: [u8; 3] = [40, 40, 40];
@@ -82,7 +75,6 @@ fn testable() -> impl Iterator<Item = u8> {
         .filter(|&p| p != board::FN && p != board::KNOB)
 }
 
-/// Rainbow moving from left to right.
 fn rainbow(x: f32, t: f32) -> Color32 {
     let h = (x / board::WIDTH_KEYS - t * 0.6).rem_euclid(1.0);
     let c = egui::ecolor::Hsva::new(h, 1.0, 1.0, 1.0);
@@ -90,11 +82,8 @@ fn rainbow(x: f32, t: f32) -> Color32 {
 }
 
 impl GmkApp {
-    /// Installs the keyboard hook only while the test tab is open; on leaving, removes it and
-    /// restores the lights.
     pub fn sync_key_hook(&mut self, ctx: &egui::Context) {
-        // Every page with the drawn keyboard shows the pressed keys and the knob turning; the
-        // minigames read their keys through it too.
+        // Pages with the drawn keyboard show pressed keys and the knob; minigames read keys here.
         let extras = self.page == crate::app::Page::Extras;
         let games = extras && self.extras_tab == ExtrasTab::Games;
         if games && self.key_test.started.is_some() {
@@ -120,8 +109,8 @@ impl GmkApp {
                 self.stop_key_test();
             }
         }
-        // Waiting for the key to be pressed: the computer must not act on it (Win, Alt+Tab...).
-        // A running minigame too (Esc pauses it, and then the keys are free again).
+        // Swallowed so the computer does not act on them (Win, Alt+Tab...): while remapping waits
+        // for a key and while a minigame runs (Esc pauses it and frees the keys).
         let swallow = self.key_test.hooked
             && ((!self.key_test.testing() && self.waiting_for_target())
                 || (games && self.arcade.wants_keys()));
@@ -163,7 +152,6 @@ impl GmkApp {
                     )
                 })
         });
-        // The hook sees each key before the window does: a second with nothing is enough.
         let silent = k
             .heard_at
             .is_some_and(|t| now.duration_since(t) > HOOK_SILENCE);
@@ -176,7 +164,6 @@ impl GmkApp {
         }
     }
 
-    /// The drawn knob turns smoothly to the real knob's angle.
     fn turn_knob(&mut self, ctx: &egui::Context) {
         let now = Instant::now();
         let dt = self
@@ -194,7 +181,6 @@ impl GmkApp {
         }
     }
 
-    /// Black or white, for the drawn keyboard.
     pub fn board_color_picker(&mut self, ui: &mut egui::Ui) {
         use crate::board::BoardColor;
         let layout = egui::Layout::right_to_left(egui::Align::Center);
@@ -214,8 +200,7 @@ impl GmkApp {
         });
     }
 
-    /// Pressed keys become drawing positions, by the function each key has now (a remapped
-    /// key shows up in the right place).
+    /// Uses each key's current function, so a remapped key shows in the right place.
     fn position_of(&self, hid: u16) -> Option<u8> {
         board::keys()
             .iter()
@@ -228,7 +213,6 @@ impl GmkApp {
             match e.hid {
                 KNOB_UP | KNOB_DOWN if e.down => {
                     let i = if e.hid == KNOB_UP { 1 } else { 2 };
-                    // One knob step: 15 degrees.
                     let step = 15f32.to_radians();
                     self.key_test.knob_target += if e.hid == KNOB_UP { step } else { -step };
                     if self.key_test.testing() {
@@ -281,7 +265,6 @@ impl GmkApp {
         }
     }
 
-    /// Can the keyboard light key by key over this connection?
     pub fn per_key_live(&self) -> bool {
         matches!(
             self.conn,
@@ -290,7 +273,7 @@ impl GmkApp {
     }
 
     fn start_key_test(&mut self) {
-        // The keyboard lights become the app's, so they can be restored at the end.
+        // The lights become the app's, so they can be restored at the end.
         self.settings.keyboard.lights_set = true;
         self.key_test.started = Some(Instant::now());
         self.key_test.finished = None;
@@ -359,11 +342,9 @@ impl GmkApp {
     }
 
     fn key_test_page(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        // Test lights on the keyboard: sent only when they change.
         let want = self.test_lights();
         if want != self.keyboard_override {
             if want.is_none() && self.key_test.finished.is_some() {
-                // End of the rainbow: back to normal.
                 self.key_test.started = None;
             }
             self.keyboard_override = want;
@@ -398,7 +379,6 @@ impl GmkApp {
         self.board_color_picker(ui);
         ui.add_space(4.0);
 
-        // The drawing: tested keys in green; at the end, a rainbow.
         let now = ctx.input(|i| i.time) as f32;
         let celebrating = self
             .key_test
@@ -452,7 +432,6 @@ impl GmkApp {
         }
         ui.add_space(12.0);
 
-        // Progress and the last key.
         theme::card().show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {

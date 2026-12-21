@@ -1,10 +1,5 @@
-//! "Minigames" tab of the Extras page: GMblocK, played with the real keyboard and shown on its
-//! screen (and mirrored in the window).
-//!
-//! The game runs here, in the window thread: the keys come from the keyboard hook
-//! (`keyhook.rs`), which swallows them while the game runs with the app in focus; each frame
-//! goes to the worker, which sends it through the video (`worker::drive_game`). The video only
-//! opens when the first game starts, and closes when the tab is left.
+//! "Minigames" tab of the Extras page: GMblocK on the keyboard screen, mirrored in the window.
+//! Keys come from the keyboard hook (`keyhook.rs`); frames go out via `worker::drive_game`.
 
 use std::time::Instant;
 
@@ -20,13 +15,10 @@ use crate::minigame::{self, Button, Canvas, Controls, Game, Glow, Phase, Rng};
 use crate::worker::{Conn, GameScreen, Request};
 use crate::{board, keyhook, theme, tr};
 
-/// What is kept between runs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GameSettings {
-    /// Best GMblocK score.
     pub gmblock_best: u32,
-    /// Light the keyboard along with the game.
     pub lights: bool,
 }
 
@@ -39,7 +31,6 @@ impl Default for GameSettings {
     }
 }
 
-/// The game in progress and what was already sent.
 pub struct Arcade {
     game: Gmblock,
     controls: Controls,
@@ -49,11 +40,9 @@ pub struct Arcade {
     texture: Option<egui::TextureHandle>,
     /// The video was asked for (a game started on this visit to the tab).
     open: bool,
-    /// Where the worker says the game is showing.
     pub screen: Option<GameScreen>,
     /// Lights sent for the game (`None`: the user's own).
     glow: Option<Glow>,
-    /// The end of this game was already checked against the record.
     scored: bool,
 }
 
@@ -74,7 +63,7 @@ impl Default for Arcade {
 }
 
 impl Arcade {
-    /// The game takes the keys (Windows does not get them, with the app in focus).
+    /// The game takes the keys: Windows does not get them while the app has focus.
     pub fn wants_keys(&self) -> bool {
         self.game.phase() == Phase::Playing
     }
@@ -85,7 +74,6 @@ impl GmkApp {
         self.page == Page::Extras && self.extras_tab == ExtrasTab::Games
     }
 
-    /// Keys from the hook, while the tab is open.
     pub fn game_keys(&mut self) {
         let now = Instant::now();
         for e in keyhook::drain() {
@@ -100,8 +88,7 @@ impl GmkApp {
         }
     }
 
-    /// Runs every frame: advances the game, sends what changed and gives the screen and the
-    /// lights back when the tab is left.
+    /// Per frame: advances, sends what changed, gives screen and lights back when the tab is left.
     pub fn sync_game(&mut self, ctx: &egui::Context) {
         let now = Instant::now();
         if !self.on_games_tab() || !self.keyboard_ready() {
@@ -157,7 +144,6 @@ impl GmkApp {
         }
     }
 
-    /// At the end of a game, a better score becomes the record.
     fn check_record(&mut self) {
         let a = &mut self.arcade;
         if a.game.phase() != Phase::Over {
@@ -175,7 +161,6 @@ impl GmkApp {
         }
     }
 
-    /// Lights of the game: the game's keys in one color, the rest in another.
     fn sync_game_lights(&mut self, now: Instant) {
         let want = (self.arcade.open && self.settings.games.lights && self.per_key_live())
             .then(|| self.arcade.game.glow(now));
@@ -253,7 +238,6 @@ impl GmkApp {
         }
     }
 
-    /// The keyboard screen, enlarged.
     fn game_screen(&mut self, ui: &mut egui::Ui, width: f32) {
         let size = Vec2::new(
             width,
@@ -273,7 +257,6 @@ impl GmkApp {
         });
     }
 
-    /// Where it shows, the buttons, the record and the controls.
     fn game_panel(&mut self, ui: &mut egui::Ui) {
         let now = Instant::now();
         let phase = self.arcade.game.phase();
@@ -374,7 +357,6 @@ impl GmkApp {
         }
     }
 
-    /// Whether the game is on the keyboard's screen, and why not.
     fn where_it_shows(&self, ui: &mut egui::Ui) {
         if let Some(GameScreen::Failed(e)) = &self.arcade.screen {
             ui.colored_label(

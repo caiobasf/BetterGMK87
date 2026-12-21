@@ -1,10 +1,5 @@
-//! The keyboard's own clock, customized: starts from the copy of the stock graphics
-//! (`backup/original-artwork/system_000000.bin`), swaps the palette of every graphic and, if
-//! the user wants, redraws the digits. Sizes stay the same as the originals, so the firmware
-//! keeps composing the screen the same way.
-//!
-//! The result is a new copy of pages 0–3. Writing it to the keyboard depends on the project
-//! firmware (the stock `0x24` command is forbidden in the app).
+//! The keyboard's own clock: recolors the copy of the stock graphics and optionally redraws the
+//! digits at the original sizes. Writing needs the project firmware (stock `0x24` is forbidden).
 
 use std::path::PathBuf;
 
@@ -16,7 +11,6 @@ use serde::{Deserialize, Serialize};
 use crate::font;
 use crate::i18n::t;
 
-/// Colors of the stock graphics.
 const ORIGINAL: Palette = Palette {
     background: [0, 117, 148],
     foreground: [197, 255, 246],
@@ -24,8 +18,7 @@ const ORIGINAL: Palette = Palette {
     detail: [205, 206, 164],
 };
 
-/// Where the clock graphics sit in the copy (header offset). Checked against the copy taken
-/// from the real keyboard (`docs/HARDWARE_RESEARCH.md`).
+/// Offsets of the clock graphics in the copy (header offset), checked against a real keyboard.
 mod map {
     pub const BACKGROUND: usize = 0x00000;
     /// Connection icons (2.4G, BT1–3, cable, empty), 88×32 in the corner.
@@ -48,8 +41,7 @@ mod map {
     pub const SMALL_STEP: usize = 0x308;
 }
 
-/// Where the firmware places each digit, added to the graphic's x (estimated from the colon's
-/// position; verify on the keyboard).
+/// x added to the graphic for each digit slot; estimated from the colon (verify on the keyboard).
 const HOUR_SLOTS: [i32; 4] = [0, 32, 80, 112];
 const DAY_SLOTS: [i32; 2] = [0, 16];
 
@@ -59,7 +51,6 @@ pub struct Palette {
     pub foreground: Rgb,
     /// AM/PM and battery.
     pub accent: Rgb,
-    /// Background decorations.
     pub detail: Rgb,
 }
 
@@ -130,18 +121,13 @@ pub const PALETTES: [(&str, Palette); 8] = [
     ),
 ];
 
-/// Digit drawing style.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum DigitStyle {
     #[default]
     Original,
-    /// Only the outline of the originals.
     Outline,
-    /// The originals with a shadow in the accent color.
     Shadow,
-    /// Seven segments, like a digital clock.
     Segments,
-    /// Large pixels, the status screen's font.
     Pixel,
 }
 
@@ -165,13 +151,12 @@ impl DigitStyle {
     }
 }
 
-/// What the user picked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ClockFace {
     pub palette: Palette,
     pub digits: DigitStyle,
-    /// Keeps the line, the square and the small dashes of the background.
+    /// Keeps the background's line, square and dashes.
     pub decor: bool,
 }
 
@@ -185,14 +170,13 @@ impl Default for ClockFace {
     }
 }
 
-/// Where the app keeps the copy of the stock graphics.
 pub fn original_path() -> PathBuf {
     crate::claude::app_dir()
         .join("clock")
         .join("system_original.bin")
 }
 
-/// Where earlier versions kept it (`relogio\sistema_original.bin`); still read if present.
+/// Earlier versions' location (`relogio\sistema_original.bin`); still read if present.
 fn legacy_original_path() -> PathBuf {
     crate::claude::app_dir()
         .join("relogio")
@@ -206,7 +190,6 @@ pub fn load_original() -> Option<SystemImage> {
     SystemImage::parse(bytes).ok()
 }
 
-/// Reads a copy picked by the user and stores it for next time.
 pub fn import_original(from: &std::path::Path) -> Result<SystemImage, String> {
     let bytes = std::fs::read(from).map_err(|e| e.to_string())?;
     let img = SystemImage::parse(bytes.clone()).map_err(|e| e.to_string())?;
@@ -228,7 +211,7 @@ fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
     })
 }
 
-/// Position of `c` along the line `a`→`b` (0 to 1) and its distance from that line.
+/// Position of `c` along `a`→`b` (0 to 1) and its distance from that line.
 fn along(c: Rgb, a: Rgb, b: Rgb) -> (f32, f32) {
     let v: [f32; 3] = std::array::from_fn(|i| f32::from(b[i]) - f32::from(a[i]));
     let w: [f32; 3] = std::array::from_fn(|i| f32::from(c[i]) - f32::from(a[i]));
@@ -241,7 +224,7 @@ fn along(c: Rgb, a: Rgb, b: Rgb) -> (f32, f32) {
     (t, d)
 }
 
-/// New color of a pixel: each original color (and the edge blends) maps to the new palette's.
+/// Maps each original color, and the blends on edges, to the new palette.
 fn recolor(c: Rgb, to: &Palette) -> Rgb {
     let from = ORIGINAL;
     let lines = [
@@ -258,12 +241,11 @@ fn recolor(c: Rgb, to: &Palette) -> Rgb {
         .min_by(|a, b| a.0.total_cmp(&b.0));
     match best {
         Some((d, t, n)) if d < 48.0 => mix(to.background, n, t),
-        // Colors outside the palette (the low battery, in red) are kept.
+        // Colors outside the palette (the red low battery) are kept.
         _ => c,
     }
 }
 
-/// Mask (0 to 1) of the light part of an original graphic.
 fn ink(img: &SystemImage, d: &Drawing) -> Vec<f32> {
     let mut out = Vec::with_capacity(usize::from(d.width) * usize::from(d.height));
     for y in 0..d.height {
@@ -275,7 +257,7 @@ fn ink(img: &SystemImage, d: &Drawing) -> Vec<f32> {
     out
 }
 
-/// Paints by the coverage of `inside`, with 4×4 samples per pixel.
+/// Coverage 0 to 1 of `inside`, from 4×4 samples per pixel.
 fn coverage(w: u16, h: u16, inside: impl Fn(f32, f32) -> bool) -> Vec<f32> {
     const SS: u16 = 4;
     let mut out = Vec::with_capacity(usize::from(w) * usize::from(h));
@@ -295,7 +277,7 @@ fn coverage(w: u16, h: u16, inside: impl Fn(f32, f32) -> bool) -> Vec<f32> {
     out
 }
 
-/// Lit segments of each digit: a, b, c, d, e, f, g.
+/// Lit segments per digit, as bits a..g.
 const SEGMENTS: [u8; 10] = [
     0b1111110, 0b0110000, 0b1101101, 0b1111001, 0b0110011, 0b1011011, 0b1011111, 0b1110000,
     0b1111111, 0b1111011,
@@ -303,14 +285,13 @@ const SEGMENTS: [u8; 10] = [
 
 fn segments(digit: usize, w: u16, h: u16) -> Vec<f32> {
     let (w, h) = (f32::from(w), f32::from(h));
-    // On the small digits, thicker bars so they don't vanish.
+    // Thicker bars on the small digits so they don't vanish.
     let t = if w < 24.0 { w * 0.24 } else { w * 0.19 };
     let m = w * 0.1;
     let (l, r) = (m, w - m);
     let (top, mid, bottom) = (h * 0.07, h / 2.0, h * 0.93);
     let gap = t * 0.25;
     let on = SEGMENTS[digit];
-    // Each segment: a bar with beveled ends.
     let horizontal = |y: f32| {
         move |px: f32, py: f32| {
             let dy = (py - y).abs();
@@ -376,7 +357,6 @@ fn outline(mask: &[f32], w: u16, h: u16) -> Vec<f32> {
     out
 }
 
-/// Pixels of a digit (large or small) in the chosen style.
 fn digit_pixels(
     img: &SystemImage,
     d: &Drawing,
@@ -462,7 +442,6 @@ pub fn build(original: &SystemImage, face: &ClockFace) -> SystemImage {
     img
 }
 
-/// How the keyboard should show the time `now`, for the preview.
 pub fn preview(img: &SystemImage, now: NaiveDateTime) -> RgbImage {
     let mut out = RgbImage::new(240, 135);
     let mut put = |offset: usize, dx: i32| {
@@ -530,7 +509,6 @@ mod tests {
         assert_eq!(recolor(ORIGINAL.background, &p), p.background);
         assert_eq!(recolor(ORIGINAL.foreground, &p), p.foreground);
         assert_eq!(recolor(ORIGINAL.accent, &p), p.accent);
-        // Anti-aliased edge: halfway.
         let half = mix(ORIGINAL.background, ORIGINAL.foreground, 0.5);
         let n = recolor(half, &p);
         assert!(n[0] > 100 && n[0] < 160, "{n:?}");
@@ -542,7 +520,6 @@ mod tests {
         let eight = segments(8, 32, 56);
         let lit = |m: &[f32]| m.iter().filter(|&&v| v > 0.5).count();
         assert!(lit(&eight) > lit(&one) * 2);
-        // The "1" does not light the left side.
         assert!(one[30 * 32 + 4] < 0.1);
     }
 }

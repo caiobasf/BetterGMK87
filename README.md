@@ -1,4 +1,21 @@
-# BetterGMK87
+<h1 align="center">BetterGMK87</h1>
+
+<p align="center">
+  <b>RGB, keys, macros and a 240×135 screen for the Zuoya GMK87, in one portable Rust app.</b>
+</p>
+
+<p align="center">
+  <img alt="version" src="https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fcaiobasf%2FBetterGMK87%2Fmain%2FCargo.toml&query=%24.workspace.package.version&label=version&color=blue">
+  <a href="LICENSE"><img alt="license MIT" src="https://img.shields.io/badge/license-MIT-green"></a>
+  <a href="https://github.com/caiobasf/BetterGMK87/commits/main"><img alt="last commit" src="https://img.shields.io/github/last-commit/caiobasf/BetterGMK87?label=last%20commit"></a>
+  <a href="CONTRIBUTING.md"><img alt="contributions welcome" src="https://img.shields.io/badge/contributions-welcome-brightgreen"></a>
+</p>
+
+<p align="center">
+  <img alt="Rust" src="https://img.shields.io/badge/Rust-stable-orange?logo=rust">
+  <img alt="platform Windows" src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6">
+  <img alt="LANG" src="https://img.shields.io/badge/LANG-EN%20%7C%20PT%20%7C%20中文-blueviolet">
+</p>
 
 An independent, open-source Windows app for the **Zuoya GMK87** keyboard: RGB lighting, key remapping,
 macros and a 240×135 TFT screen that does a lot more than show two GIFs. It is one portable `.exe`
@@ -22,12 +39,15 @@ before flashing anything.
 - [Requirements](#requirements)
 - [Getting started](#getting-started)
 - [Using the app](#using-the-app)
+- [Updates and versions](#updates-and-versions)
 - [Command-line tool](#command-line-tool)
 - [Claude Code integration](#claude-code-integration)
 - [Modified firmware](#modified-firmware)
 - [Safety notes](#safety-notes)
 - [Project layout](#project-layout)
 - [Development](#development)
+- [Contributing](#contributing)
+- [License](#license)
 - [Disclaimer](#disclaimer)
 
 ## Features
@@ -44,6 +64,8 @@ before flashing anything.
 - **Clocks.** Restyle the keyboard's clock with new palettes and digit styles, and sync its time with the PC.
 - **Hotkeys and tray.** Global shortcuts for next screen, previous screen or a specific one. The app
   lives in the system tray.
+- **Update notice.** Once a day the app asks GitHub for the latest release and, if yours is older,
+  shows an optional notice on the **Updates** page. See [Updates and versions](#updates-and-versions).
 - **Claude Code integration.** Hooks that show on the screen when Claude Code is working, waiting for you
   or idle, and a usage screen with context and rate-limit bars. A Spotify hook shows the song playing.
 - **Extras.** A key tester, a typing test with WPM and records, GMblocK (a falling-blocks minigame
@@ -111,7 +133,8 @@ The window has these pages:
 - **Screen.** Screens, clocks and shortcuts. Add your images, arrange them and press *Send*.
 - **Hooks.** A small store of integrations. Today: Claude Code and Spotify.
 - **Extras.** Key tester, typing test and the GMblocK minigame.
-- **Updates.** The firmware on the keyboard and the project firmware wizard.
+- **Updates.** The firmware on the keyboard, the project firmware wizard, and a notice when a newer
+  app release exists.
 - **Report a problem.** Collects the information to attach to a bug report.
 - **Settings.** Language and theme.
 
@@ -120,6 +143,23 @@ them back. Keep your source files. Changing which screen is shown does not uploa
 
 Settings, the image library and logs live in `%APPDATA%\gmk87-claude\`. Everything else the app does
 is read, modify, then write: bytes it does not know about are kept as they were.
+
+## Updates and versions
+
+Releases are published on the repository's Releases page, numbered with
+[semantic versioning](https://semver.org): `MAJOR.MINOR.PATCH`. While the first number is `0` the
+project is in **beta** and anything may change between minor versions. Versions with a suffix
+(`0.2.0-beta.1`, `1.0.0-rc.1`) are tests and are marked as pre-releases.
+
+The app can tell you when a newer release exists:
+
+- Once a day it asks GitHub for the latest release. Nothing about you or your keyboard is sent
+  (only a request with the app name), and **nothing is downloaded or installed**: the notice on the
+  **Updates** page has a *Download* button that opens the release page, and a *Dismiss* button.
+- Pre-releases are ignored, so testers of a beta are not nagged about an older final version.
+- It is the only network access the app makes. Turn it off in **Settings > Check for app updates
+  once a day**.
+- The keyboard firmware has its own version numbers (v1, v2, ...) and is checked separately.
 
 ## Command-line tool
 
@@ -209,8 +249,23 @@ cargo run -p gmk87-app -- --sim
 Tests in `crates/gmk87-proto/tests/` compare the generated packets with real captures in
 `tests/fixtures/`. They must keep passing, and the fixtures are not edited to make a test pass.
 
-Contribution guidelines, the versioning scheme and the license will be added to the repository before
-its first release.
+## Contributing
+
+Contributions are welcome: bug reports, hardware findings, translations, docs and code. You do not
+need a keyboard, because everything runs against the simulator.
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) first. It covers how to set up, the protocol and safety rules
+(only captured command sequences, read-modify-write, fixtures are never edited to make a test pass),
+code style, translations and how to open a pull request. Use the issue forms to report a bug, suggest
+a feature or share a hardware finding.
+
+## License
+
+The code in this repository is released under the [MIT license](LICENSE).
+
+That does not cover the manufacturer's firmware images stored under `firmware/official/`, or images
+derived from them. Those belong to their owners and are kept only for verification and for building
+the project image.
 
 ## Disclaimer
 

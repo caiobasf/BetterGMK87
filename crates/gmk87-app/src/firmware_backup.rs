@@ -1,12 +1,5 @@
-//! Keyboard backups, stored on the computer before any risky write: the whole flash (both
-//! firmware banks, the config, the key mappings and the pairings), each firmware found in the
-//! banks and the system graphics (background and clock).
-//!
-//! Each backup lives in a folder with a `manifest.json` holding the CRC32 of each file; a
-//! backup only counts as valid ("verified") if its files still match it. The factory firmware is
-//! identified by CRC, not by name: each keyboard may have shipped with a different version.
-//!
-//! The flash holds the keyboard's pairing keys: the backup is for this computer only.
+//! Backups on this computer (they hold the pairing keys), made before any risky write: flash,
+//! firmware images and system graphics, verified against a CRC32 manifest.
 
 use std::path::{Path, PathBuf};
 
@@ -16,13 +9,12 @@ use gmk87_proto::system_image::SYSTEM_LEN;
 use serde::{Deserialize, Serialize};
 
 pub const MANIFEST: &str = "manifest.json";
-/// Name of the manifest in backups made before the English rename; still read, never written.
+/// Pre-rename manifest name; still read, never written.
 const LEGACY_MANIFEST: &str = "manifesto.json";
 const FLASH_FILE: &str = "flash_1mb.bin";
 const SYSTEM_FILE: &str = "system_000000.bin";
 
-/// Backups folder. Backups made by earlier versions lived in `firmware\copias`; that folder is
-/// renamed once, with everything inside it.
+/// Renames the pre-rename `firmware\copias` folder once.
 pub fn root() -> PathBuf {
     let firmware = crate::claude::app_dir().join("firmware");
     let root = firmware.join("backups");
@@ -56,13 +48,12 @@ pub struct FileEntry {
     pub crc32: String,
 }
 
-/// The `manifest.json` of a backup (`manifesto.json`, with Portuguese field names, in backups
-/// made by earlier versions: the aliases read them).
+/// The aliases read the Portuguese field names of earlier backups.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Manifest {
     #[serde(alias = "feita_em")]
     pub made_at: String,
-    /// "read from the keyboard" or "imported from FOLDER" (older backups have it in Portuguese).
+    /// "read from the keyboard" or "imported from FOLDER".
     #[serde(alias = "origem")]
     pub origin: String,
     #[serde(alias = "revisao_usb")]
@@ -74,7 +65,6 @@ pub struct Manifest {
     pub system: Option<FileEntry>,
 }
 
-/// A backup found on disk, already verified.
 #[derive(Debug, Clone)]
 pub struct Backup {
     pub dir: PathBuf,
@@ -105,7 +95,6 @@ fn crc_text(data: &[u8]) -> String {
     format!("{:08X}", checksum(data))
 }
 
-/// What was read from the keyboard (or found in a folder), before becoming a backup.
 #[derive(Default)]
 pub struct Contents {
     pub flash: Option<Vec<u8>>,
@@ -199,7 +188,6 @@ fn save_in(root: &Path, contents: &Contents, origin: &str) -> Result<PathBuf, St
     Ok(dir)
 }
 
-/// Checks a backup's files against the manifest.
 pub fn verify(dir: &Path, m: &Manifest) -> Result<(), String> {
     let check = |name: &str, crc: &str, len: Option<usize>| -> Result<(), String> {
         let data = std::fs::read(dir.join(name)).map_err(|e| format!("{name}: {e}"))?;
@@ -254,8 +242,7 @@ fn list_in(root: &Path) -> Vec<Backup> {
     out
 }
 
-/// Gathers whatever is useful in a folder (for example the project's `backup\v0105` and
-/// `backup\original-artwork`): the flash, whole firmware images and the system graphics.
+/// Collects flash, firmware images and system graphics from a folder (e.g. `backup\v0105`).
 pub fn scan_folder(dir: &Path) -> Result<Contents, String> {
     let mut c = Contents::default();
     let list = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -353,7 +340,7 @@ mod tests {
         }
     }
 
-    /// Backups made before the English rename (Portuguese field names, `manifesto.json`) still load.
+    /// Backups with Portuguese field names and `manifesto.json` still load.
     #[test]
     fn legacy_manifest_still_loads() {
         let old = r#"{

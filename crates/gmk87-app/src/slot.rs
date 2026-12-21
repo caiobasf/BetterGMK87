@@ -12,10 +12,9 @@ use gmk87_proto::{Animation, Fit, Framing, Source};
 /// Result of a background load: the animation and how many frames the original has.
 type Loaded = Result<(Animation, usize), String>;
 
-/// Where the original frames come from, so they can be reframed.
 pub enum Origin {
     File(PathBuf),
-    /// No file (from a previous upload): the 240×135 frames from before the first edit.
+    /// From a previous upload: the 240×135 frames from before the first edit.
     Frames(Arc<Source>),
 }
 
@@ -27,16 +26,15 @@ pub struct Slot {
     framing: Framing,
     /// Clip of the original that goes to the keyboard (`None`: all of it).
     range: Option<Range<usize>>,
-    /// Frames of the original, before clipping.
     raw_frames: usize,
     /// Chosen frames, already at 240×135.
     source: Option<Animation>,
     pending: Option<Receiver<Loaded>>,
     error: Option<String>,
-    /// Frames that are actually sent (after reduction) and their textures.
+    /// Frames actually sent (after reduction), and their textures.
     effective: Option<Animation>,
     textures: Vec<egui::TextureHandle>,
-    /// Frame limit used to build `effective` (to know when to rebuild it).
+    /// Frame limit `effective` was built for.
     built_for: Option<usize>,
 }
 
@@ -58,7 +56,6 @@ impl Slot {
         self.source.as_ref().map_or(1, Animation::len)
     }
 
-    /// Frames of the original, before cutting the clip.
     pub fn raw_frames(&self) -> usize {
         self.raw_frames.max(self.source_frames())
     }
@@ -71,7 +68,6 @@ impl Slot {
         self.framing
     }
 
-    /// Chosen clip of the original.
     pub fn range(&self) -> Range<usize> {
         self.range.clone().unwrap_or(0..self.raw_frames())
     }
@@ -81,7 +77,6 @@ impl Slot {
         !self.framing.is_plain() || self.range.is_some()
     }
 
-    /// Where the editor gets the original frames from.
     pub fn origin(&self) -> Option<Origin> {
         match (&self.path, &self.base) {
             (Some(path), _) => Some(Origin::File(path.clone())),
@@ -90,7 +85,7 @@ impl Slot {
         }
     }
 
-    /// Starts loading a file on another thread, with no edits.
+    /// Loads on another thread, with no edits.
     pub fn load(&mut self, path: PathBuf, fit: Fit, ctx: &egui::Context) {
         self.framing = Framing::fit(fit);
         self.range = None;
@@ -117,7 +112,7 @@ impl Slot {
         }
     }
 
-    /// Applies a framing and a clip, starting from the original frames already loaded.
+    /// Applies a framing and a clip to the original frames already loaded.
     pub fn apply(
         &mut self,
         source: Arc<Source>,
@@ -136,7 +131,6 @@ impl Slot {
         });
     }
 
-    /// Rebuilds the animation from the file or the base, with the stored edit.
     fn rebuild(&mut self, ctx: &egui::Context) {
         let (framing, range) = (self.framing, self.range.clone());
         match self.origin() {
@@ -167,7 +161,6 @@ impl Slot {
         self.error = None;
     }
 
-    /// Receives the load result, if it has arrived.
     pub fn poll(&mut self) {
         let Some(rx) = &self.pending else {
             return;

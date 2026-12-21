@@ -1,8 +1,5 @@
-//! "Spotify" hook: the song playing in the Spotify app, read from the Windows media session (no
-//! login: Windows shares what the player reports), drawn on the keyboard screen with the cover,
-//! the title, the artist and the playback line. It goes as live video (project firmware v6, over
-//! the cable, app open): a thread reads the session once a second and hands each frame to the
-//! worker, which gives the minigame priority and steps aside for a Claude Code event.
+//! Spotify hook: reads the Windows media session (no login) and sends the song as live video
+//! frames to the worker. Needs firmware v6 over the cable.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
@@ -15,7 +12,6 @@ use image::{imageops, Rgb, RgbImage};
 use crate::font;
 use crate::worker::Request;
 
-/// Size of the live screen (the video's).
 pub const W: u32 = video::WIDTH as u32;
 pub const H: u32 = video::HEIGHT as u32;
 
@@ -25,7 +21,6 @@ const WHITE: Rgb<u8> = Rgb([240, 240, 240]);
 const GRAY: Rgb<u8> = Rgb([160, 160, 160]);
 const TRACK: Rgb<u8> = Rgb([70, 70, 70]);
 
-/// What is playing.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NowPlaying {
     pub title: String,
@@ -36,16 +31,14 @@ pub struct NowPlaying {
     pub playing: bool,
 }
 
-/// What the reading thread and the window share.
+/// Shared by the reading thread and the window.
 #[derive(Default)]
 pub struct Shared {
-    /// The hook is on (the user added it in the store).
     pub enabled: AtomicBool,
-    /// The latest reading (`None`: Spotify closed or nothing playing).
+    /// `None`: Spotify closed or nothing playing.
     pub now: Mutex<Option<NowPlaying>>,
 }
 
-/// Starts the thread that reads the media session and feeds the worker.
 pub fn spawn(tx: Sender<Request>, enabled: bool) -> Arc<Shared> {
     let shared = Arc::new(Shared::default());
     shared.enabled.store(enabled, Ordering::Relaxed);
@@ -90,8 +83,7 @@ fn run(shared: &Shared, tx: &Sender<Request>) {
     }
 }
 
-/// The screen: cover on the left, "Spotify", title and artist on the right, and the playback
-/// line with the times at the bottom.
+/// Cover on the left, title and artist on the right, playback line at the bottom.
 pub fn render(n: &NowPlaying) -> RgbImage {
     let mut img = RgbImage::from_pixel(W, H, BG);
     let side = 84;
@@ -140,7 +132,6 @@ pub fn render(n: &NowPlaying) -> RgbImage {
         font::draw_text(&mut img, x, y + 4, &line, 1, GRAY);
         y += 10;
     }
-    // Playback line.
     let (left, right, bar_y) = (8, W as i32 - 8, H as i32 - 14);
     let total = n.duration.as_secs_f32().max(1.0);
     let done = (n.position.as_secs_f32() / total).clamp(0.0, 1.0);
@@ -155,7 +146,7 @@ pub fn render(n: &NowPlaying) -> RgbImage {
     img
 }
 
-/// A song as an example, for the store's demo; the line moves with `t` (seconds).
+/// Demo song for the store; the playback line moves with `t` (seconds).
 pub fn sample(t: f64) -> NowPlaying {
     let cover = RgbImage::from_fn(64, 64, |x, y| {
         Rgb([
@@ -175,14 +166,12 @@ pub fn sample(t: f64) -> NowPlaying {
     }
 }
 
-/// "m:ss".
 fn clock(d: Duration) -> String {
     let s = d.as_secs();
     format!("{}:{:02}", s / 60, s % 60)
 }
 
-/// Breaks `text` into at most `max` lines of `width` pixels; the last one ends in "..." when it
-/// does not fit.
+/// At most `max` lines of `width` pixels; a cut line ends in "...".
 fn wrap(text: &str, width: i32, scale: u32, max: usize) -> Vec<String> {
     let fits = |s: &str| font::text_width(s, scale) as i32 <= width;
     let mut lines: Vec<String> = Vec::new();
@@ -225,10 +214,9 @@ fn fill(img: &mut RgbImage, x: i32, y: i32, w: u32, h: u32, c: Rgb<u8>) {
     }
 }
 
-/// Levels per channel of the live palette: a 6×7×6 color cube, then four grays.
+/// Live palette: a 6×7×6 color cube, then four grays.
 const LEVELS: [u32; 3] = [6, 7, 6];
 
-/// The palette of the live screen: any picture, like an album cover, keeps its colors.
 pub fn palette() -> [[u8; 3]; 256] {
     let mut p = [[0u8; 3]; 256];
     let level = |i: u32, n: u32| (i * 255 / (n - 1)) as u8;
@@ -251,7 +239,6 @@ pub fn palette() -> [[u8; 3]; 256] {
     p
 }
 
-/// The picture as indices of [`palette`].
 pub fn indices(img: &RgbImage) -> Vec<u8> {
     let step = |v: u8, n: u32| (u32::from(v) * (n - 1) + 127) / 255;
     img.pixels()
@@ -266,12 +253,11 @@ pub fn indices(img: &RgbImage) -> Vec<u8> {
         .collect()
 }
 
-/// The Windows media session, kept between readings.
 #[derive(Default)]
 struct Session {
     #[cfg(windows)]
     manager: Option<windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager>,
-    /// Cover of the current song (decoding it every second would be a waste).
+    /// Cached: decoding the cover every second is wasteful.
     cover: Option<(String, Arc<RgbImage>)>,
     com: bool,
 }
@@ -282,7 +268,6 @@ impl Session {
         None
     }
 
-    /// The Spotify session, if open.
     #[cfg(windows)]
     fn read(&mut self) -> Option<NowPlaying> {
         use windows::Media::Control::{
@@ -355,7 +340,6 @@ impl Session {
     }
 }
 
-/// Reads the cover the player shared.
 #[cfg(windows)]
 fn thumbnail(r: &windows::Storage::Streams::IRandomAccessStreamReference) -> Option<RgbImage> {
     use windows::Storage::Streams::DataReader;

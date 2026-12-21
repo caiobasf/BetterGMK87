@@ -1,7 +1,7 @@
 //! Translations: main window, sidebar, settings, report a problem, profiles, tray.
 
 pub const TABLE: &[(&str, &str, &str)] = &[
-    // ---- operation names (used by t_dyn; the English texts are compared in the code)
+    // ---- operation names (looked up with t_dyn)
     ("Upload", "Envio", "上传"),
     ("Firmware flash", "Gravação do firmware", "固件刷写"),
     ("Confirm firmware", "Confirmar firmware", "确认固件"),

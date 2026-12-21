@@ -1,20 +1,11 @@
-//! Animations with the Claude Code pixel mascot (M7), drawn in code.
-//!
-//! The mascot follows the Claude Code design: a rectangular orange body, two tall eyes
-//! cut out of the body, a small arm on each side and four little legs. Each "pixel" of the
-//! original drawing has the proportions of half a terminal character: 1 wide by 2 tall.
-//!
-//! - hammering (16 frames, slot 0): two hammer strikes on an anvil, with sparks;
-//! - idle (16 frames, slot 1): breathes, blinks and moves its arms, with sparkles around.
-//!
-//! The mascot belongs to Anthropic: here it is for personal use on the user's own keyboard
-//! (their decision).
+//! Claude Code pixel mascot animations, drawn in code: hammering (slot 0) and idle (slot 1),
+//! 16 frames each. The mascot is Anthropic's: personal use only (user decision).
 
 use std::f32::consts::TAU;
 
 use image::{Rgb, RgbImage};
 
-/// Delay chosen for the scenes (the keyboard uses a single one for both slots).
+/// One delay for both slots: the keyboard has a single value.
 pub const DELAY_MS: u16 = 100;
 
 const W: u32 = 240;
@@ -37,9 +28,7 @@ const CREAM: Rgb<u8> = Rgb([0xf0, 0xee, 0xe6]);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scene {
-    /// Working: hammers the anvil.
     Hammering,
-    /// Finished or waiting for you: still, but alive.
     Idle,
 }
 
@@ -50,7 +39,6 @@ impl Scene {
         16
     }
 
-    /// File name when exporting.
     pub fn file_name(self) -> &'static str {
         match self {
             Scene::Hammering => "claude-hammering.gif",
@@ -72,7 +60,6 @@ impl Scene {
         img
     }
 
-    /// Writes the scene as an animated GIF (looping), with the [`DELAY_MS`] delay.
     pub fn write_gif(self, path: &std::path::Path) -> image::ImageResult<()> {
         use image::codecs::gif::{GifEncoder, Repeat};
         use image::{Delay, DynamicImage, Frame};
@@ -94,10 +81,9 @@ impl Scene {
 // Both scenes fit in the keyboard's frames.
 const _: () = assert!(16 + 16 <= gmk87_proto::MAX_TOTAL_FRAMES);
 
-// ---------------------------------------------------------------------------------------------
 // Basic drawing
 
-/// Filled, half-open rectangle: `[x, x+w) × [y, y+h)`, clipped at the screen edges.
+/// Half-open `[x, x+w) × [y, y+h)`, clipped at the screen edges.
 fn rect(img: &mut RgbImage, x: i32, y: i32, w: i32, h: i32, color: Rgb<u8>) {
     for py in y.max(0)..(y + h).min(H as i32) {
         for px in x.max(0)..(x + w).min(W as i32) {
@@ -106,7 +92,6 @@ fn rect(img: &mut RgbImage, x: i32, y: i32, w: i32, h: i32, color: Rgb<u8>) {
     }
 }
 
-/// Blends `color` over the pixel with coverage `alpha` (0..1).
 fn blend(img: &mut RgbImage, x: u32, y: u32, color: [f32; 3], alpha: f32) {
     let p = img.get_pixel_mut(x, y);
     for k in 0..3 {
@@ -114,7 +99,7 @@ fn blend(img: &mut RgbImage, x: u32, y: u32, color: [f32; 3], alpha: f32) {
     }
 }
 
-/// Convex polygon with soft edges (4×4 samples per pixel).
+/// Convex only; edges antialiased with 4×4 samples per pixel.
 fn polygon(img: &mut RgbImage, pts: &[(f32, f32)], color: [f32; 3]) {
     let inside = |x: f32, y: f32| {
         let mut sign = 0.0f32;
@@ -200,7 +185,6 @@ fn oriented_rect(
     );
 }
 
-/// Flattened ellipse (shadow on the ground).
 fn ellipse(img: &mut RgbImage, cx: f32, cy: f32, rx: f32, ry: f32, color: [f32; 3]) {
     for y in (cy - ry).floor().max(0.0) as u32..(cy + ry).ceil().min(H as f32) as u32 {
         for x in (cx - rx).floor().max(0.0) as u32..(cx + rx).ceil().min(W as f32) as u32 {
@@ -214,7 +198,6 @@ fn ellipse(img: &mut RgbImage, cx: f32, cy: f32, rx: f32, ry: f32, color: [f32; 
     }
 }
 
-/// Thick pixel line (sparks).
 fn line(img: &mut RgbImage, from: (f32, f32), to: (f32, f32), color: Rgb<u8>) {
     let steps = ((to.0 - from.0).abs().max((to.1 - from.1).abs()).ceil() as i32).max(1);
     for s in 0..=steps {
@@ -225,7 +208,7 @@ fn line(img: &mut RgbImage, from: (f32, f32), to: (f32, f32), color: Rgb<u8>) {
     }
 }
 
-/// 4-point sparkle (`size` 0 = off).
+/// `size` 0 draws nothing.
 fn twinkle(img: &mut RgbImage, x: i32, y: i32, size: i32) {
     if size == 0 {
         return;
@@ -235,7 +218,6 @@ fn twinkle(img: &mut RgbImage, x: i32, y: i32, size: i32) {
     rect(img, x - 1, y - 1, 3, 3, CREAM);
 }
 
-// ---------------------------------------------------------------------------------------------
 // The mascot
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -245,16 +227,13 @@ enum Eyes {
     Closed,
 }
 
-/// Position and pose. The drawing grid has columns of `u` px and rows of `2u` px: body in
-/// columns 3..=14 and rows 0..=3, eyes at (5, 1) and (12, 1), arms on row 2 (columns 1–2 and
-/// 15–16), legs on row 4 (columns 4, 6, 11 and 13).
+/// Position and pose on a grid of `u` px columns, `2u` px rows (CODE_NOTES_APP_UI.md, "mascot.rs").
 #[derive(Debug, Clone, Copy)]
 struct Pose {
-    /// Top-left corner of the grid (column 0, row 0).
     ox: i32,
     oy: i32,
     u: i32,
-    /// Shifts body, eyes and arms (negative = up; the legs stretch down to the ground).
+    /// Shifts body, eyes and arms (negative = up); the legs stretch to the ground.
     lift: i32,
     eyes: Eyes,
     left_arm: i32,
@@ -270,7 +249,6 @@ impl Pose {
         self.oy + self.lift
     }
 
-    /// Tip of the right arm, where the hand holding the hammer sits.
     fn right_hand(&self) -> (f32, f32) {
         let u = self.u as f32;
         (
@@ -287,17 +265,13 @@ impl Pose {
 fn mascot(img: &mut RgbImage, p: &Pose) {
     let u = p.u;
     let top = p.body_top();
-    // Legs: from the bottom of the body to the ground.
     for col in [4, 6, 11, 13] {
         let y = top + 8 * u;
         rect(img, p.ox + col * u, y, u, p.ground() - y, ORANGE);
     }
-    // Body.
     rect(img, p.ox + 3 * u, top, 12 * u, 8 * u, ORANGE);
-    // Arms.
     arm(img, p, false);
     arm(img, p, true);
-    // Eyes: tall cutouts in the body.
     for col in [5, 12] {
         let x = p.ox + col * u;
         let (y, h) = match p.eyes {
@@ -326,11 +300,9 @@ fn arm(img: &mut RgbImage, p: &Pose, right: bool) {
     );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Hammering
 
-/// One hammer strike in 8 frames: handle angle (degrees; 0 = pointing right, negative =
-/// up), how much the body rises and whether it is the impact frame.
+/// One strike in 8 frames: handle angle (degrees; 0 = right, negative = up), body rise, impact.
 const SWING: [(f32, i32, bool); 8] = [
     (-45.0, 0, false),
     (-95.0, -1, false),
@@ -361,8 +333,7 @@ fn hammering(img: &mut RgbImage, i: usize) {
     let ground = base.ground();
     rect(img, 12, ground, 216, 1, GROUND);
 
-    // Anvil, with the glowing workpiece on top. The strike happens with the handle horizontal:
-    // the underside of the head touches the workpiece.
+    // The strike lands with the handle horizontal, the head's underside on the workpiece.
     let hand = base.right_hand();
     let strike_x = hand.0 + HANDLE_LEN;
     let piece_top = hand.1 as i32 + 12;
@@ -378,7 +349,6 @@ fn hammering(img: &mut RgbImage, i: usize) {
     let plate = piece_top + 3;
     rect(img, ax - 22, plate, 44, 5, ANVIL);
     rect(img, ax - 22, plate, 44, 1, ANVIL_TOP);
-    // Anvil horn (tapers to the right).
     for k in 0..12 {
         let h = 5 - k * 5 / 12;
         rect(img, ax + 22 + k, plate, 1, h.max(1), ANVIL);
@@ -395,7 +365,6 @@ fn hammering(img: &mut RgbImage, i: usize) {
     };
     mascot(img, &pose);
 
-    // Hammer: handle coming out of the hand and the head set crosswise at the tip.
     let hand = pose.right_hand();
     let (s, c) = angle.to_radians().sin_cos();
     let mid = (
@@ -405,10 +374,8 @@ fn hammering(img: &mut RgbImage, i: usize) {
     oriented_rect(img, mid, (c, s), (HANDLE_LEN + 4.0) / 2.0, 2.5, HANDLE);
     let head = (hand.0 + c * HANDLE_LEN, hand.1 + s * HANDLE_LEN);
     oriented_rect(img, head, (c, s), 7.0, 10.0, HEAD);
-    // The hand over the handle.
     arm(img, &pose, true);
 
-    // Sparks on impact and, in the next frame, the ones that flew farther.
     let spark_at = (strike_x, piece_top as f32);
     let turn = if hit == 0 { 0.0 } else { 14.0 };
     if impact {
@@ -439,12 +406,10 @@ fn hammering(img: &mut RgbImage, i: usize) {
     }
 }
 
-// ---------------------------------------------------------------------------------------------
 // Idle
 
 fn idle(img: &mut RgbImage, i: usize, n: usize) {
     let phase = i as f32 / n as f32;
-    // Breathes: rises up to 3 px and comes back.
     let breath = 0.5 - 0.5 * (TAU * phase).cos();
     let lift = -(breath * 3.0).round() as i32;
     let eyes = match i {
@@ -453,7 +418,6 @@ fn idle(img: &mut RgbImage, i: usize, n: usize) {
         14 => Eyes::Half,
         _ => Eyes::Open,
     };
-    // The arms sway a little, one at a time.
     let swing = |offset: f32| -((TAU * (phase + offset)).sin() * 2.0).round() as i32;
 
     let pose = Pose {
@@ -465,7 +429,6 @@ fn idle(img: &mut RgbImage, i: usize, n: usize) {
         left_arm: swing(0.0),
         right_arm: swing(0.5),
     };
-    // Shadow on the ground: shrinks when the body rises.
     let ground = pose.ground() as f32;
     ellipse(
         img,
@@ -477,7 +440,6 @@ fn idle(img: &mut RgbImage, i: usize, n: usize) {
     );
     mascot(img, &pose);
 
-    // Sparkles around, taking turns.
     const SPOTS: [(i32, i32); 4] = [(28, 34), (206, 26), (218, 84), (22, 92)];
     for (k, &(x, y)) in SPOTS.iter().enumerate() {
         let size = match (i + k * 4) % n {
@@ -507,7 +469,6 @@ mod tests {
 
     #[test]
     fn scenes_loop_without_a_jump() {
-        // The "after the last" frame is identical to the first.
         for scene in Scene::ALL {
             let n = scene.frame_count();
             assert_eq!(scene.frame(n, n), scene.frame(0, n), "{scene:?}");

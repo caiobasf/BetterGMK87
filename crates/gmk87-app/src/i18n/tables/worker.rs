@@ -1,7 +1,7 @@
 //! Translations: worker.
 
 pub const TABLE: &[(&str, &str, &str)] = &[
-    // Operation names that only appear in messages (the others are in app.rs).
+    // Operation names that only appear in messages.
     ("Reading", "Leitura", "读取"),
     ("Setting the time", "Acerto da hora", "校准时间"),
     // Failure messages.

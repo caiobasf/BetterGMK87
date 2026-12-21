@@ -1,5 +1,4 @@
-//! "Lighting" page: the effect layers (what shows, in which order), the settings of the selected
-//! layer, per-key painting and the side LED.
+//! "Lighting" page: effect layers, settings of the selected layer, per-key painting, side LED.
 
 use eframe::egui::{self, vec2, Align2, Color32, CornerRadius, Sense, Stroke, StrokeKind};
 use gmk87_proto::lighting::{
@@ -16,7 +15,7 @@ use crate::tr;
 use crate::worker::Conn;
 use crate::{board, effects, layers, theme};
 
-/// Preset colors: pure, because that is how the LEDs display them best.
+/// Pure colors: LEDs display them best.
 const SWATCHES: [(Rgb, &str); 12] = [
     ([255, 255, 255], "White"),
     ([255, 0, 0], "Red"),
@@ -32,7 +31,6 @@ const SWATCHES: [(Rgb, &str); 12] = [
     ([255, 0, 128], "Pink"),
 ];
 
-/// Groups to paint at once, by LED.
 const GROUPS: [(&str, &[u8]); 5] = [
     ("WASD", &[33, 49, 50, 51]),
     ("Arrows", &[73, 82, 83, 84]),
@@ -47,7 +45,6 @@ const GROUPS: [(&str, &[u8]); 5] = [
     ),
 ];
 
-/// What can be changed in the lighting with the current connection.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Support {
     Full,
@@ -59,37 +56,30 @@ enum Support {
 }
 
 impl Support {
-    /// The app can blend layers and send each frame (project firmware v6 and later).
+    /// The app blends layers and sends each frame (firmware v6+).
     fn frames(self) -> bool {
         matches!(self, Self::Full)
     }
 }
 
-/// Smallest width of each column of the editor; the space left over is shared among them in the
-/// same proportion.
+/// Smallest column widths of the editor; leftover space is shared in the same proportion.
 const COL_LAYERS: f32 = 230.0;
 const COL_LEVELS: f32 = 200.0;
 const COL_COLOR: f32 = 280.0;
 const COL_DIRECTION: f32 = 150.0;
-/// Limits of the layer column, which is as wide as its longest effect name.
+/// Limits of the layer column, which is sized to its longest effect name.
 const COL_LAYERS_MIN: f32 = 180.0;
 const COL_LAYERS_MAX: f32 = 320.0;
-/// Where the name starts in a layer row (after the eye and the icon).
 const ROW_TEXT: f32 = 64.0;
-/// Smallest width of a column of the effect list.
 const COL_EFFECTS: f32 = 190.0;
-/// Space on each side of the line between two columns.
 const COL_GAP: f32 = 20.0;
-/// The card's inner margin (`theme::card`).
 const CARD_MARGIN: f32 = 16.0;
-/// Space under the card, added to the page's own: the same as the side margins.
+/// Added to the page's own space under the card; equals the side margins.
 const PAGE_BOTTOM: f32 = 14.0;
 /// Shortest the card gets; below it the window cuts it.
 const MIN_CARD: f32 = 260.0;
-/// Height of a row of the layer list.
 const ROW: f32 = 40.0;
 
-/// Color of a short message: plain, warning or error.
 #[derive(Clone, Copy)]
 enum Tone {
     Weak,
@@ -109,7 +99,6 @@ impl GmkApp {
         }
     }
 
-    /// The lighting as currently chosen, for the large keyboard.
     pub fn light_colors(&self) -> [Color32; LEDS] {
         let frames = self.light_support().frames();
         layers::preview(
@@ -119,7 +108,7 @@ impl GmkApp {
         )
     }
 
-    /// Side LED color right now, for the drawn keyboard. The rhythm is approximate.
+    /// For the drawn keyboard; the rhythm is approximate.
     pub fn side_color(&self) -> Color32 {
         let s = &self.settings.keyboard.side;
         let t = self.clock.elapsed().as_secs_f32();
@@ -167,7 +156,7 @@ impl GmkApp {
         }
     }
 
-    /// The lighting changed: it goes to the keyboard and is kept in the selected layer.
+    /// Sends the lighting to the keyboard and keeps it in the selected layer.
     pub fn lights_changed(&mut self) {
         self.settings.keyboard.lights_set = true;
         self.settings.keyboard.mirror();
@@ -185,9 +174,7 @@ impl GmkApp {
         }
     }
 
-    /// Layers on the left; to their right, the settings of the one selected (levels, colors and,
-    /// for the wave, direction). The card fills the page down to the footer; each column scrolls
-    /// on its own. "Add effect" slides the effect list up over the card.
+    /// The card fills the page down to the footer; each column scrolls on its own.
     fn layers_tab(&mut self, ui: &mut egui::Ui, support: Support) {
         let stackable = support.frames() || support == Support::None;
         {
@@ -297,7 +284,6 @@ impl GmkApp {
         }
     }
 
-    /// Width of the effect column: as wide as its longest name, within limits.
     fn layer_list_width(&self, ui: &egui::Ui) -> f32 {
         let font = theme::legend(14.0);
         let measure = |text: &str| {
@@ -321,7 +307,6 @@ impl GmkApp {
             .clamp(COL_LAYERS_MIN, COL_LAYERS_MAX)
     }
 
-    /// Short messages under the layer list: what the keyboard does with this choice, and errors.
     fn lights_notes(&self, support: Support, stackable: bool) -> Vec<Note> {
         let k = &self.settings.keyboard;
         let mut notes = Vec::new();
@@ -357,9 +342,7 @@ impl GmkApp {
         notes
     }
 
-    /// "Effects" column: the add button, a line and the layers, top first, each with its eye;
-    /// the messages at the bottom. With `height`, the column has that height and the layers
-    /// scroll between the line and the messages.
+    /// With `height`, the layers scroll between the line and the messages at the bottom.
     fn layer_list(
         &mut self,
         ui: &mut egui::Ui,
@@ -410,8 +393,7 @@ impl GmkApp {
         });
     }
 
-    /// The layers, each with its eye, icon and name. Hold a row and drag it to reorder: it lifts
-    /// and follows the mouse while the others slide out of its way.
+    /// Hold and drag a row to reorder.
     fn layer_rows(&mut self, ui: &mut egui::Ui, stackable: bool) {
         const GAP: f32 = 4.0;
         let n = self.settings.keyboard.animations.len();
@@ -424,7 +406,6 @@ impl GmkApp {
         let pointer = ui.input(|i| i.pointer.interact_pos());
         let dt = ui.input(|i| i.stable_dt).min(0.1);
         let drag = self.layer_drag.filter(|&d| d < n);
-        // Top of the dragged row (it follows the mouse) and the slot it would land in.
         let held_y = drag
             .and(pointer)
             .map(|p| (p.y - self.layer_grab - area.top()).clamp(0.0, (n - 1) as f32 * step));
@@ -434,14 +415,12 @@ impl GmkApp {
             (Some(from), Some(to)) if to < from && to <= i && i < from => i + 1,
             _ => i,
         };
-        // Each row eases toward its slot.
         if self.layer_y.len() != n {
             self.layer_y = (0..n).map(|i| i as f32 * step).collect();
         }
         let ease = 1.0 - (-dt * 18.0).exp();
         let mut moving = false;
-        for i in 0..n {
-            let y = &mut self.layer_y[i];
+        for (i, y) in self.layer_y.iter_mut().enumerate().take(n) {
             match held_y.filter(|_| drag == Some(i)) {
                 Some(held) => *y = held,
                 None => {
@@ -532,7 +511,6 @@ impl GmkApp {
                 theme::legend(14.0),
                 ink,
             );
-            // Remove: an "x" at the right, on mouse hover.
             let x = egui::Rect::from_center_size(
                 rect.right_center() - vec2(16.0, 0.0),
                 vec2(22.0, 22.0),
@@ -608,8 +586,8 @@ impl GmkApp {
         }
     }
 
-    /// Opacity and speed of the selected layer. The opacity also dims a layer the keyboard runs
-    /// by itself, so it is the only level on the page (see [`SavedLight::lighting`]).
+    /// The opacity also dims a layer the keyboard runs by itself, so it is the only level on the
+    /// page (see [`SavedLight::lighting`]).
     fn layer_levels(&self, ui: &mut egui::Ui, a: &mut SavedLight) {
         theme::eyebrow(ui, t("Opacity"));
         ui.add_space(2.0);
@@ -625,7 +603,6 @@ impl GmkApp {
         }
     }
 
-    /// Color column: the color picker, the wave's gradient or the painting tools, by effect.
     fn layer_color(&mut self, ui: &mut egui::Ui, support: Support, a: &mut SavedLight) {
         match a.effect {
             PER_KEY => self.paint_tools(ui),
@@ -650,8 +627,7 @@ impl GmkApp {
         }
     }
 
-    /// Hue wheel, color dots (presets, rainbow and the user's own), lightness bar and the R, G,
-    /// B fields. Without `rainbow`, the rainbow dot is left out.
+    /// Without `rainbow`, the rainbow dot is left out.
     fn color_picker(
         &mut self,
         ui: &mut egui::Ui,
@@ -659,7 +635,6 @@ impl GmkApp {
         color: &mut Rgb,
         mut rainbow: Option<&mut bool>,
     ) {
-        // The title alone in its row, like the other columns; "Clear" sits at its right end.
         let title = ui.scope(|ui| theme::eyebrow(ui, t("Color"))).response.rect;
         if !self.settings.keyboard.custom_colors.is_empty() {
             let at = egui::Rect::from_min_max(
@@ -739,8 +714,7 @@ impl GmkApp {
         self.light_hsv = Some((*color, hsv));
     }
 
-    /// Grid of round dots: rainbow (if `rainbow` is given), the preset colors, the user's colors
-    /// and "+", which keeps the current color. Returns the dot clicked.
+    /// "+" keeps the current color. Returns the dot clicked.
     fn color_dots(
         &mut self,
         ui: &mut egui::Ui,
@@ -825,8 +799,6 @@ impl GmkApp {
         picked
     }
 
-    /// The wave's gradient: presets, a bar with its colors (click one to edit it), add and
-    /// remove, and the picker for the selected color.
     fn gradient_editor(&mut self, ui: &mut egui::Ui, a: &mut SavedLight) {
         theme::eyebrow(ui, t("Gradient"));
         ui.add_space(4.0);
@@ -843,7 +815,6 @@ impl GmkApp {
         ui.add_space(8.0);
         let n = a.gradient.stops.len();
         self.gradient_stop = self.gradient_stop.min(n.saturating_sub(1));
-        // The bar: one turn of the gradient, with a handle on each color.
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover());
         let bar = egui::Rect::from_min_max(
             rect.min + vec2(10.0, 4.0),
@@ -927,8 +898,7 @@ impl GmkApp {
         a.gradient.stops[i] = c;
     }
 
-    /// The effect list, sliding up over the card (`open` from 0 to 1): the three kinds side by
-    /// side (one under the other in a narrow window), each effect with an animated preview.
+    /// `open` goes from 0 to 1 as the list slides up over the card.
     fn effect_sheet(&mut self, ui: &mut egui::Ui, card: egui::Rect, open: f32, support: Support) {
         let ease = 1.0 - (1.0 - open).powi(3);
         let rect = card.translate(vec2(0.0, (1.0 - ease) * card.height()));
@@ -990,8 +960,7 @@ impl GmkApp {
         }
     }
 
-    /// The effects in three kinds: animations, without reaction and reactive. Returns the one
-    /// clicked.
+    /// Returns the effect clicked.
     fn effect_groups(&mut self, ui: &mut egui::Ui, support: Support) -> Option<u8> {
         let groups = effect_kinds();
         let mut chosen = None;
@@ -1035,7 +1004,7 @@ impl GmkApp {
         chosen
     }
 
-    /// Grid of effects, each with an animated preview and its name. Returns the one clicked.
+    /// Returns the effect clicked.
     fn effect_tiles(&self, ui: &mut egui::Ui, list: &[u8], support: Support) -> Option<u8> {
         let base = self
             .settings
@@ -1122,10 +1091,7 @@ impl GmkApp {
         chosen
     }
 
-    /// "LED" tab, laid out like the effects one: the mode on the left, then the brightness and
-    /// the color.
     fn side_tab(&mut self, ui: &mut egui::Ui, support: Support) {
-        // The card is always in view now: nothing to scroll to.
         self.side_focus = false;
         let before = self.settings.keyboard.side;
         let mut s = before;
@@ -1188,7 +1154,6 @@ impl GmkApp {
         }
     }
 
-    /// Side LED color: the same picker as the effects, with the rainbow dot.
     fn side_color_column(&mut self, ui: &mut egui::Ui, s: &mut SideSettings) {
         let mut color = s.color;
         let mut rainbow = s.rainbow;
@@ -1204,7 +1169,6 @@ impl GmkApp {
         }
     }
 
-    /// Messages of the side LED: errors and what this connection does with the choice.
     fn side_notes(&self, support: Support) -> Vec<Note> {
         match (&self.side_error, support) {
             (Some(e), _) => vec![(Tone::Error, tr!("The keyboard rejected it: {e}", e = e))],
@@ -1255,7 +1219,6 @@ impl GmkApp {
         self.gradient_tools(ui);
     }
 
-    /// Static gradient or rainbow, painted by each key's position.
     fn gradient_tools(&mut self, ui: &mut egui::Ui) {
         theme::section(ui, t("Gradient"), t("static colors, by key position"));
         let mut g = self.settings.keyboard.gradient.clone();
@@ -1305,7 +1268,6 @@ impl GmkApp {
             }
             ui.checkbox(&mut g.reverse, t("Reverse"));
         });
-        // Strip showing the gradient, to preview before applying.
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 14.0), Sense::hover());
         let steps = 48;
         for k in 0..steps {
@@ -1348,7 +1310,6 @@ impl GmkApp {
     }
 }
 
-/// Swatches and the free color picker. Returns whether it changed.
 fn swatches(ui: &mut egui::Ui, color: &mut Rgb) -> bool {
     let before = *color;
     ui.horizontal_wrapped(|ui| {
@@ -1386,14 +1347,12 @@ fn swatches(ui: &mut egui::Ui, color: &mut Rgb) -> bool {
     *color != before
 }
 
-/// Tabs of the "Lighting" page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LightsTab {
     Animations,
     Side,
 }
 
-/// Name of the animation type, in the interface language.
 pub fn effect_name(effect: u8) -> &'static str {
     match effect {
         PER_KEY => t("Per-key color"),
@@ -1404,8 +1363,8 @@ pub fn effect_name(effect: u8) -> &'static str {
     }
 }
 
-/// Effects that only exist with project firmware v6 (per-key mode). The gradient wave is not
-/// here: without v6 the keyboard shows its own wave in its place.
+/// Effects that need firmware v6 (per-key mode); the gradient wave is not here, because without
+/// v6 the keyboard shows its own wave in its place.
 fn needs_full(effect: u8) -> bool {
     matches!(effect, PER_KEY | effects::SOUND | effects::SOLID)
 }
@@ -1415,7 +1374,6 @@ fn support_allows(support: Support) -> bool {
     !matches!(support, Support::Basic | Support::Config)
 }
 
-/// Direction column of the wave: where the colors travel.
 fn direction(ui: &mut egui::Ui, a: &mut SavedLight) {
     const ALL: [(Direction, bool, &str); 8] = [
         (Direction::Horizontal, false, "To the right"),
@@ -1444,11 +1402,9 @@ fn direction(ui: &mut egui::Ui, a: &mut SavedLight) {
     }
 }
 
-/// How many colors the "+" of the color panel keeps.
 const MAX_CUSTOM_COLORS: usize = 8;
 
-/// Card that fills the page down to the footer, leaving below it the same space as at the
-/// sides. Returns its rect.
+/// Fills the page down to the footer, leaving the same space below as at the sides.
 pub fn full_card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) -> egui::Rect {
     let height = (ui.available_height() - PAGE_BOTTOM).max(MIN_CARD);
     theme::card()
@@ -1461,8 +1417,7 @@ pub fn full_card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) -> egui::Re
         .rect
 }
 
-/// Widths of columns side by side in `total`, with a line between each two: the space is shared
-/// in proportion to the smallest widths. `None` when even those do not fit.
+/// Space is shared in proportion to the smallest widths; `None` when even those do not fit.
 fn spread(total: f32, mins: &[f32]) -> Option<Vec<f32>> {
     let lines = mins.len().saturating_sub(1) as f32 * (2.0 * COL_GAP + 1.0);
     let free = total - lines;
@@ -1470,15 +1425,13 @@ fn spread(total: f32, mins: &[f32]) -> Option<Vec<f32>> {
     (free >= sum).then(|| mins.iter().map(|m| m * free / sum).collect())
 }
 
-/// Like [`spread`], with a first column of fixed width.
 fn spread_after(total: f32, first: f32, rest: &[f32]) -> Option<Vec<f32>> {
     let mut widths = spread(total - first - (2.0 * COL_GAP + 1.0), rest)?;
     widths.insert(0, first);
     Some(widths)
 }
 
-/// Column of a given size inside a horizontal layout; with `scroll`, its content scrolls on its
-/// own (the id tells the scroll positions apart).
+/// With `scroll`, the content scrolls on its own; the id tells scroll positions apart.
 fn column(
     ui: &mut egui::Ui,
     width: f32,
@@ -1502,7 +1455,6 @@ fn column(
     });
 }
 
-/// Line between two columns, the whole height of the card, with `COL_GAP` on each side.
 fn vertical_line(ui: &mut egui::Ui, height: f32) {
     let gap = COL_GAP - 2.0 * ui.spacing().item_spacing.x;
     ui.add_space(gap);
@@ -1511,13 +1463,11 @@ fn vertical_line(ui: &mut egui::Ui, height: f32) {
     ui.add_space(gap);
 }
 
-/// Thin line across the width.
 fn hline(ui: &mut egui::Ui) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
     ui.painter().rect_filled(rect, 0.0, theme::line());
 }
 
-/// Gray text in the middle of an empty space `height` tall.
 fn placeholder(ui: &mut egui::Ui, height: f32, text: &str) {
     let size = vec2(ui.available_width(), height.max(40.0));
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
@@ -1539,7 +1489,6 @@ fn note(ui: &mut egui::Ui, (tone, text): &Note) {
     ui.add(egui::Label::new(egui::RichText::new(text).color(color)).wrap());
 }
 
-/// Title of a group of the effect list.
 fn group_title(ui: &mut egui::Ui, title: &str) {
     ui.label(egui::RichText::new(title).font(theme::legend(15.5)));
     ui.add_space(8.0);
@@ -1548,8 +1497,6 @@ fn group_title(ui: &mut egui::Ui, title: &str) {
 /// Sparks: reacts to the keys, but sits with the animations in the list.
 const SPARKS: u8 = 10;
 
-/// The kinds of the effect list and their effects: single colors (painting key by key first),
-/// animations and reactive ones.
 fn effect_kinds() -> [(&'static str, Vec<u8>); 3] {
     let reactive = |e: u8| effects::reacts(e) && e != SPARKS;
     [
@@ -1570,7 +1517,6 @@ fn effect_kinds() -> [(&'static str, Vec<u8>); 3] {
     ]
 }
 
-/// "+ text" button, the width of the column.
 fn add_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
     let p = ui.painter();
@@ -1600,7 +1546,6 @@ fn add_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// Background of a list row: selected (with the accent bar on the left) or under the mouse.
 fn row_background(p: &egui::Painter, rect: egui::Rect, selected: bool, hovered: bool) {
     let round = CornerRadius::same(7);
     if selected {
@@ -1615,19 +1560,16 @@ fn row_background(p: &egui::Painter, rect: egui::Rect, selected: bool, hovered: 
     }
 }
 
-/// An "x" of half-size `k` centered on `c`.
 fn cross(p: &egui::Painter, c: egui::Pos2, k: f32, color: Color32) {
     let s = Stroke::new(1.6, color);
     p.line_segment([c - vec2(k, k), c + vec2(k, k)], s);
     p.line_segment([c + vec2(-k, k), c + vec2(k, -k)], s);
 }
 
-/// Brightness slider with the percentage beside it.
 fn brightness_slider(ui: &mut egui::Ui, value: &mut u8) {
     percent_slider(ui, value, MAX_BRIGHTNESS);
 }
 
-/// Slider from 0 to `max` with the percentage beside it.
 fn percent_slider(ui: &mut egui::Ui, value: &mut u8, max: u8) {
     ui.horizontal(|ui| {
         ui.spacing_mut().slider_width = (ui.available_width() - 54.0).max(60.0);
@@ -1637,8 +1579,7 @@ fn percent_slider(ui: &mut egui::Ui, value: &mut u8, max: u8) {
     });
 }
 
-/// Mode column of the LED tab: one row per mode, like the effect list; the messages at the
-/// bottom (with `fill`, at the bottom of the column).
+/// With `fill`, the messages sit at the bottom of the column.
 fn side_modes(ui: &mut egui::Ui, s: &mut SideSettings, notes: &[Note], fill: bool) {
     theme::eyebrow(ui, t("Mode"));
     ui.add_space(4.0);
@@ -1686,7 +1627,6 @@ fn side_modes(ui: &mut egui::Ui, s: &mut SideSettings, notes: &[Note], fill: boo
     }
 }
 
-/// Brightness column of the LED tab.
 fn side_brightness(ui: &mut egui::Ui, s: &mut SideSettings) {
     theme::eyebrow(ui, t("Brightness"));
     ui.add_space(2.0);
@@ -1697,7 +1637,6 @@ fn side_brightness(ui: &mut egui::Ui, s: &mut SideSettings) {
     }
 }
 
-/// Icon of a side LED mode, drawn like the effects that look the same.
 fn side_icon(p: &egui::Painter, rect: egui::Rect, mode: u8, color: Color32) {
     match mode {
         SIDE_STEADY => theme::icon(p, rect, theme::Icon::Light, color),

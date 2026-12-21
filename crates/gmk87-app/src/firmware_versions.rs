@@ -2,7 +2,6 @@
 
 use std::path::PathBuf;
 
-/// A known firmware version.
 pub struct Version {
     pub name: &'static str,
     /// Number the project firmware reports (v1b reports 1); `None` for factory versions.
@@ -121,8 +120,7 @@ pub const HISTORY: [Version; 12] = [
     },
 ];
 
-/// File of the version in `firmware/project`, locating the folder starting from the executable
-/// (the app runs from `target\release` inside the project) and from the current folder.
+/// Searches upward from the executable and the current folder for `firmware/project/<file>`.
 pub fn locate(version: &Version) -> Option<PathBuf> {
     if version.file.is_empty() {
         return None;

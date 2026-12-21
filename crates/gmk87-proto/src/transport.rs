@@ -3,18 +3,14 @@ use std::time::Duration;
 use crate::error::Result;
 use crate::packet::Packet;
 
-/// Raw channel to the keyboard: writes 64-byte packets and reads input reports.
-///
-/// Implementations: [`crate::HidTransport`] (real keyboard), [`crate::mock::SimulatedKeyboard`]
-/// and [`crate::mock::ScriptedTransport`] (tests).
+/// Raw channel to the keyboard: 64-byte packets out, input reports in.
 pub trait Transport {
-    /// Sends a packet.
     fn write(&mut self, packet: &Packet) -> Result<()>;
 
-    /// Waits up to `timeout` for an input report. `Ok(None)` = nothing arrived in time.
+    /// `Ok(None)` = nothing arrived within `timeout`.
     fn read(&mut self, timeout: Duration) -> Result<Option<Vec<u8>>>;
 
-    /// Firmware revision (USB bcdDevice), if known.
+    /// USB bcdDevice, if known.
     fn firmware_revision(&self) -> Option<u16> {
         None
     }

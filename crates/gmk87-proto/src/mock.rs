@@ -1,9 +1,5 @@
-//! Fake transports for testing without the keyboard.
-//!
-//! - [`SimulatedKeyboard`]: responds like the keyboard, keeping the config in memory. Used by
-//!   the CLI (`--sim`) and for developing the GUI.
-//! - [`ScriptedTransport`]: replays a real capture and fails if a sent packet differs from the
-//!   captured one, byte for byte.
+//! Fake transports: [`SimulatedKeyboard`] (`--sim`, GUI development) and [`ScriptedTransport`]
+//! (capture replay).
 
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -13,26 +9,25 @@ use crate::error::{Error, Result};
 use crate::packet::{hex, Command, Packet, PACKET_LEN, RESPONSE_LEN};
 use crate::transport::Transport;
 
-/// Info block identical to the one in the captures.
 pub const CAPTURED_INFO: [u8; INFO_LEN] = [
     0xaa, 0x55, 0x00, 0x00, 0x03, 0x00, 0x18, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x0f, 0x32, 0x55, 0x50, 0x00, 0x01, 0x00, 0x10, 0x01, 0x00, 0xf0,
     0x87, 0x02, 0x22, 0x5a, 0x00,
 ];
 
-/// Config from the upload captured from the official app (`gmk87sniffed.pcapng`).
+/// From the official app's upload capture.
 pub const CAPTURED_CONFIG: [u8; CONFIG_LEN] = [
     0x00, 0x08, 0x08, 0x01, 0x00, 0x00, 0x18, 0xff, 0x00, 0x0d, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0xff, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x09, 0x02, 0x00,
     0x01, 0x02, 0x01, 0x56, 0x12, 0x13, 0x03, 0x22, 0x10, 0x25, 0x00, 0xe8, 0x03, 0x00, 0x01, 0x00,
 ];
 
-/// Simulated keyboard: echoes each packet, answers reads and stores config writes.
+/// Echoes each packet, answers reads and stores config writes.
 #[derive(Debug, Clone)]
 pub struct SimulatedKeyboard {
     pub info: [u8; INFO_LEN],
     pub config: [u8; CONFIG_LEN],
-    /// Commands received, in order: (command, position, data length).
+    /// (command, position, data length), in order.
     pub history: Vec<(u8, u32, usize)>,
     pending: VecDeque<Vec<u8>>,
 }
@@ -53,7 +48,6 @@ impl SimulatedKeyboard {
         }
     }
 
-    /// Codes of the commands received, in order.
     pub fn commands(&self) -> Vec<u8> {
         self.history.iter().map(|&(c, _, _)| c).collect()
     }
@@ -69,8 +63,8 @@ impl Transport for SimulatedKeyboard {
 
         let mut resp = packet[..RESPONSE_LEN].to_vec();
         if cmd == crate::video::COMMAND {
-            // Video of the project firmware v6: palette and blocks have no response; the rest
-            // answers "done" in the last byte.
+            // Project v6 video: palette and block packets get no response; the rest answer
+            // "done" in the last byte.
             if !matches!(packet[5], 1 | 2) {
                 resp[7] = 0;
                 self.pending.push_back(resp);
@@ -112,14 +106,13 @@ impl Transport for SimulatedKeyboard {
     }
 }
 
-/// A sent packet → response pair, as in a capture.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Exchange {
     pub out: Packet,
     pub response: Option<Vec<u8>>,
 }
 
-/// Reads a text fixture: lines `OUT <64-byte hex>` and `IN <hex>`; `#` starts a comment.
+/// Lines `OUT <64-byte hex>` and `IN <hex>`; `#` starts a comment.
 pub fn parse_fixture(text: &str) -> Result<Vec<Exchange>> {
     let bad = |line: &str| Error::InvalidValue(format!("invalid fixture line: {line}"));
     let decode = |s: &str, line: &str| -> Result<Vec<u8>> {
@@ -159,7 +152,7 @@ pub fn parse_fixture(text: &str) -> Result<Vec<Exchange>> {
     Ok(out)
 }
 
-/// Replays a capture. Each `write` must be identical to the capture's next `OUT`.
+/// Each `write` must match the capture's next `OUT` byte for byte.
 #[derive(Debug, Clone)]
 pub struct ScriptedTransport {
     script: VecDeque<Exchange>,
@@ -180,7 +173,6 @@ impl ScriptedTransport {
         Ok(Self::new(parse_fixture(text)?))
     }
 
-    /// Capture packets that have not been sent yet.
     pub fn remaining(&self) -> usize {
         self.script.len()
     }

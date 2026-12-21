@@ -8,16 +8,15 @@ use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::{fmt, Layer};
 
-/// Log folder. Without `APPDATA`, uses `./logs`.
+/// Falls back to `./logs` without `APPDATA`.
 pub fn log_dir() -> PathBuf {
     std::env::var_os("APPDATA")
         .map(|d| PathBuf::from(d).join("gmk87-claude").join("logs"))
         .unwrap_or_else(|| PathBuf::from("logs"))
 }
 
-/// File: always `debug` (hex packets are at `trace`, only with -vv).
-/// Terminal (only shown in development builds): warnings and errors; `-v` = debug; `-vv` = trace.
-/// Keep the return value until the program ends so the file is written completely.
+/// File is always `debug` (hex packets at `trace`, `-vv`); terminal warns, `-v` debug, `-vv` trace.
+/// Keep the guard until exit, or the file is not fully written.
 pub fn init(verbose: u8) -> Option<WorkerGuard> {
     let console_level = match verbose {
         0 => LevelFilter::WARN,

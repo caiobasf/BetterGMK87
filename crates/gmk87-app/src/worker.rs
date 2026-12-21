@@ -31,180 +31,137 @@ use crate::shortcuts::Action;
 use crate::status::{self, Usage};
 use crate::tr;
 
-/// How often to look for the keyboard when nothing is going on.
 const PROBE_INTERVAL: Duration = Duration::from_secs(2);
-/// How often to read the battery (v9).
 const BATTERY_INTERVAL: Duration = Duration::from_secs(60);
 
-/// Interval between "are you the project firmware?" queries when the keyboard does not answer.
 const IDENTIFY_INTERVAL: Duration = Duration::from_secs(10);
 
-/// After this long without talking to the wireless keyboard, check the screen before trusting it:
-/// the keyboard may have power-cycled and gone back to its initial configuration. Only done when
-/// a Claude state arrives, so the keyboard is not kept from sleeping.
+/// Wireless idle limit before the screen is re-checked (only on a Claude state).
 const PROJECT_STALE: Duration = Duration::from_secs(15);
 
-/// Wait after the last change before saving the settings to the keyboard (v8).
+/// Debounce before saving the settings to the keyboard (v8).
 const SAVE_AFTER: Duration = Duration::from_secs(4);
 
-/// After the keyboard hotkey, automatic switches wait this long.
 const HOTKEY_HOLD: Duration = Duration::from_secs(30);
 
-/// Request from the UI.
 pub enum Request {
-    /// Reads information and configuration.
     Refresh,
     SyncTime,
     Show(Target),
     Upload(Box<UploadJob>),
-    /// State coming from the Claude Code hooks (`hook` is the originating event, for the log).
+    /// `hook` is the originating event, for the log.
     Claude {
         state: ClaudeState,
         hook: Option<String>,
     },
-    /// New integration settings.
     ClaudeSettings(ClaudeSettings),
-    /// New status line numbers.
     Usage(Usage),
-    /// Send the status screen now (UI button).
     StatusNow,
-    /// Global hotkey.
     Shortcut(Action),
-    /// Chosen lights and keys; only what changed goes to the keyboard.
+    /// Only what changed goes to the keyboard.
     Keyboard(Box<KeyboardSettings>),
     ReadKeys,
-    /// Lists the HID devices, for the user to choose from.
     ListDevices,
-    /// Uses this device as the keyboard (`None`: go back to finding the GMK87 on its own).
+    /// `None`: go back to finding the GMK87 on its own.
     UseDevice(Option<DeviceId>),
-    /// Rewrites the system graphics (pages 0-3) with this copy: the keyboard clock.
+    /// Rewrites the system graphics (pages 0-3): the keyboard clock.
     WriteClock(Vec<u8>),
-    /// Reads the chip and saves a backup on the computer.
     Backup,
     /// Writes the macro buffer to RAM (v8) and saves it.
     WriteMacros(Vec<u8>),
-    /// Reads the state of the firmware banks (v8).
     Banks,
-    /// Writes a firmware through the updater (cable, v8 confirmed, backup done).
+    /// Updater write: cable only, v8 confirmed, backup done first.
     FlashFirmware(Vec<u8>),
-    /// The image under test becomes permanent (`true`), or the keyboard returns to the previous
-    /// one on power-cycle.
+    /// `true`: the image under test becomes permanent; `false`: undo on power-cycle.
     Confirm(bool),
-    /// Writes a firmware starting from the factory V0105, like the `flasher` tool: the first
-    /// v8 installation, after going back to the factory firmware and power-cycling the keyboard.
+    /// First v8 install, from factory V0105 after a power-cycle (like the `flasher` tool).
     FlashFromFactory(Vec<u8>),
-    /// Minigame frame (palette indices of [`crate::minigame`]); only the latest one counts. The
-    /// first one opens the video session.
+    /// Palette indices of [`crate::minigame`]; only the latest counts; the first opens the video.
     GameFrame(Vec<u8>),
-    /// The minigame closed: gives the screen back to its animation.
+    /// Gives the screen back to its animation.
     GameEnd,
-    /// Frame of a live screen of a hook (now playing), as indices of [`crate::nowplaying`]'s
-    /// palette. The minigame has priority, and a Claude Code event pauses it for a while.
+    /// Palette indices of [`crate::nowplaying`]; the minigame has priority over it.
     LiveFrame(Vec<u8>),
-    /// The live screen has nothing to show: the screen goes back to its animation.
     LiveEnd,
 }
 
-/// Who is using the video: the minigame or a hook's live screen. Each has its palette.
+/// Who owns the video; each has its own palette.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum VideoOwner {
     Game,
     Live,
 }
 
-/// Where the minigame is showing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GameScreen {
-    /// On the keyboard's screen (and in the window).
     OnKeyboard,
-    /// Only in the window: this connection has no video.
+    /// This connection has no video.
     WindowOnly,
-    /// Stopped for a while: the keyboard went back to its animation until the game continues.
+    /// Keyboard went back to its animation until the game continues.
     Idle,
-    /// The video failed; it tries again in a moment.
+    /// Video failed; retries shortly.
     Failed(String),
 }
 
-/// Most block packets per minigame frame; the rest goes in the next ones.
+/// Max block packets per minigame frame; the rest goes in the next ones.
 const GAME_BUDGET: usize = 30;
-/// With no new frame for this long, shows the same one again: after 10 s without packets the
-/// keyboard goes back to its animation.
+/// Resend the last frame: after 10 s without packets the keyboard returns to its animation.
 const GAME_KEEPALIVE: Duration = Duration::from_secs(3);
-/// Wait before trying to open the video again.
 const GAME_RETRY: Duration = Duration::from_secs(2);
-/// With no new frame for this long (game paused, window hidden), the screen goes back to its
-/// animation; the next frame opens the video again.
+/// No new frame this long: back to the animation; the next frame reopens the video.
 const GAME_IDLE: Duration = Duration::from_secs(30);
 
-/// A Claude Code event pauses the live screen this long, so its screen shows.
+/// A Claude Code event pauses the live screen this long.
 const LIVE_HOLD: Duration = Duration::from_secs(10);
 
-/// Open video session of the minigame.
 struct GameLink {
     video: gmk87_proto::video::Video<Box<dyn Transport>>,
-    /// Whose palette the keyboard has now.
     palette: VideoOwner,
     sent_at: Instant,
-    /// Last new frame from the window.
     fed_at: Instant,
 }
 
-/// Everything an upload needs, already converted. Rewrites all the keyboard's screens.
+/// Rewrites all the keyboard's screens.
 pub struct UploadJob {
     pub screens: Vec<Screen>,
-    /// What to show when done.
     pub show: Target,
 }
 
-/// Connection status.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Conn {
-    /// Not probed yet.
     Unknown,
     /// Configuration interface present (USB cable).
     Connected,
-    /// Only the 2.4G receiver is connected, and the keyboard did not answer as project firmware.
+    /// Only the 2.4G receiver, and it did not answer as project firmware.
     Receiver,
-    /// Project firmware: screen switching (and, on versions that support it, image upload) over
-    /// 2.4G or the cable.
+    /// Project firmware, over 2.4G or the cable; the flags are what this version supports.
     Project {
-        /// Project firmware version.
         version: u8,
         wireless: bool,
         upload: bool,
-        /// Full lighting control, with per-key color.
         lights: bool,
-        /// Video on the screen over the cable (v6): the minigames.
         video: bool,
-        /// Immediate side LED control.
         side: bool,
-        /// Rewrites the system graphics (the keyboard clock).
         system: bool,
-        /// Reads the chip's flash and the image memory (backup).
         read_flash: bool,
         read_images: bool,
-        /// v8 features: saved settings, time, macros, banks and A/B update.
         features2: Features2,
     },
-    /// The keyboard is paired over Bluetooth: it shows up, but the app does not configure it
-    /// that way.
+    /// Paired over Bluetooth: listed, but not configured by the app.
     Bluetooth,
-    /// There is a device from the manufacturer, but without the configuration interface.
+    /// Manufacturer device without the configuration interface.
     Unsupported,
     NotFound,
     Simulated,
-    /// The HID device search failed.
     Error(String),
 }
 
-/// What the thread reports to the UI.
 pub enum Event {
     Conn(Conn),
     State(DeviceState),
     Config(Config),
     /// Screens stored on the keyboard and which one is showing now.
     Layout(Layout, Option<Target>),
-    /// An operation started.
     Started(String),
     Progress(Progress),
     Finished {
@@ -212,48 +169,38 @@ pub enum Event {
         elapsed: Duration,
     },
     Failed(String),
-    /// Short text about the Claude Code integration (last state, switch done/postponed).
+    /// Last state, switch done/postponed.
     Claude(String),
-    /// New status line numbers.
     Usage(Usage),
-    /// Short text about the status screen.
     Status(String),
     /// Lights the keyboard already had on connect.
     Lights(Lighting),
-    /// Function of each key, per layer, the VIA protocol and the macro buffer.
+    /// Function of each key per layer, the VIA protocol and the macro buffer.
     Keys {
         layers: Vec<Vec<u16>>,
         protocol: u16,
         macros: Vec<u8>,
     },
-    /// Result of saving the settings to the keyboard (v8).
     SavedOnKeyboard(Result<String, String>),
-    /// Battery read from the keyboard (v9); `None` when the connection does not report it.
+    /// `None` when the connection does not report it (v9).
     Battery(Option<gmk87_proto::project_store::Battery>),
-    /// State of the firmware banks (v8).
     Banks(Result<Banks, String>),
-    /// Result of the last lights and keys apply.
     Keyboard(Result<(), String>),
-    /// Result of the last side LED apply.
     Side(Result<(), String>),
-    /// Backup finished: the folder, or the error.
     BackupDone(Result<PathBuf, String>),
-    /// Side LED the keyboard already had on connect (project firmware v7).
+    /// Side LED the keyboard already had on connect (v7).
     SideLight(SideLight),
-    /// Connected HID devices (response to [`Request::ListDevices`]).
     Devices(Result<Vec<DeviceSummary>, String>),
-    /// Where the minigame is showing (sent when it changes).
     Game(GameScreen),
 }
 
-/// UI end: sends requests, receives events.
 pub struct WorkerHandle {
     tx: Sender<Request>,
     pub events: Receiver<Event>,
 }
 
 impl WorkerHandle {
-    /// Lets other threads (the pipe server) send requests directly, bypassing the window.
+    /// For other threads (the pipe server): sends requests bypassing the window.
     pub fn sender(&self) -> Sender<Request> {
         self.tx.clone()
     }
@@ -323,7 +270,6 @@ pub fn spawn(
     WorkerHandle { tx, events }
 }
 
-/// Simulated keyboard that "remembers" the last upload, like the real one.
 fn simulated_keyboard(sent_dir: &std::path::Path) -> SimulatedKeyboard {
     let mut sim = SimulatedKeyboard::default();
     if let Some((a, b)) = Sent::layout(sent_dir).and_then(|l| l.upload_counts()) {
@@ -336,7 +282,7 @@ fn simulated_keyboard(sent_dir: &std::path::Path) -> SimulatedKeyboard {
 }
 
 enum Backend {
-    /// Opens the HID interface for each operation and closes it at the end.
+    /// Opens the HID interface per operation and closes it at the end.
     Hid,
     Sim(SlowTransport<SimulatedKeyboard>),
 }
@@ -347,46 +293,36 @@ struct Worker {
     events: Sender<Event>,
     notify: Box<dyn Fn() + Send>,
     auto: AutoSwitch,
-    /// Screens stored on the keyboard.
     layout: Layout,
-    /// What the screen shows (and the step, if it is an app clock), per the last config.
+    /// What the screen shows (and the step, if an app clock), per the last config.
     current: Option<(Target, u8)>,
-    /// Last clock step attempted, to avoid repeating a write that failed.
+    /// Last clock step attempted, to avoid repeating a failed write.
     clock_tried: Option<(Target, u8)>,
     last_state: Option<ClaudeState>,
-    /// Latest status line numbers.
     usage: Option<Usage>,
     /// Last status screen upload and the numbers it showed.
     status_last: Option<(Instant, Usage)>,
-    /// Where the copy of the last upload lives.
     sent_dir: PathBuf,
     /// Connection on which the keyboard answered that it is **not** the project firmware.
     plain: Option<Conn>,
-    /// Last identification query.
     identified_at: Option<Instant>,
     /// Last successful exchange with the project firmware.
     project_io: Option<Instant>,
-    /// Lights and keys the user wants.
     keyboard: KeyboardSettings,
     /// Device picked by hand, when the GMK87 is not recognized on its own.
     device: Option<DeviceId>,
-    /// Simulator with no keyboard attached, until the user picks a device (to test the UI).
+    /// Simulator with no keyboard until the user picks a device (to test the UI).
     sim_absent: bool,
     applied: Applied,
-    /// When to apply what changed.
     keyboard_due: Option<Instant>,
-    /// When to save the settings to the keyboard (v8), once the user stops fiddling.
     save_due: Option<Instant>,
-    /// Next frame of an effect drawn by the app (sound).
+    /// Next frame of an app-drawn effect (sound).
     frame_due: Option<Instant>,
-    /// Minigame: the video session, the latest frame, whether it still has to go out, when to
-    /// try opening the video again and where it was last reported to show.
     game: Option<GameLink>,
     game_frame: Option<Vec<u8>>,
     game_dirty: bool,
     game_retry: Option<Instant>,
     game_screen: Option<GameScreen>,
-    /// Whose frames the video shows, and until when the live screen waits (Claude Code event).
     video_owner: VideoOwner,
     live_hold: Option<Instant>,
 }
@@ -400,8 +336,7 @@ struct Applied {
     side: Option<SideLight>,
 }
 
-/// When the status screen was last uploaded (from the record's timestamp), to avoid resending
-/// right after the app reopens.
+/// From the record's timestamp, to avoid resending right after the app reopens.
 fn last_status_upload(dir: &std::path::Path) -> Option<(Instant, Usage)> {
     let sent_status = Sent::layout(dir)?
         .screens
@@ -444,7 +379,7 @@ impl Worker {
             match rx.recv_timeout(wait) {
                 Ok(request) => {
                     self.handle(request);
-                    // Dragging a control sends many requests: only the latest state matters.
+                    // Dragging a control floods requests: only the latest state matters.
                     while let Ok(request) = rx.try_recv() {
                         self.handle(request);
                     }
@@ -458,7 +393,7 @@ impl Worker {
             }
             self.drive_battery(&mut next_battery, &mut battery_on);
             self.drive_game();
-            // While a minigame owns the screen, screen switches wait.
+            // A running minigame owns the screen: switches wait.
             if self.game.is_none() {
                 self.drive_auto();
                 self.drive_clock();
@@ -485,7 +420,7 @@ impl Worker {
         true
     }
 
-    /// Only lists interfaces (opens nothing). On connect, reads the state once.
+    /// Lists interfaces only (opens nothing); reads the state once on connect.
     fn probe(&mut self) {
         let mut newer = false;
         let conn = match (&self.backend, self.device) {
@@ -497,7 +432,6 @@ impl Worker {
                     let via = mine.iter().any(|i| i.is_via());
                     let config = summarize(&mine).first().is_some_and(|d| d.config);
                     if config {
-                        // May be the project firmware on the cable: ask first.
                         newer = via;
                         Conn::Connected
                     } else if via {
@@ -522,7 +456,7 @@ impl Worker {
                     Conn::Connected
                 }
                 Ok(list) if list.iter().any(|i| i.is_config_interface()) => Conn::Connected,
-                // With no usage page filled in, interface 3 of the cable PID also works.
+                // Usage page may be 0: fall back to interface 3 of the cable PID.
                 Ok(list)
                     if list.iter().any(|i| {
                         i.product_id == PRODUCT_ID
@@ -550,8 +484,7 @@ impl Worker {
         }
     }
 
-    /// 2.4G receiver or new firmware on the cable: it may be the project's. Asks once per
-    /// connection; if the keyboard is asleep, asks again every [`IDENTIFY_INTERVAL`].
+    /// Asks once per connection; re-asks every [`IDENTIFY_INTERVAL`] while the keyboard is asleep.
     fn probe_project(&mut self, base: Conn) {
         let wireless = base == Conn::Receiver;
         let known = matches!(self.conn, Conn::Project { wireless: w, .. } if w == wireless);
@@ -559,7 +492,6 @@ impl Worker {
             return;
         }
         if self.conn != base {
-            // New connection: ask right away.
             self.identified_at = None;
         }
         let now = Instant::now();
@@ -614,7 +546,6 @@ impl Worker {
         matches!(self.conn, Conn::Project { .. })
     }
 
-    /// Can the screen be switched right now?
     fn can_show(&self) -> bool {
         self.is_project() || matches!(self.conn, Conn::Connected | Conn::Simulated)
     }
@@ -625,7 +556,6 @@ impl Worker {
         self.emit(event);
     }
 
-    /// Reads from the project firmware what the screen is showing.
     fn project_config(&mut self) -> gmk87_proto::Result<Config> {
         let Conn::Project { wireless, .. } = self.conn else {
             return Err(Error::NotProjectFirmware);
@@ -635,9 +565,7 @@ impl Worker {
         self.note_project(result.map(|i| i.config))
     }
 
-    /// Records the result of an exchange with the project firmware. If a different firmware
-    /// answered (the keyboard went back to the stock one), the connection no longer counts as such.
-    /// Reads the battery on connecting to a firmware that reports it (v9), then every minute.
+    /// Reads the battery on connect (v9), then every minute.
     fn drive_battery(&mut self, next: &mut Instant, on: &mut bool) {
         let Conn::Project {
             wireless,
@@ -672,6 +600,7 @@ impl Worker {
         }
     }
 
+    /// A non-project answer drops the connection back to plain (the keyboard returned to stock).
     fn note_project<R>(&mut self, result: gmk87_proto::Result<R>) -> gmk87_proto::Result<R> {
         match &result {
             Ok(_) => self.project_io = Some(Instant::now()),
@@ -689,7 +618,6 @@ impl Worker {
         result
     }
 
-    /// Shows a screen that is already stored, via whatever path the connection allows.
     fn show(&mut self, target: Target) -> gmk87_proto::Result<Config> {
         let layout = self.layout.clone();
         let Conn::Project { wireless, .. } = self.conn else {
@@ -711,7 +639,6 @@ impl Worker {
         self.note_project(result)
     }
 
-    /// Can images be uploaded right now?
     fn can_upload(&self) -> bool {
         matches!(
             self.conn,
@@ -719,8 +646,7 @@ impl Worker {
         )
     }
 
-    /// Upload through the project firmware: only the frames that differ from those already on
-    /// the keyboard.
+    /// Sends only the frames that differ from those already on the keyboard.
     fn project_upload(
         &mut self,
         screens: Vec<Screen>,
@@ -806,7 +732,7 @@ impl Worker {
             Request::Shortcut(action) => return self.on_shortcut(action),
             Request::Keyboard(settings) => {
                 self.keyboard = *settings;
-                // On the stock firmware every setting is written to flash: wait for the user to stop.
+                // Stock firmware writes every setting to flash: wait until the user stops.
                 let wait = if self.conn == Conn::Connected { 700 } else { 0 };
                 self.keyboard_due = Some(Instant::now() + Duration::from_millis(wait));
                 return;
@@ -937,14 +863,14 @@ impl Worker {
                         Ok(()) => Stored::from_sent(&sent).save(&sent_dir),
                         Err(e) => warn!(error = %e, "could not store the copy of the upload"),
                     }
-                    // The upload puts the first screen in slot 0 and all the rest together in slot 1.
+                    // First screen goes to slot 0, the rest together in slot 1.
                     show_target(kb, &layout, show).map(Event::Config)
                 }
                 _ => unreachable!(),
             }),
         };
         if writes && !self.is_project() {
-            // Even if it failed midway, something may have been written: counts toward the interval.
+            // A failed write may still have changed something: counts toward the interval.
             self.auto.note_write(Instant::now());
         }
 
@@ -971,15 +897,13 @@ impl Worker {
         }
     }
 
-    /// Updates the known screens and the current screen from a keyboard config.
     fn track(&mut self, event: &Event) {
         let config = match event {
             Event::State(state) => &state.config,
             Event::Config(config) => config,
             _ => return,
         };
-        // The record is only valid if it matches the keyboard's counts; otherwise another program
-        // rewrote the images and only the two slots can be relied on.
+        // Record not matching the counts: another program rewrote the images; trust two slots.
         self.layout = Sent::layout(&self.sent_dir)
             .filter(|l| self.is_project() || l.matches(config))
             .unwrap_or_else(|| Layout::from_config(config));
@@ -1013,7 +937,6 @@ impl Worker {
             return;
         }
         if state == ClaudeState::Idle {
-            // End of a task: a good moment to refresh the status screen.
             self.refresh_status(false);
         }
         let now = Local::now().format("%H:%M:%S");
@@ -1035,8 +958,7 @@ impl Worker {
         self.emit(Event::Claude(text));
     }
 
-    /// See [`PROJECT_STALE`]. With no answer, things stay as they were: the switch itself will
-    /// report the problem.
+    /// See [`PROJECT_STALE`]. No answer: leave things as they are; the switch reports it.
     fn recheck_project(&mut self) {
         let fresh = self.project_io.is_some_and(|t| t.elapsed() < PROJECT_STALE);
         if !self.is_project() || fresh {
@@ -1060,9 +982,7 @@ impl Worker {
         self.emit(Event::Usage(usage));
     }
 
-    /// Sends the status screen (slot 1) along with the same slot 0 frames as the last upload.
-    /// Without `force`, only if the option is on, the interval has elapsed and the numbers have
-    /// changed.
+    /// Resends the last upload with the status screen; without `force`, only when due.
     fn refresh_status(&mut self, force: bool) {
         let settings = self.auto.settings().clone();
         if !force && !settings.status_enabled {
@@ -1165,7 +1085,7 @@ impl Worker {
         self.auto.hold_until(Instant::now() + HOTKEY_HOLD);
     }
 
-    /// If the current screen is an app clock, advances to the frame for the right time.
+    /// Advances an app clock to the frame for the current time.
     fn drive_clock(&mut self) {
         let Some((target @ Target::Screen(i), step)) = self.current else {
             return;
@@ -1195,7 +1115,6 @@ impl Worker {
         self.keyboard_due = Some(Instant::now());
     }
 
-    /// Tells the UI what state the keyboard is in: keys and, if applicable, lights.
     fn read_keyboard(&mut self, lights: bool) {
         let Conn::Project { wireless, .. } = self.conn else {
             return;
@@ -1227,7 +1146,6 @@ impl Worker {
         }
     }
 
-    /// Sends the lights and keys that changed since last time.
     fn drive_keyboard(&mut self) {
         if self.keyboard_due.is_none_or(|t| Instant::now() < t) || !self.can_show() {
             return;
@@ -1241,8 +1159,7 @@ impl Worker {
         let (light, colors, drawn) = match want.plan(frames) {
             Plan::Direct { light, keys } => (light, keys, false),
             Plan::Composed => {
-                // Blended here frame by frame: the keyboard just shows each key's color, and
-                // each layer already carries its own brightness.
+                // Blended here: each layer already carries its own brightness.
                 let light = Lighting {
                     effect: PER_KEY,
                     brightness: MAX_BRIGHTNESS,
@@ -1328,7 +1245,6 @@ impl Worker {
         self.emit(Event::Keyboard(result.map_err(|e| e.to_string())));
     }
 
-    /// Effects drawn by the app (sound) need a new frame every few tens of milliseconds.
     fn drive_frames(&mut self) {
         let lights = matches!(self.conn, Conn::Project { lights: true, .. });
         let composed = matches!(self.keyboard.plan(true), Plan::Composed);
@@ -1349,8 +1265,7 @@ impl Worker {
         }
     }
 
-    /// When the minigame needs the loop again: a frame still going out (right away), the
-    /// keepalive or the next attempt to open the video.
+    /// When the minigame needs the loop again: pending frame, keepalive or video retry.
     fn game_due(&self) -> Option<Instant> {
         self.game_frame.as_ref()?;
         match &self.game {
@@ -1361,8 +1276,7 @@ impl Worker {
         }
     }
 
-    /// Opens the video for the minigame: on the simulator, or on the project firmware with
-    /// video, over the cable. `None`: this connection has no video.
+    /// `None`: this connection has no video (cable and v6 only).
     fn open_game(&self) -> gmk87_proto::Result<Option<GameLink>> {
         let transport: Box<dyn Transport> = match (&self.backend, &self.conn) {
             (Backend::Sim(_), Conn::Simulated) => Box::new(SimulatedKeyboard::default()),
@@ -1395,8 +1309,7 @@ impl Worker {
         }
     }
 
-    /// Sends the latest minigame frame (a little per pass if a lot changed), and shows it again
-    /// now and then so the keyboard does not go back to its animation while the game is paused.
+    /// Sends the latest frame, and resends it so a paused game keeps the video open.
     fn drive_game(&mut self) {
         let Some(frame) = self.game_frame.take() else {
             return;
@@ -1408,7 +1321,6 @@ impl Worker {
                 .as_ref()
                 .is_some_and(|g| now >= g.fed_at + GAME_IDLE)
         {
-            // Nothing new for a while: the keyboard goes back to its animation.
             self.end_game();
             return self.note_game(GameScreen::Idle);
         }
@@ -1469,7 +1381,6 @@ impl Worker {
         }
     }
 
-    /// The minigame closed: the screen goes back to its animation.
     fn end_game(&mut self) {
         if let Some(link) = self.game.take() {
             match link.video.end() {
@@ -1483,8 +1394,7 @@ impl Worker {
         self.game_screen = None;
     }
 
-    /// Reads the entire flash (the data area twice, since it has no CRC of its own) and the system
-    /// graphics, and stores everything on the computer. Read-only on the keyboard side.
+    /// Read-only on the keyboard. Reads the data area twice (it has no CRC of its own).
     fn backup(&mut self) {
         let what = crate::app::BACKUP.to_string();
         let Conn::Project {
@@ -1515,7 +1425,6 @@ impl Worker {
                 })
                 .map(|i| i.revision)
         });
-        // Weight of each part in the progress bar.
         let data = FLASH_LEN - DATA_START;
         let system = if read_images { SYSTEM.len() } else { 0 };
         let total = FLASH_LEN + data + system;
@@ -1586,8 +1495,7 @@ impl Worker {
         }
     }
 
-    /// With v8, the settings sent stay in RAM only until saved: saves a few seconds after the
-    /// last change, so flash is not worn on every step of a dragged control.
+    /// v8 settings stay in RAM until saved; debounced so a dragged control does not wear flash.
     fn schedule_save(&mut self) {
         if self.features2().save() {
             self.save_due = Some(Instant::now() + SAVE_AFTER);
@@ -1618,7 +1526,7 @@ impl Worker {
             Ok(s) => info!(sequence = s.sequence, "settings saved on the keyboard"),
             Err(e) => warn!(error = %e, "settings not saved on the keyboard"),
         }
-        // Just the time: the page builds the sentence in the language in effect when it displays it.
+        // Only the time: the page builds the sentence in the current language.
         let text = result
             .map(|_| Local::now().format("%H:%M:%S").to_string())
             .map_err(|e| e.to_string());
@@ -1654,7 +1562,6 @@ impl Worker {
         }
     }
 
-    /// Sets the time through project firmware v8 (cable or 2.4G).
     fn project_time(&mut self) -> gmk87_proto::Result<Config> {
         let Conn::Project {
             wireless,
@@ -1697,8 +1604,8 @@ impl Worker {
         self.note_project(result)
     }
 
-    /// Writes a firmware. Requires: cable, v8 with the generic way back, this image active and
-    /// confirmed, a backup containing the factory firmware and the flash, and an intact image.
+    /// Can brick the keyboard: every precondition is checked here (CODE_NOTES_APP_SYSTEM.md,
+    /// "worker.rs").
     fn flash_firmware(&mut self, image: &[u8]) {
         let what = crate::app::FLASH.to_string();
         let fail = |w: &mut Self, e: String| {
@@ -1783,10 +1690,7 @@ impl Worker {
         }
     }
 
-    /// First installation of a firmware that supports updating from the app (v8): the keyboard is
-    /// on the factory V0105, over the cable. Same safeguards as the `flasher` tool: the image must
-    /// be intact and must not be V0111, the USB revision and the V0105 CRC are checked before
-    /// anything is sent, and nothing is retried.
+    /// Can brick the keyboard: factory V0105 over the cable only; nothing is retried.
     fn flash_from_factory(&mut self, image: &[u8]) {
         use gmk87_proto::firmware_update::{
             open_updater, running_crc, send_image, CRC_V0105, CRC_V0111, REVISION_V0105,
@@ -1898,7 +1802,6 @@ impl Worker {
         }
     }
 
-    /// Rewrites the keyboard clock (project firmware v7).
     fn write_clock(&mut self, image: &[u8]) {
         let what = "Keyboard clock".to_string();
         let Conn::Project {
@@ -1952,8 +1855,7 @@ impl Worker {
         }
     }
 
-    /// Side LED. On the stock firmware it goes in the same config write as the lights (`light`, if
-    /// they changed too), so flash is written only once.
+    /// Stock firmware: goes in the same config write as `light`, so flash is written once.
     fn drive_side(&mut self, side: SideLight, light: Option<Lighting>) {
         let result = match self.conn {
             Conn::Project {
@@ -1997,7 +1899,6 @@ impl Worker {
         self.emit(Event::Side(result.map_err(|e| e.to_string())));
     }
 
-    /// Applies the pending switch when the interval allows it.
     fn drive_auto(&mut self) {
         if !self.can_show() {
             return;
@@ -2021,7 +1922,7 @@ impl Worker {
         }
         let result = self.show(target);
         if self.is_project() {
-            // Only changes the keyboard's RAM, with no wear: no interval needed between switches.
+            // RAM only, no wear: no interval needed between switches.
             if result.is_err() {
                 self.auto.retry(target, state, Instant::now());
             }
@@ -2095,7 +1996,6 @@ fn key_changes(old: &[Remap], new: &[Remap]) -> Vec<(u8, u8, u16)> {
     restored.chain(changed).collect()
 }
 
-/// Shows a screen that is already stored: reads the config, changes only what is needed and writes it.
 fn show_target(
     kb: &mut Keyboard<&mut dyn Transport>,
     layout: &Layout,
@@ -2112,8 +2012,7 @@ fn show_target(
     })
 }
 
-/// Splits the screens into what the upload understands: the first in slot 0 and the others, in
-/// sequence, in slot 1 (a black frame if there are no others).
+/// First screen in slot 0, the others in sequence in slot 1 (a black frame if none).
 fn join_screens(screens: &[Screen]) -> gmk87_proto::Result<(Animation, Animation)> {
     let (first, rest) = screens.split_first().ok_or(Error::NoFrames)?;
     let rest = if rest.is_empty() {
@@ -2129,7 +2028,7 @@ fn join_screens(screens: &[Screen]) -> gmk87_proto::Result<(Animation, Animation
     Ok((first.animation.clone(), rest))
 }
 
-/// Gives the simulator a pace similar to the real keyboard, so the progress bar shows up.
+/// Paces the simulator like the real keyboard so the progress bar shows.
 struct SlowTransport<T> {
     inner: T,
     writes: u32,
@@ -2168,7 +2067,6 @@ fn gmk87_by_bluetooth() -> bool {
     })
 }
 
-/// Palette of whoever uses the video.
 fn palette_of(owner: VideoOwner) -> [[u8; 3]; 256] {
     match owner {
         VideoOwner::Game => crate::minigame::palette(),

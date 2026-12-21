@@ -1,6 +1,4 @@
-//! Blends the visible lighting layers into one picture, key by key. The page draws it on the
-//! keyboard preview and the worker sends it, frame by frame, when the keyboard cannot run the
-//! layers by itself.
+//! Blends the visible lighting layers into one frame, for the preview and the worker's frames.
 
 use std::sync::OnceLock;
 use std::time::Instant;
@@ -11,13 +9,13 @@ use gmk87_proto::lighting::{Lighting, Rgb, LEDS, MAX_BRIGHTNESS};
 use crate::effects;
 use crate::keyboard_settings::{KeyboardSettings, Plan, SavedLight};
 
-/// Seconds since the first call: the common clock of the page and the worker.
+/// Seconds since the first call; shared by the page and the worker.
 pub fn clock() -> f64 {
     static START: OnceLock<Instant> = OnceLock::new();
     START.get_or_init(Instant::now).elapsed().as_secs_f64()
 }
 
-/// One layer at time `t`, with its brightness applied and nothing below it.
+/// One layer alone, with its brightness applied.
 pub fn layer_frame(a: &SavedLight, t: f64) -> [Rgb; LEDS] {
     let full: [Rgb; LEDS] = match a.effect {
         effects::SOUND => crate::sound::frame(a.color, a.rainbow),
@@ -35,9 +33,8 @@ pub fn layer_frame(a: &SavedLight, t: f64) -> [Rgb; LEDS] {
     full.map(|c| c.map(|v| (f32::from(v) * level).round() as u8))
 }
 
-/// The visible layers blended, the first of the list on top. A dark key of a layer lets what is
-/// below show through; a lit one covers it, as much as the layer's opacity says. Reaction
-/// effects are left out: only the keyboard itself can do them.
+/// Visible layers blended, first of the list on top; a dark key lets lower layers through.
+/// Reactive effects are left out: only the keyboard can do them.
 pub fn compose(k: &KeyboardSettings, t: f64) -> [Rgb; LEDS] {
     let mut out = [[0u8; 3]; LEDS];
     let layers: Vec<&SavedLight> = k.visible().filter(|a| !effects::reacts(a.effect)).collect();
@@ -57,7 +54,7 @@ pub fn compose(k: &KeyboardSettings, t: f64) -> [Rgb; LEDS] {
     out
 }
 
-/// A frame as the eye sees it (dim light looks brighter than its number).
+/// Applies the perceptual curve (dim light looks brighter than its number).
 pub fn eye(frame: [Rgb; LEDS]) -> [Color32; LEDS] {
     frame.map(|c| {
         let [r, g, b] = c.map(|v| ((f32::from(v) / 255.0).powf(0.6) * 255.0).round() as u8);
@@ -65,8 +62,7 @@ pub fn eye(frame: [Rgb; LEDS]) -> [Color32; LEDS] {
     })
 }
 
-/// What the preview keyboard shows: the same the keyboard will show. `frames` tells whether the
-/// connection takes a frame per key (otherwise only the top layer shows).
+/// `frames`: the connection takes per-key frames; otherwise only the top layer shows.
 pub fn preview(k: &KeyboardSettings, t: f64, frames: bool) -> [Color32; LEDS] {
     match k.plan(frames) {
         Plan::Direct { light, keys } => effects::colors(&light, &keys, t),

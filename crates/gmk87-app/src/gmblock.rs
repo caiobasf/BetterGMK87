@@ -1,9 +1,5 @@
-//! GMblocK: falling blocks in a 10 × 16 field of 8-pixel cells, aligned to the video's 4×4
-//! blocks (each block then has at most two colors: the cell and its shade, or black and an
-//! outline). Pieces of four squares fall; full rows vanish; the pace rises every 10 rows.
-//!
-//! Screen layout (240 × 132): score, level and rows on the left; the field in the middle
-//! (x 80..160, y 4..132); next piece and record on the right.
+//! GMblocK: falling blocks in a 10 × 16 field of 8 px cells aligned to the video's 4×4 blocks.
+//! Layout (240 × 132): stats left, field in the middle (x 80..160, y 4..132), next/record right.
 
 use std::time::{Duration, Instant};
 
@@ -14,7 +10,6 @@ use crate::minigame::{color, rgb, Button, Canvas, Game, Glow, Phase, Repeat, Rng
 
 pub const COLS: usize = 10;
 pub const ROWS: usize = 16;
-/// Rows above the field, where pieces appear.
 const HIDDEN: usize = 2;
 const TOTAL: usize = ROWS + HIDDEN;
 const CELL: i32 = 8;
@@ -28,9 +23,8 @@ const RIGHT_W: i32 = 64;
 /// Time on the ground before the piece locks, and how many moves may extend it.
 const LOCK: Duration = Duration::from_millis(450);
 const LOCK_MOVES: u8 = 15;
-/// Full rows flash for this long before vanishing.
 const CLEAR: Duration = Duration::from_millis(180);
-/// The keyboard lights flash for this long after rows vanish.
+/// Keyboard lights flash this long after rows vanish.
 const FLASH: Duration = Duration::from_millis(300);
 
 const SIDEWAYS: Repeat = Repeat {
@@ -42,7 +36,6 @@ const FALL: Repeat = Repeat {
     every: Duration::from_millis(40),
 };
 
-/// The seven pieces.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
     I,
@@ -120,9 +113,8 @@ impl Piece {
     }
 }
 
-/// Text on the keyboard screen: English, or Portuguese when the app is in Portuguese (the screen
-/// font only has Latin letters, so the other languages use English). The Portuguese words are
-/// translation data and carry no accents, because the screen font has none.
+/// English, or Portuguese when the app is; other languages use English. The screen font has no
+/// accents, so the Portuguese words carry none.
 fn say(en: &'static str, pt: &'static str) -> &'static str {
     if current() == Language::Pt {
         pt
@@ -142,7 +134,6 @@ pub struct Gmblock {
     score: u32,
     lines: u32,
     level: u32,
-    /// Next gravity step.
     fall_at: Instant,
     /// When the piece on the ground locks, and how many moves extended it.
     lock_at: Option<Instant>,
@@ -182,7 +173,7 @@ impl Gmblock {
         self.level
     }
 
-    /// Each of the seven pieces once, in random order, then again.
+    /// 7-bag: each piece once in random order.
     fn draw_kind(&mut self) -> Kind {
         if self.bag.is_empty() {
             self.bag = KINDS.to_vec();
@@ -238,7 +229,7 @@ impl Gmblock {
         !self.fits(p.moved(0, 1))
     }
 
-    /// A move succeeded: on the ground, it buys more time before locking.
+    /// On the ground, a successful move buys more time before locking.
     fn moved_to(&mut self, p: Piece, now: Instant) {
         self.piece = Some(p);
         if self.on_ground(p) {
@@ -263,7 +254,7 @@ impl Gmblock {
             turn: (p.turn + turns) % 4,
             ..p
         };
-        // Tries in place, then a step to the sides, then up (against the floor).
+        // Wall kicks: in place, sideways, then up (against the floor).
         const KICKS: [(i32, i32); 6] = [(0, 0), (-1, 0), (1, 0), (0, -1), (-2, 0), (2, 0)];
         if let Some(q) = KICKS
             .iter()
@@ -357,7 +348,6 @@ impl Gmblock {
         (row >= 0).then_some((FIELD_X + x * CELL, FIELD_Y + row * CELL))
     }
 
-    /// Black band across the field with one or two lines of text.
     fn banner(c: &mut Canvas, first: &str, second: &str) {
         c.rect(FIELD_X, 52, FIELD_W, 28, color::BLACK);
         c.text_centered(FIELD_X, FIELD_W, 58, first, 1, color::WHITE);
@@ -486,13 +476,11 @@ impl Game for Gmblock {
             }
         }
 
-        // Left: name and numbers.
         c.text(LEFT_X, 8, "GMBLOCK", 1, color::GOLD);
         Self::number(c, 24, say("SCORE", "PONTOS"), self.score);
         Self::number(c, 56, say("LEVEL", "NIVEL"), self.level);
         Self::number(c, 88, say("LINES", "LINHAS"), self.lines);
 
-        // Right: next piece and record.
         c.text_centered(RIGHT_X, RIGHT_W, 8, say("NEXT", "PROXIMA"), 1, color::DIM);
         let cells = self.next.cells();
         let (min_x, max_x) = (
@@ -642,7 +630,6 @@ mod tests {
         g.board[TOTAL - 1] = [color::BRIGHT; COLS];
         g.board[TOTAL - 1][0] = 0;
         g.board[TOTAL - 2][5] = color::BRIGHT;
-        // An upright piece of four, placed in the gap.
         g.piece = Some(Piece {
             kind: Kind::I,
             turn: 1,
@@ -655,7 +642,6 @@ mod tests {
         assert!(g.clearing.is_some());
         g.update(t0 + CLEAR);
         assert!(g.clearing.is_none());
-        // What was above came down one row.
         assert_eq!(g.board[TOTAL - 1][5], color::BRIGHT);
         assert_eq!(g.board[TOTAL - 1][0], Kind::I.color());
         assert_eq!(g.board[TOTAL - 1].iter().filter(|&&c| c != 0).count(), 2);
@@ -667,7 +653,6 @@ mod tests {
         let y = g.piece.unwrap().y;
         g.update(t0 + g.gravity());
         assert_eq!(g.piece.unwrap().y, y + 1);
-        // Down to the floor, then it locks after the delay.
         let mut t = t0;
         for _ in 0..40 {
             t += g.gravity();

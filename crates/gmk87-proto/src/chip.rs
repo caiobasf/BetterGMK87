@@ -1,9 +1,4 @@
-//! Reading the chip for backup, using the project firmware: the entire flash (both firmware
-//! banks, the config, the keys and the pairings) through VIA `0x03`, and the image memory
-//! through the `04 1A`/`04 1B` requests (`firmware/README.md`). **Nothing here erases or writes.**
-//!
-//! The factory firmware does not allow reading the chip: a backup is only possible with the
-//! project firmware running.
+//! Chip backup reads (flash and image memory); needs the project firmware. Never erases or writes.
 
 use tracing::debug;
 
@@ -12,22 +7,19 @@ use crate::project::{exchange, COMMAND};
 use crate::project_upload::checksum;
 use crate::via::{ViaPort, VIA_PACKET};
 
-/// Size of the chip's flash.
 pub const FLASH_LEN: usize = 0x10_0000;
 /// Where the two firmware banks start.
 pub const BANKS: [usize; 2] = [0, 0x4_0000];
-/// From here on: config, keys, macros and pairings. The project firmwares never write there.
+/// Config, keys, macros and pairings start here; the project firmwares never write there.
 pub const DATA_START: usize = 0x8_0000;
 /// System graphics (background and clock) in the image memory.
 pub const SYSTEM: std::ops::Range<usize> = 0..0x4_0000;
 
-/// Bytes per flash read.
 const FLASH_PIECE: usize = 27;
 const TRIES: usize = 5;
 /// Active-firmware marker at byte `0x20` of the bank.
 const ACTIVE: u8 = 0x4B;
 
-/// Firmware found in a bank.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BankImage {
     pub start: usize,
@@ -35,23 +27,17 @@ pub struct BankImage {
     pub image: Vec<u8>,
     /// CRC32 from inside the image, verified.
     pub crc: u32,
-    /// Was the bank in use when it was read.
     pub active: bool,
 }
 
-/// Where a firmware found on the chip comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Origin {
-    /// From the manufacturer, in a known version.
     Factory,
-    /// One of the project's versions.
     Project,
-    /// Not in the list. It may be another factory version: other keyboards ship with others
-    /// (V0104, V0112…), so never assume the factory firmware is V0105.
+    /// Not in the list; may be another factory version (V0104, V0112...), not only V0105.
     Unknown,
 }
 
-/// Known versions, by CRC32 (`firmware/VERSIONS.txt`).
 const KNOWN: [(u32, &str, Origin); 12] = [
     (0x7A1B_C5FC, "V0105 (factory)", Origin::Factory),
     (0xB890_4DD7, "V0111 (factory)", Origin::Factory),
@@ -67,7 +53,6 @@ const KNOWN: [(u32, &str, Origin); 12] = [
     (0x9A0F_F193, "project v9", Origin::Project),
 ];
 
-/// Name and origin of a firmware by CRC32.
 pub fn identify_firmware(crc: u32) -> (String, Origin) {
     KNOWN.iter().find(|(c, ..)| *c == crc).map_or_else(
         || (format!("unknown {crc:08X}"), Origin::Unknown),
@@ -75,8 +60,7 @@ pub fn identify_firmware(crc: u32) -> (String, Origin) {
     )
 }
 
-/// Checks the internals of a GMK87 firmware image and returns its CRC32 (the same one the
-/// official updater and the `flasher` use).
+/// Validates a firmware image and returns its CRC32.
 pub fn check_image(img: &[u8]) -> Result<u32> {
     if !(0x1_0000..=0x3_0000).contains(&img.len()) || img.len() % 16 != 4 {
         return Err(Error::InvalidValue(format!(
@@ -97,7 +81,6 @@ pub fn check_image(img: &[u8]) -> Result<u32> {
     Ok(crc)
 }
 
-/// Firmware in the bank starting at `start` in a flash copy, if there is a complete one.
 pub fn bank_in(flash: &[u8], start: usize) -> Option<BankImage> {
     let header = flash.get(start..start + 0x24)?;
     let size =
@@ -125,7 +108,7 @@ fn request(port: &mut impl ViaPort, args: &[u8], key: usize) -> Result<[u8; VIA_
         last = exchange(port, &p, key);
         match &last {
             Err(Error::Timeout { .. }) => {
-                // Discard late responses before retrying.
+                // Drop late responses before retrying.
                 while port.read(std::time::Duration::from_millis(20))?.is_some() {}
             }
             _ => return last,
@@ -134,7 +117,7 @@ fn request(port: &mut impl ViaPort, args: &[u8], key: usize) -> Result<[u8; VIA_
     last
 }
 
-/// Reads `len` bytes of flash starting at `start`. `progress` receives how many have arrived.
+/// `progress` receives the bytes read so far.
 pub fn read_flash(
     port: &mut impl ViaPort,
     start: usize,
@@ -155,7 +138,7 @@ pub fn read_flash(
     Ok(out)
 }
 
-/// Request to the image memory, waiting while it is busy.
+/// Retries while the image memory reports busy (status 2).
 fn image_request(port: &mut impl ViaPort, args: [u8; 4]) -> Result<[u8; VIA_PACKET]> {
     for _ in 0..500 {
         let r = request(port, &[COMMAND, args[1], args[2], args[3]], 4)?;
@@ -178,10 +161,9 @@ fn image_request(port: &mut impl ViaPort, args: [u8; 4]) -> Result<[u8; VIA_PACK
 const IMAGE_CHUNK: usize = 64_800;
 const IMAGE_PIECE: usize = 27;
 const IMAGE_UNIT: usize = 0x1000;
-/// How much of each span is used: a multiple of 4 KB.
 const IMAGE_STEP: usize = 15 * IMAGE_UNIT;
 
-/// Brings a span into RAM and returns the CRC32 of it.
+/// Loads a span into RAM and returns its CRC32.
 fn fetch(port: &mut impl ViaPort, start: usize) -> Result<u32> {
     let [lo, hi] = ((start / IMAGE_UNIT) as u16).to_le_bytes();
     image_request(port, [COMMAND, 0x1A, lo, hi])?;
@@ -190,7 +172,7 @@ fn fetch(port: &mut impl ViaPort, start: usize) -> Result<u32> {
     Ok(u32::from_le_bytes([r[5], r[6], r[7], r[8]]))
 }
 
-/// One span, verified by the RAM CRC before and after (the screen may draw in between).
+/// Verified by the RAM CRC before and after: the screen may draw in between.
 fn image_chunk(
     port: &mut impl ViaPort,
     start: usize,
@@ -218,8 +200,7 @@ fn image_chunk(
     )))
 }
 
-/// Reads `range` of the image memory (project firmware v5 onward). The animation is paused
-/// meanwhile; the screen is restored at the end, even on error.
+/// Needs project firmware v5+. Pauses the animation; restores the screen even on error.
 pub fn read_images(
     port: &mut impl ViaPort,
     range: std::ops::Range<usize>,
@@ -252,7 +233,6 @@ mod tests {
     use super::*;
     use std::time::Duration;
 
-    /// Minimal valid image: header, size and CRC at the end.
     fn image(len: usize, fill: u8) -> Vec<u8> {
         let mut v = vec![fill; len];
         v[0x18..0x1C].copy_from_slice(&(len as u32).to_le_bytes());
@@ -283,7 +263,7 @@ mod tests {
         let b = image(0x2_0004, 0x22);
         flash[..a.len()].copy_from_slice(&a);
         flash[0x4_0000..0x4_0000 + b.len()].copy_from_slice(&b);
-        flash[0x20] = 0; // bank 0 is deactivated
+        flash[0x20] = 0;
         let first = bank_in(&flash, 0).unwrap();
         assert!(!first.active);
         assert_eq!(first.image, a);

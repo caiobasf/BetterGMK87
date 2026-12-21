@@ -3,6 +3,8 @@ name = "gmk87-cli"
 description = "BetterGMK87: CLI for the Zuoya GMK87 keyboard screen"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+repository.workspace = true
 publish.workspace = true
 
 [[bin]]

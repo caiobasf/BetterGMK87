@@ -1,16 +1,5 @@
-//! Keys pressed on the real keyboard, for the key test: a Windows keyboard hook
-//! (`WH_KEYBOARD_LL`), enabled only while the test page is open. It reads the scan code,
-//! which does not depend on the layout (ABNT2, US...), and translates it to the HID code the
-//! firmware uses. In test mode, with the app window focused, it swallows the keys so Windows
-//! does not react (Win, Alt+Tab, volume, Print).
-//!
-//! With the app focused, the hook only hears keys if the keyboard is not registered for raw
-//! input in this process (winit registers it): see `drop_raw_keyboard`.
-//!
-//! The hook procedure never waits on anything: Windows silently removes a low-level hook that
-//! answers late. So the procedure only hands the key to a relay thread, which stores it and
-//! asks for a repaint. If the hook dies anyway, [`heard`] stops counting and the page
-//! reinstalls it.
+//! Low-level keyboard hook (`WH_KEYBOARD_LL`) for the key test: scan code to HID code. The hook
+//! never waits (Windows drops slow hooks): see CODE_NOTES_APP_SYSTEM.md, "keyhook.rs".
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
@@ -18,7 +7,6 @@ use std::sync::{Mutex, OnceLock};
 
 use eframe::egui;
 
-/// A key pressed (`down`) or released, already as a HID code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KeyEvent {
     pub hid: u16,
@@ -120,13 +108,10 @@ fn hid_from_vk(vk: u32) -> Option<u16> {
 static EVENTS: Mutex<Vec<KeyEvent>> = Mutex::new(Vec::new());
 static CTX: Mutex<Option<egui::Context>> = Mutex::new(None);
 static SWALLOW: AtomicBool = AtomicBool::new(false);
-/// Keys the hook has seen since the app started (to tell whether it is still alive).
 static HEARD: AtomicU64 = AtomicU64::new(0);
-/// Hook procedure -> relay thread.
 static RELAY: OnceLock<Sender<KeyEvent>> = OnceLock::new();
 
-/// Starts the relay thread once: it receives the keys from the hook, stores them and asks the
-/// window for a repaint. Waiting here (on egui's lock) does not delay the hook.
+/// Relay thread: stores keys and requests a repaint, so egui's lock never delays the hook.
 fn relay() -> &'static Sender<KeyEvent> {
     RELAY.get_or_init(|| {
         let (tx, rx) = mpsc::channel::<KeyEvent>();
@@ -150,7 +135,7 @@ fn relay() -> &'static Sender<KeyEvent> {
     })
 }
 
-/// How many keys the hook has seen so far (any key, pressed or released).
+/// Keys the hook has seen (down or up); stops growing if Windows removed the hook.
 pub fn heard() -> u64 {
     HEARD.load(Ordering::Relaxed)
 }
@@ -204,9 +189,7 @@ mod imp {
             let info = unsafe { &*(lparam as *const KBDLLHOOKSTRUCT) };
             // Any call shows the hook is alive, injected keys included.
             HEARD.fetch_add(1, Ordering::Relaxed);
-            // The fake Ctrl that AltGr sends (code 0x21D) and keys injected by programs are
-            // left out. Media keys (the knob) are the exception: Windows itself generates them
-            // from the keyboard's consumer-control interface, marked as injected.
+            // Skips AltGr's fake Ctrl and injected keys, except media keys (Windows injects those).
             let media = hid_from_vk(info.vkCode);
             let injected = info.flags & LLKHF_INJECTED != 0;
             let fake = info.scanCode & 0x200 != 0 || (injected && media.is_none());
@@ -227,12 +210,7 @@ mod imp {
         unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) }
     }
 
-    /// winit registers the keyboard for raw input (`WM_INPUT`, only for `DeviceEvent::Key`,
-    /// which egui does not use). While a window of a process with that registration is
-    /// focused, Windows does not call the process's own low-level hook: the keys only reached
-    /// the hook with the app in the background. Removing the keyboard registration (the
-    /// mouse one stays) brings them back. Tested on Windows 11 with a bare window: with the
-    /// registration the hook heard nothing while focused, without it every key.
+    /// Without this the hook hears nothing while the app is focused (winit's raw input).
     fn drop_raw_keyboard() {
         use windows_sys::Win32::UI::Input::{RegisterRawInputDevices, RAWINPUTDEVICE, RIDEV_REMOVE};
         let device = RAWINPUTDEVICE {
@@ -253,8 +231,7 @@ mod imp {
         }
     }
 
-    /// Installs the hook on a dedicated thread that only waits for keys, so it never waits on
-    /// the window thread.
+    /// Hook on its own thread, so it never waits on the window thread.
     pub fn start() -> Result<(), String> {
         if THREAD.load(Ordering::Relaxed) != 0 {
             return Ok(());
@@ -300,7 +277,6 @@ mod imp {
     }
 }
 
-/// Installs the hook (on its own thread).
 pub fn start(ctx: &egui::Context) -> Result<(), String> {
     if let Ok(mut c) = CTX.lock() {
         *c = Some(ctx.clone());
@@ -316,15 +292,13 @@ pub fn start(ctx: &egui::Context) -> Result<(), String> {
     }
 }
 
-/// Installs the hook again, keeping the swallow choice and the keys not read yet. For when
-/// Windows removed it without notice.
+/// Reinstalls the hook (Windows may drop it silently); keeps swallow and unread keys.
 pub fn restart(ctx: &egui::Context) -> Result<(), String> {
     #[cfg(windows)]
     imp::stop();
     start(ctx)
 }
 
-/// Removes the hook and stops swallowing keys.
 pub fn stop() {
     set_swallow(false);
     #[cfg(windows)]

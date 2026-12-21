@@ -3,7 +3,6 @@
 use crate::i18n::t;
 use crate::tr;
 
-/// Groups offered for changing a key's function.
 pub const GROUPS: [(&str, &[u16]); 6] = [
     (
         "Letters",
@@ -44,7 +43,7 @@ pub const GROUPS: [(&str, &[u16]); 6] = [
     ),
 ];
 
-/// Factory functions of the normal layer, by position (15 per row).
+/// Factory functions of the normal layer, 15 per row.
 pub const FACTORY: [u16; 120] = [
     0x29, 0x3A, 0x3B, 0x3C, 0x3D, 0x3E, 0x3F, 0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0xA8, 0x35,
     0x1E, 0x1F, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x2D, 0x2E, 0x2A, 0x49, 0x2B, 0x14,
@@ -56,15 +55,12 @@ pub const FACTORY: [u16; 120] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 ];
 
-/// No function.
 pub const NONE: u16 = 0;
 
-/// Short name, for the drawn key.
 /// First macro code: `0x5F12` on VIA 9 and `0x7702` on 11 (read from V0111, `0x2000C430`).
 const MACRO_V9: u16 = 0x5F12;
 const MACRO_V11: u16 = 0x7702;
 
-/// Code of macro `i` (0–15) in the keyboard's VIA protocol.
 pub fn macro_code(protocol: u16, i: u8) -> u16 {
     if protocol >= 11 {
         MACRO_V11 + u16::from(i)
@@ -73,7 +69,6 @@ pub fn macro_code(protocol: u16, i: u8) -> u16 {
     }
 }
 
-/// Which macro the code triggers, in both protocols.
 pub fn macro_index(code: u16) -> Option<u8> {
     [MACRO_V9, MACRO_V11]
         .into_iter()
@@ -146,7 +141,6 @@ pub fn short(code: u16) -> String {
     s.into()
 }
 
-/// Full name, for the list.
 pub fn long(code: u16) -> String {
     if let Some(i) = macro_index(code) {
         return tr!("Macro {n}", n = i + 1);

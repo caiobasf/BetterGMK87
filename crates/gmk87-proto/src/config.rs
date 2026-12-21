@@ -1,4 +1,4 @@
-//! 48-byte config and 37-byte info block (PROTOCOL.md §4.2 and §6).
+//! 48-byte config and 37-byte info block.
 
 use std::fmt;
 use std::str::FromStr;
@@ -9,13 +9,11 @@ use crate::error::{Error, Result};
 use crate::packet::hex;
 use crate::MIN_FRAME_DELAY_MS;
 
-/// Size of the config.
 pub const CONFIG_LEN: usize = 48;
-/// Size of the info block read with `0x03`.
+/// Info block read with `0x03`.
 pub const INFO_LEN: usize = 37;
 
-/// Known offsets within the config. The lighting ones come from gmk87-node (not confirmed
-/// by us); the screen ones come from the official app's captures.
+/// Offsets within the config; the lighting ones are unconfirmed (CODE_NOTES_PROTO.md, "config.rs").
 pub mod offset {
     pub const UNDERGLOW_EFFECT: usize = 1;
     pub const UNDERGLOW_BRIGHTNESS: usize = 2;
@@ -36,7 +34,6 @@ pub mod offset {
     pub const SLOT1_FRAMES: usize = 46;
 }
 
-/// What the screen shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum DisplayMode {
     Clock,
@@ -92,7 +89,7 @@ impl FromStr for DisplayMode {
     }
 }
 
-/// Keyboard config. Always obtained by reading and modified only in the necessary fields.
+/// Always read from the keyboard first, then only the needed fields change (unknown bytes stay).
 #[derive(Clone, PartialEq, Eq)]
 pub struct Config {
     bytes: [u8; CONFIG_LEN],
@@ -107,7 +104,6 @@ impl Config {
         &self.bytes
     }
 
-    /// `None` if the byte has a value outside 0–2.
     pub fn display_mode(&self) -> Option<DisplayMode> {
         DisplayMode::from_byte(self.bytes[offset::DISPLAY_MODE])
     }
@@ -124,14 +120,12 @@ impl Config {
         self.bytes[offset::SLOT1_FRAMES]
     }
 
-    /// Used in the upload session (M2).
     pub fn set_frame_counts(&mut self, slot0: u8, slot1: u8) {
         self.bytes[offset::SLOT0_FRAMES] = slot0;
         self.bytes[offset::SLOT1_FRAMES] = slot1;
     }
 
-    /// Frames the screen is showing, as a span of the image memory. `None` for the clock
-    /// (or an unknown mode).
+    /// `None` for the clock or an unknown mode.
     pub fn window(&self) -> Option<Window> {
         match self.display_mode()? {
             DisplayMode::Clock => None,
@@ -146,8 +140,7 @@ impl Config {
         }
     }
 
-    /// Shows any span of the `total` frames already written, changing only the counts and the
-    /// mode (PROTOCOL.md §7.1). Does not upload images.
+    /// Shows a span of the `total` frames already written; changes counts and mode, no upload.
     pub fn set_window(&mut self, window: Window, total: u8) -> Result<()> {
         let (slot0, slot1) = window.counts(total)?;
         self.set_frame_counts(slot0, slot1);
@@ -176,7 +169,7 @@ impl Config {
         Ok(())
     }
 
-    /// Writes date and time (BCD; weekday: Sunday = 0, Monday = 1 … Saturday = 6).
+    /// BCD fields; weekday 0 = Sunday.
     pub fn set_datetime(&mut self, now: &NaiveDateTime) {
         let year = (now.year().rem_euclid(100)) as u8;
         let fields = [
@@ -191,21 +184,20 @@ impl Config {
         self.bytes[offset::DATETIME..offset::DATETIME + 7].copy_from_slice(&fields);
     }
 
-    /// Raw date/time bytes: second, minute, hour, weekday, day, month, year.
     pub fn datetime_raw(&self) -> [u8; 7] {
         let mut out = [0u8; 7];
         out.copy_from_slice(&self.bytes[offset::DATETIME..offset::DATETIME + 7]);
         out
     }
 
-    /// Human-readable date/time. Invalid fields (the year reads back as `0xFF`) show as `??`.
+    /// Invalid fields (the year reads back as `0xFF`) show as `??`.
     pub fn datetime_display(&self) -> String {
         let [s, mi, h, _wd, d, mo, y] = self.datetime_raw();
         let f = |b: u8| from_bcd(b).map_or_else(|| "??".to_string(), |v| format!("{v:02}"));
         format!("{}/{}/20{} {}:{}:{}", f(d), f(mo), f(y), f(h), f(mi), f(s))
     }
 
-    /// Lighting bytes ([`crate::lighting`]). `interval`: 0 is the fastest.
+    /// `interval`: 0 is the fastest.
     pub(crate) fn set_lighting(
         &mut self,
         effect: u8,
@@ -239,7 +231,7 @@ impl fmt::Debug for Config {
     }
 }
 
-/// Contiguous span of the keyboard's image memory, in frames.
+/// Contiguous span of the image memory, in frames.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Window {
     pub start: u8,
@@ -247,11 +239,10 @@ pub struct Window {
 }
 
 impl Window {
-    /// Counts (slot 0, slot 1) that make one of the slots land on this span. Slot 1 starts
-    /// where slot 0 ends, so `slot0 = start` points slot 1 at `start`.
+    /// Frame counts (slot 0, slot 1) that put a slot on this span: slot 1 starts where slot 0 ends.
     pub fn counts(self, total: u8) -> Result<(u8, u8)> {
         let end = u16::from(self.start) + u16::from(self.len);
-        // Both slots need at least 1 frame, and nothing can go past what was written.
+        // Both slots need at least 1 frame.
         if self.len == 0 || end > u16::from(total) || self.len == total {
             return Err(Error::InvalidValue(format!(
                 "invalid frame range: {} starting at {} (written: {total})",
@@ -266,7 +257,7 @@ impl Window {
     }
 }
 
-/// Device info block (`0x03`). Only VID/PID have a known meaning.
+/// Only VID/PID have a known meaning.
 #[derive(Clone, PartialEq, Eq)]
 pub struct DeviceInfo {
     bytes: [u8; INFO_LEN],
@@ -296,13 +287,13 @@ impl fmt::Debug for DeviceInfo {
     }
 }
 
-/// 0–99 → BCD (`42` → `0x42`). Values above 99 are clamped to 99.
+/// Clamps to 99.
 pub fn to_bcd(n: u8) -> u8 {
     let n = n.min(99);
     ((n / 10) << 4) | (n % 10)
 }
 
-/// BCD → 0–99. `None` if any digit exceeds 9.
+/// `None` if a digit exceeds 9.
 pub fn from_bcd(b: u8) -> Option<u8> {
     let (hi, lo) = (b >> 4, b & 0x0f);
     (hi <= 9 && lo <= 9).then_some(hi * 10 + lo)
@@ -333,7 +324,6 @@ mod tests {
         assert_eq!(from_bcd(0x1a), None);
     }
 
-    /// Dates and bytes taken from `0x06` packets in `sniffed-reports.txt`.
     #[test]
     fn datetime_matches_captures() {
         let cases = [

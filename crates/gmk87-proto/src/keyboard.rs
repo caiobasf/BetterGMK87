@@ -1,4 +1,4 @@
-//! High-level command sequences (PROTOCOL.md §4.1).
+//! High-level command sequences of the original firmware.
 
 use std::thread;
 use std::time::{Duration, Instant};
@@ -12,19 +12,17 @@ use crate::error::{Error, Result};
 use crate::packet::{build_packet, hex, Command, Response};
 use crate::transport::Transport;
 
-/// ACK timeout for most commands (measured: 1.5–5 ms).
+/// Measured ACK time is 1.5-5 ms.
 pub const DEFAULT_ACK_TIMEOUT: Duration = Duration::from_millis(150);
 /// `0x02` may write to flash.
 pub const COMMIT_ACK_TIMEOUT: Duration = Duration::from_millis(1_000);
-/// `0x23` erases the image area before responding; the time grows with the number of frames
-/// (captures: 260–320 ms for 2 frames). See [`begin_upload_timeout`].
+/// `0x23` erases the image area before answering, so it grows with the frame count
+/// ([`begin_upload_timeout`]).
 pub const BEGIN_UPLOAD_ACK_TIMEOUT: Duration = Duration::from_millis(3_000);
-/// Per-frame margin on the `0x23` timeout.
 pub const BEGIN_UPLOAD_PER_FRAME: Duration = Duration::from_millis(1_000);
-/// Pause before each `0x02`, like the official app (~20 ms in the captures).
+/// Pause before each `0x02`, as the official app does.
 pub const COMMIT_DELAY: Duration = Duration::from_millis(20);
 
-/// ACK timeout per command.
 pub fn ack_timeout(command: Command) -> Duration {
     match command {
         Command::Commit => COMMIT_ACK_TIMEOUT,
@@ -33,19 +31,16 @@ pub fn ack_timeout(command: Command) -> Duration {
     }
 }
 
-/// `0x23` timeout for an upload of `frames` frames: 3 s + 1 s per frame.
 pub fn begin_upload_timeout(frames: usize) -> Duration {
     BEGIN_UPLOAD_ACK_TIMEOUT + BEGIN_UPLOAD_PER_FRAME * frames as u32
 }
 
-/// What is read from the keyboard on connect.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeviceState {
     pub info: DeviceInfo,
     pub config: Config,
 }
 
-/// Keyboard connected through a [`Transport`].
 pub struct Keyboard<T: Transport> {
     transport: T,
     commit_delay: Duration,
@@ -59,7 +54,7 @@ impl<T: Transport> Keyboard<T> {
         }
     }
 
-    /// Changes the pause before `0x02` (tests use zero).
+    /// Tests use zero.
     pub fn with_commit_delay(mut self, delay: Duration) -> Self {
         self.commit_delay = delay;
         self
@@ -77,13 +72,11 @@ impl<T: Transport> Keyboard<T> {
         self.transport
     }
 
-    /// Sends a command and waits for the ACK. Responses that do not belong to this packet are
-    /// discarded. No ACK in time → [`Error::Timeout`]; the command is **not** resent.
+    /// Foreign responses are discarded. No ACK in time gives [`Error::Timeout`]; never resends.
     pub fn send(&mut self, command: Command, pos: u32, data: &[u8]) -> Result<[u8; 4]> {
         self.send_with_timeout(command, pos, data, ack_timeout(command))
     }
 
-    /// Like [`Self::send`], with a timeout chosen by the caller.
     pub fn send_with_timeout(
         &mut self,
         command: Command,
@@ -132,8 +125,7 @@ impl<T: Transport> Keyboard<T> {
         }
     }
 
-    /// Reads the info block and the config, in the official app's sequence:
-    /// `01`, `03`×10, `02`, `05`×13.
+    /// Official app's sequence: `01`, `03`×10, `02`, `05`×13.
     pub fn read_state(&mut self) -> Result<DeviceState> {
         debug!("reading info and config");
         self.send(Command::Init, 0, &[])?;
@@ -148,7 +140,7 @@ impl<T: Transport> Keyboard<T> {
 
         self.send(Command::Commit, 0, &[])?;
 
-        // The first read (1 byte) is discarded, as in the official app.
+        // First 1-byte read is discarded, as in the official app.
         self.send(Command::ReadConfig, 0, &[0])?;
         let mut config = [0u8; CONFIG_LEN];
         for pos in (0..CONFIG_LEN).step_by(4) {
@@ -164,12 +156,11 @@ impl<T: Transport> Keyboard<T> {
         Ok(state)
     }
 
-    /// Shortcut for [`Self::read_state`] when only the config matters.
     pub fn read_config(&mut self) -> Result<Config> {
         Ok(self.read_state()?.config)
     }
 
-    /// Writes the config: `01`, `06`, `02`. Use only with a config obtained by reading.
+    /// `01`, `06`, `02`. Only with a config obtained by reading.
     pub fn write_config(&mut self, config: &Config) -> Result<()> {
         self.check_writable()?;
         debug!(?config, "writing config");
@@ -179,7 +170,7 @@ impl<T: Transport> Keyboard<T> {
         Ok(())
     }
 
-    /// Refuses to write on firmware newer than the known ones.
+    /// Refuses firmware newer than [`MAX_WRITABLE_REVISION`].
     pub(crate) fn check_writable(&self) -> Result<()> {
         match self.transport.firmware_revision() {
             Some(r) if r > MAX_WRITABLE_REVISION => Err(Error::UnsupportedFirmware(r)),
@@ -187,7 +178,7 @@ impl<T: Transport> Keyboard<T> {
         }
     }
 
-    /// Read → modify → write. Returns the config that was written.
+    /// Read, modify, write; returns what was written.
     pub fn update_config(
         &mut self,
         modify: impl FnOnce(&mut Config) -> Result<()>,
@@ -198,7 +189,6 @@ impl<T: Transport> Keyboard<T> {
         Ok(config)
     }
 
-    /// Sets the keyboard clock.
     pub fn sync_time(&mut self, now: NaiveDateTime) -> Result<Config> {
         self.update_config(|c| {
             c.set_datetime(&now);
@@ -206,7 +196,7 @@ impl<T: Transport> Keyboard<T> {
         })
     }
 
-    /// Changes what the screen shows. Also sets the time, as the official app does on every write.
+    /// Also sets the time, as the official app does on every write.
     pub fn set_display_mode(&mut self, mode: DisplayMode, now: NaiveDateTime) -> Result<Config> {
         self.update_config(|c| {
             c.set_display_mode(mode);

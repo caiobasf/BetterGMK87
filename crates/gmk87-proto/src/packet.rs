@@ -1,24 +1,21 @@
-//! Building 64-byte packets and parsing 8-byte responses (PROTOCOL.md §2–§3).
+//! Builds 64-byte packets and parses 8-byte responses.
 
 use std::fmt;
 
 use crate::error::{Error, Result};
 
-/// Size of a sent packet, including the report ID.
+/// Including the report ID.
 pub const PACKET_LEN: usize = 64;
-/// Size of a response, including the report ID.
+/// Including the report ID.
 pub const RESPONSE_LEN: usize = 8;
-/// Report ID of all config packets.
 pub const REPORT_ID: u8 = 0x04;
-/// Maximum number of data bytes in a packet.
 pub const MAX_PAYLOAD: usize = 56;
-/// Largest representable position (24 bits).
+/// 24 bits.
 pub const MAX_POSITION: u32 = 0x00FF_FFFF;
 
-/// A packet ready to send.
 pub type Packet = [u8; PACKET_LEN];
 
-/// Commands observed in the official app's captures. There is no variant for anything else.
+/// Only commands seen in the official app's captures; there is deliberately no variant for others.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum Command {
@@ -26,13 +23,13 @@ pub enum Command {
     Init = 0x01,
     /// Closes the transaction and applies it.
     Commit = 0x02,
-    /// Reads 4 bytes of the device's info block.
+    /// Reads 4 bytes of the info block.
     ReadInfo = 0x03,
     /// Reads 4 bytes of the config.
     ReadConfig = 0x05,
     /// Writes the entire config.
     WriteConfig = 0x06,
-    /// Sends a chunk of the image.
+    /// One chunk of the image.
     FrameData = 0x21,
     /// Starts the image upload session.
     BeginUpload = 0x23,
@@ -64,7 +61,7 @@ pub fn checksum(packet: &Packet) -> u16 {
         .fold(0u16, |acc, &b| acc.wrapping_add(u16::from(b)))
 }
 
-/// Builds a packet: report ID, checksum, command, length, 24-bit position and data.
+/// Layout: report ID, checksum, command, length, 24-bit position, data.
 pub fn build_packet(command: Command, pos: u32, data: &[u8]) -> Result<Packet> {
     if data.len() > MAX_PAYLOAD {
         return Err(Error::PayloadTooLarge(data.len()));
@@ -76,7 +73,7 @@ pub fn build_packet(command: Command, pos: u32, data: &[u8]) -> Result<Packet> {
     let mut packet = [0u8; PACKET_LEN];
     packet[0] = REPORT_ID;
     packet[3] = command.code();
-    packet[4] = data.len() as u8; // <= 56, fits in u8
+    packet[4] = data.len() as u8;
     packet[5..8].copy_from_slice(&pos.to_le_bytes()[..3]);
     packet[8..8 + data.len()].copy_from_slice(data);
 
@@ -85,14 +82,14 @@ pub fn build_packet(command: Command, pos: u32, data: &[u8]) -> Result<Packet> {
     Ok(packet)
 }
 
-/// Keyboard response: echo of the sent bytes 0–3 + 4 data bytes.
+/// Echo of the sent bytes 0-3, then 4 data bytes.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Response {
     raw: [u8; RESPONSE_LEN],
 }
 
 impl Response {
-    /// Parses the bytes read. Returns `None` if it is not a response from the config channel.
+    /// `None` if it is not from the config channel.
     pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
         if bytes.len() < RESPONSE_LEN || bytes[0] != REPORT_ID {
             return None;
@@ -106,13 +103,12 @@ impl Response {
         self.raw[3]
     }
 
-    /// Bytes 4–7: data from `ReadInfo`/`ReadConfig`; an echo for the other commands.
+    /// Bytes 4-7: data for reads, an echo for the other commands.
     pub fn data(&self) -> [u8; 4] {
         [self.raw[4], self.raw[5], self.raw[6], self.raw[7]]
     }
 
-    /// Is this the ACK for this packet? Report ID, checksum and command must match. The checksum
-    /// includes the position, so this also tells apart consecutive reads of the same command.
+    /// The checksum covers the position, so this also tells consecutive reads apart.
     pub fn acknowledges(&self, sent: &Packet) -> bool {
         self.raw[..4] == sent[..4]
     }
@@ -128,7 +124,6 @@ impl fmt::Debug for Response {
     }
 }
 
-/// Space-separated hex bytes, for logs.
 pub fn hex(bytes: &[u8]) -> String {
     let mut s = String::with_capacity(bytes.len() * 3);
     for (i, b) in bytes.iter().enumerate() {
@@ -181,7 +176,6 @@ mod tests {
         assert_eq!(head(&cfg_2c, 8), from_hex("04 35 00 05 04 2c 00 00"));
     }
 
-    /// Image packets from `sniffed-reports.txt` (ikkentim/gmk87-usb-reverse).
     #[test]
     fn frame_data_packets_match_captures() {
         let red = [0xf8, 0x00].repeat(28);
@@ -230,7 +224,7 @@ mod tests {
         assert!(ok.acknowledges(&sent));
         assert_eq!(ok.data(), [0x00, 0x00, 0xf8, 0xff]);
 
-        // Same command 0x05 response, but from another position: not the ACK.
+        // Same command, other position: not the ACK.
         let stale = Response::from_bytes(&from_hex("04 09 00 05 00 00 09 00")).unwrap();
         assert!(!stale.acknowledges(&sent));
     }

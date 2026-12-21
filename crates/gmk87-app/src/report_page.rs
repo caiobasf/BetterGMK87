@@ -7,11 +7,9 @@ use crate::i18n::t;
 use crate::worker::Conn;
 use crate::{theme, tr};
 
-/// Where project issues are opened.
 const ISSUES: &str = "https://github.com/caiobasf/BetterGMK87/issues/new";
 
 impl GmkApp {
-    /// App version, system and keyboard: what helps in understanding a problem.
     fn diagnostics(&self) -> String {
         let (_, conn, _) = self.connection();
         let firmware = match &self.conn {
@@ -124,7 +122,7 @@ impl GmkApp {
     }
 }
 
-/// Encodes text for use in a URL (RFC 3986: only letters, digits and `-._~` pass through).
+/// Percent-encoding (RFC 3986): only letters, digits and `-._~` pass through.
 fn encode(text: &str) -> String {
     let mut out = String::with_capacity(text.len() * 3);
     for b in text.bytes() {

@@ -71,7 +71,6 @@ fn never_sends_forbidden_commands() {
     );
 }
 
-/// Transport that records writes and returns predefined responses.
 struct Fake {
     writes: RefCell<Vec<Packet>>,
     replies: Vec<Option<Vec<u8>>>,
@@ -110,11 +109,11 @@ fn stale_responses_are_skipped() {
     let mut kb = Keyboard::new(Fake {
         writes: RefCell::new(Vec::new()),
         replies: vec![
-            // late response from an earlier read (pos 0x00)
+            // Late response from the read at pos 0x00.
             Some(vec![0x04, 0x09, 0x00, 0x05, 0x00, 0x00, 0x09, 0x00]),
-            // report for something else
+            // Foreign report.
             Some(vec![0x01, 0x00, 0x00]),
-            // correct ACK for pos 0x04
+            // The ACK for pos 0x04.
             Some(vec![0x04, 0x0d, 0x00, 0x05, 0x00, 0x00, 0xf8, 0xff]),
         ],
     });
@@ -124,7 +123,6 @@ fn stale_responses_are_skipped() {
     assert_eq!(data, [0x00, 0x00, 0xf8, 0xff]);
 }
 
-/// Simulator that claims to have another firmware revision.
 struct Revision(SimulatedKeyboard, u16);
 
 impl gmk87_proto::Transport for Revision {

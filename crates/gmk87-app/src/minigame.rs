@@ -1,9 +1,5 @@
-//! Common base of the minigames (Extras > Minigames): the screen as palette indices, the
-//! buttons read from the real keyboard, key auto-repeat and what every game provides.
-//!
-//! The game runs in the app; each frame goes to the keyboard screen through the project
-//! firmware's video (v6 onward, cable only, `gmk87_proto::video`), which takes 4×4-pixel blocks
-//! with **two colors each**. Games draw on a grid aligned to those blocks so nothing smears.
+//! Base of the minigames: palette-index canvas, buttons, key auto-repeat and the `Game` trait.
+//! Video blocks are 4×4 px with two colors each, so games draw on a grid aligned to them.
 
 use std::time::{Duration, Instant};
 
@@ -13,13 +9,11 @@ use image::RgbImage;
 
 use crate::font;
 
-/// Area the video covers: 240 × 132 (the screen has 135 rows; 1 at the top and 2 at the
-/// bottom stay black).
+/// Video area, 240 × 132: of the 135 screen rows, 1 at the top and 2 at the bottom stay black.
 pub const W: usize = video::WIDTH;
 pub const H: usize = video::HEIGHT;
 
-/// Palette indices shared by the games. Index 0 must be black: the video starts with a black
-/// screen and the encoder assumes so.
+/// Palette indices. Index 0 must be black: the video starts black and the encoder assumes it.
 pub mod color {
     pub const BLACK: u8 = 0;
     pub const WHITE: u8 = 1;
@@ -28,7 +22,7 @@ pub mod color {
     pub const GHOST: u8 = 4;
     pub const RED: u8 = 5;
     pub const GOLD: u8 = 6;
-    /// Seven bright colors for pieces; each has a darker shade at `+ SHADE`.
+    /// Seven piece colors; each has a darker shade at `+ SHADE`.
     pub const BRIGHT: u8 = 10;
     pub const SHADE: u8 = 10;
 }
@@ -43,7 +37,6 @@ const BASE: [Rgb; 7] = [
     [255, 190, 60],
 ];
 
-/// Bright colors (rose, teal, amber, sky, lime, violet, coral).
 const BRIGHT: [Rgb; 7] = [
     [255, 105, 180],
     [60, 210, 190],
@@ -54,7 +47,6 @@ const BRIGHT: [Rgb; 7] = [
     [255, 120, 90],
 ];
 
-/// The full 256-color palette sent to the keyboard.
 pub fn palette() -> [Rgb; 256] {
     let mut p = [[0; 3]; 256];
     p[..BASE.len()].copy_from_slice(&BASE);
@@ -66,12 +58,10 @@ pub fn palette() -> [Rgb; 256] {
     p
 }
 
-/// Color of a palette index.
 pub fn rgb(index: u8) -> Rgb {
     palette()[usize::from(index)]
 }
 
-/// One frame, as palette indices.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Canvas {
     pub px: Vec<u8>,
@@ -90,7 +80,7 @@ impl Canvas {
         self.px.fill(color::BLACK);
     }
 
-    /// Filled rectangle; whatever falls outside is clipped.
+    /// Clips what falls outside.
     pub fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, c: u8) {
         let (x0, y0) = (x.max(0), y.max(0));
         let (x1, y1) = ((x + w).min(W as i32), (y + h).min(H as i32));
@@ -108,7 +98,6 @@ impl Canvas {
         self.px[y * W + x]
     }
 
-    /// Text in the 5×7 font (uppercase; accents are dropped).
     pub fn text(&mut self, x: i32, y: i32, text: &str, scale: i32, c: u8) {
         let mut cx = x;
         for ch in text.chars() {
@@ -123,13 +112,12 @@ impl Canvas {
         }
     }
 
-    /// Text centered in the span `x .. x + w`.
     pub fn text_centered(&mut self, x: i32, w: i32, y: i32, text: &str, scale: i32, c: u8) {
         let tw = font::text_width(text, scale as u32) as i32;
         self.text(x + (w - tw) / 2, y, text, scale, c);
     }
 
-    /// The whole screen (240 × 135) in color, as the keyboard shows it: for the app's mirror.
+    /// Full 240 × 135 image as the keyboard shows it, for the app's mirror.
     pub fn to_image(&self) -> RgbImage {
         let palette = palette();
         let mut img = RgbImage::new(W as u32, gmk87_proto::DISPLAY_HEIGHT as u32);
@@ -141,7 +129,6 @@ impl Canvas {
     }
 }
 
-/// What the player presses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Button {
     Left,
@@ -152,14 +139,12 @@ pub enum Button {
     Action,
     /// Second action (rotate counterclockwise).
     Back,
-    /// Drop or fire.
     Drop,
     Pause,
     Start,
 }
 
-/// Button for a key (HID code, as the keyboard sends it). Arrows and WASD move, X/Z and the
-/// rotary knob act, space drops, Esc/P pause and Enter starts.
+/// Arrows/WASD move, X/Z and the rotary knob act, space drops, Esc/P pause, Enter starts.
 pub fn button(hid: u16) -> Option<Button> {
     Some(match hid {
         0x50 | 0x04 => Button::Left,
@@ -175,22 +160,21 @@ pub fn button(hid: u16) -> Option<Button> {
     })
 }
 
-/// Auto-repeat of a held button: first repeat after `delay`, then one every `every`.
+/// First repeat after `delay`, then one every `every`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Repeat {
     pub delay: Duration,
     pub every: Duration,
 }
 
-/// Held buttons and when each repeats. Windows' own key repeat is ignored: each game sets its
-/// pace.
+/// Windows' own key repeat is ignored: each game sets its pace.
 #[derive(Debug, Default)]
 pub struct Controls {
     held: Vec<(Button, Option<Instant>)>,
 }
 
 impl Controls {
-    /// A key went down or up. Returns the button to deliver now (only on the first press).
+    /// Returns the button to deliver now (only on the first press).
     pub fn key(
         &mut self,
         b: Button,
@@ -212,7 +196,6 @@ impl Controls {
         }
     }
 
-    /// Buttons whose repeat is due.
     pub fn due(&mut self, now: Instant, repeat: impl Fn(Button) -> Option<Repeat>) -> Vec<Button> {
         let mut out = Vec::new();
         for (b, next) in &mut self.held {
@@ -226,21 +209,17 @@ impl Controls {
         out
     }
 
-    /// Nothing held (focus lost, game paused).
     pub fn clear(&mut self) {
         self.held.clear();
     }
 
-    /// When the next repeat is due, to schedule the next repaint.
     pub fn next_due(&self) -> Option<Instant> {
         self.held.iter().filter_map(|(_, t)| *t).min()
     }
 }
 
-/// Stage of a game.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Phase {
-    /// Waiting for Enter.
     Ready,
     Playing,
     Paused,
@@ -254,8 +233,7 @@ pub struct Glow {
     pub keys: Rgb,
 }
 
-/// What every minigame provides. The app reads the keys, calls `press`/`update` and sends
-/// whatever `draw` produces.
+/// The app reads keys, calls `press`/`update` and sends what `draw` produces.
 pub trait Game {
     fn press(&mut self, b: Button, now: Instant);
     /// How a held button repeats (`None`: it does not).
@@ -265,14 +243,14 @@ pub trait Game {
     fn draw(&self, canvas: &mut Canvas, best: u32);
     fn phase(&self) -> Phase;
     fn score(&self) -> u32;
-    /// Pauses (the window lost focus).
+    /// Called when the window loses focus.
     fn pause(&mut self, now: Instant);
     fn glow(&self, now: Instant) -> Glow;
-    /// When the game needs the next update even without keys (gravity, animations).
+    /// When the next update is due even without keys (gravity, animations).
     fn next_update(&self) -> Option<Instant>;
 }
 
-/// Small random generator (xorshift), enough for shuffling pieces.
+/// xorshift: enough for shuffling pieces.
 #[derive(Debug, Clone)]
 pub struct Rng(u64);
 
@@ -297,7 +275,6 @@ impl Rng {
         x
     }
 
-    /// Number in `0..n`.
     pub fn below(&mut self, n: usize) -> usize {
         (self.next_u64() % n as u64) as usize
     }
@@ -338,7 +315,6 @@ mod tests {
         };
         let mut c = Controls::default();
         assert_eq!(c.key(Button::Left, true, t0, Some(r)), Some(Button::Left));
-        // The system's own repeat is ignored.
         assert_eq!(c.key(Button::Left, true, t0, Some(r)), None);
         let rep = |_| Some(r);
         assert!(c.due(t0 + Duration::from_millis(100), rep).is_empty());

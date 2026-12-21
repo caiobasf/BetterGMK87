@@ -1,6 +1,5 @@
-//! The drawn keyboard, styled after the real GMK87: a case with a wide border, keys in recessed
-//! wells per group, the screen and rotary knob on a single aluminium plate, and the side LED
-//! below Page Down. Measurements taken from photos (1u ≈ 95 px). Black or white.
+//! The drawn keyboard, styled after the real GMK87, black or white. Measurements come from
+//! photos (1u ≈ 95 px).
 
 use eframe::egui::{
     self, pos2, vec2, Align2, Color32, CornerRadius, Pos2, Rect, Sense, Shadow, Stroke, StrokeKind,
@@ -21,13 +20,11 @@ pub struct Key {
 }
 
 impl Key {
-    /// Key center, in key units from the top-left corner.
     pub fn center(&self) -> (f32, f32) {
         (self.x + self.w / 2.0, self.y + 0.5)
     }
 }
 
-/// Color of the drawn keyboard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum BoardColor {
     #[default]
@@ -35,7 +32,6 @@ pub enum BoardColor {
     White,
 }
 
-/// Colors of each part of the keyboard.
 struct Palette {
     case: Color32,
     case_edge: Color32,
@@ -45,7 +41,7 @@ struct Palette {
     cap_top: Color32,
     cap_hover: Color32,
     legend: Color32,
-    /// How much the light tints the key (on white, the key is already light).
+    /// How much the light tints the key; on white the key is already light.
     tint: f32,
     knob: Color32,
     knob_face: Color32,
@@ -87,20 +83,17 @@ impl BoardColor {
     }
 }
 
-/// Rotary knob (its press function).
+/// Rotary knob press.
 pub const KNOB: u8 = 14;
 /// Fn: the computer never receives this key.
 pub const FN: u8 = 85;
-/// Width and height of the keyboard, in key units.
 pub const WIDTH_KEYS: f32 = SIZE.x;
 pub const HEIGHT_KEYS: f32 = SIZE.y;
-/// Size in key units, without the case.
 const SIZE: Vec2 = vec2(18.25, 6.25);
-/// Case border: sides, top and bottom.
 const SIDE: f32 = 0.42;
 const TOP: f32 = 0.72;
 const BOTTOM: f32 = 0.5;
-/// Recessed wells where the keys sit: (x, y, width, height).
+/// Recessed key wells: (x, y, width, height).
 const WELLS: [(f32, f32, f32, f32); 9] = [
     (0.0, 0.0, 1.0, 1.0),
     (1.25, 0.0, 4.0, 1.0),
@@ -112,18 +105,15 @@ const WELLS: [(f32, f32, f32, f32); 9] = [
     (16.25, 4.25, 1.0, 1.0),
     (15.25, 5.25, 3.0, 1.0),
 ];
-/// Aluminium plate holding the screen and the knob.
 const PLATE: (f32, f32, f32, f32) = (15.25, 0.0, 3.0, 1.0);
-/// Gray aluminium, only slightly silvery.
 const ALU_LIGHT: Color32 = Color32::from_rgb(138, 140, 144);
 const ALU_DARK: Color32 = Color32::from_rgb(104, 106, 110);
 const ALU_EDGE: Color32 = Color32::from_rgb(84, 86, 90);
 const SIDE_LED_OFF: Color32 = Color32::from_rgb(104, 110, 118);
-/// How far a key sinks when pressed, in key units, and how long it takes.
+/// Depth a pressed key sinks, in key units, and how long it takes.
 const PRESS_DEPTH: f32 = 0.09;
 const PRESS_TIME: f32 = 0.07;
 
-/// Position, LED and width of each key, one row at a time.
 pub fn keys() -> &'static [Key] {
     static KEYS: std::sync::OnceLock<Vec<Key>> = std::sync::OnceLock::new();
     KEYS.get_or_init(|| {
@@ -179,10 +169,9 @@ pub fn keys() -> &'static [Key] {
 pub struct View<'a> {
     pub lights: &'a [Color32; LEDS],
     pub labels: &'a dyn Fn(u8) -> String,
-    /// Positions marked with an outline.
+    /// Key marked with an outline.
     pub selected: Option<u8>,
-    /// The selected key is the one being remapped: it is also darkened, since it cannot be its
-    /// own new function.
+    /// The selected key is being remapped: also darkened, as it cannot be its own new function.
     pub locked: bool,
     /// Positions with a dot (remapped function).
     pub changed: &'a dyn Fn(u8) -> bool,
@@ -194,15 +183,12 @@ pub struct View<'a> {
     /// Side LED color, below Page Down (`None`: off and not clickable).
     pub side: Option<Color32>,
     pub color: BoardColor,
-    /// How far the rotary knob has turned, in radians.
     pub knob_turn: f32,
 }
 
 #[derive(Default)]
 pub struct Touch {
-    /// The side LED was clicked.
     pub side: bool,
-    /// Key clicked right now.
     pub clicked: Option<u8>,
     /// Key under the cursor with the button held (for paint-dragging).
     pub pressed: Option<u8>,
@@ -214,12 +200,10 @@ fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
     Color32::from_rgb(f(a.r(), b.r()), f(a.g(), b.g()), f(a.b(), b.b()))
 }
 
-/// How visible the light is, by its strongest channel.
 fn level(c: Color32) -> f32 {
     f32::from(c.r().max(c.g()).max(c.b())) / 255.0
 }
 
-/// Total size in key units, including the case.
 fn total() -> Vec2 {
     vec2(SIZE.x + 2.0 * SIDE, SIZE.y + TOP + BOTTOM)
 }
@@ -228,7 +212,6 @@ pub fn height_for(width: f32) -> f32 {
     width / total().x * total().y
 }
 
-/// Rectangle with a top-to-bottom gradient (no rounded corners).
 fn vertical_gradient(painter: &egui::Painter, rect: Rect, top: Color32, bottom: Color32) {
     let mut mesh = egui::Mesh::default();
     mesh.colored_vertex(rect.left_top(), top);
@@ -252,7 +235,6 @@ pub fn show(ui: &mut egui::Ui, width: f32, view: &View<'_>) -> Touch {
         Rect::from_min_size(origin + vec2(x, y) * unit, vec2(w, h) * unit)
     };
 
-    // Case: floor shadow, matte body and a thin highlight on the top edge.
     let floor = Shadow {
         offset: [0, (0.12 * unit) as i8],
         blur: (0.5 * unit) as u8,
@@ -273,7 +255,6 @@ pub fn show(ui: &mut egui::Ui, width: f32, view: &View<'_>) -> Touch {
     );
     painter.rect_filled(shine, 0.0, pal.shine);
 
-    // Key wells (slightly larger than the keys).
     let pad = 0.05;
     for (x, y, w, h) in WELLS {
         let well = at(x - pad, y - pad, w + 2.0 * pad, h + 2.0 * pad);
@@ -285,7 +266,7 @@ pub fn show(ui: &mut egui::Ui, width: f32, view: &View<'_>) -> Touch {
     let mut touch = Touch::default();
     let gap = 0.045 * unit;
 
-    // Light bleeds around the keys: first all the lights, then the keys on top.
+    // Light bleeds around the keys: all lights first, then the keys on top.
     for key in keys() {
         let light = key
             .led
@@ -314,13 +295,11 @@ pub fn show(ui: &mut egui::Ui, width: f32, view: &View<'_>) -> Touch {
             hovered = Some(key.position);
         }
         let held = (view.held)(key.position);
-        // Sinks and returns smoothly, at the pace of a real key.
         let id = response.id.with(("key", key.position));
         let t = ui
             .ctx()
             .animate_bool_with_time(id, held || (over && down), PRESS_TIME);
         let cap = rest.translate(vec2(0.0, PRESS_DEPTH * unit * t));
-        // Shadow under the key: it fades as the key sinks.
         let lift = Shadow {
             offset: [0, ((0.06 * (1.0 - t)) * unit) as i8],
             blur: (0.08 * unit) as u8,
@@ -331,14 +310,12 @@ pub fn show(ui: &mut egui::Ui, width: f32, view: &View<'_>) -> Touch {
         let darken = |c: Color32| mix(c, Color32::BLACK, 0.14 * t);
         let top_color = if over { pal.cap_hover } else { pal.cap_top };
         painter.rect_filled(cap, radius(0.16), darken(mix(pal.cap_side, light, 0.3 * l)));
-        // Soft top surface: slightly smaller, pulled upward.
         let top = Rect::from_min_max(
             cap.min + vec2(0.07 * unit, 0.05 * unit),
             cap.max - vec2(0.07 * unit, 0.11 * unit),
         );
         let face = darken(mix(top_color, light, 0.12 * l));
         painter.rect_filled(top, radius(0.13), face);
-        // Soft gloss on the upper half of the surface.
         let gloss = Rect::from_min_max(top.min, pos2(top.right(), top.center().y));
         painter.rect_filled(
             gloss.shrink2(vec2(0.04 * unit, 0.02 * unit)),
@@ -368,7 +345,6 @@ pub fn show(ui: &mut egui::Ui, width: f32, view: &View<'_>) -> Touch {
         }
     }
 
-    // Side LED: the gray pill below Page Down.
     let mut side_over = false;
     let bar = at(17.33, 3.46, 0.92, 0.18);
     let pill = CornerRadius::same((bar.height() / 2.0) as u8);
@@ -400,7 +376,6 @@ pub fn show(ui: &mut egui::Ui, width: f32, view: &View<'_>) -> Touch {
         }
     }
 
-    // Gray aluminium plate, lightly brushed, with the screen and the knob.
     let (px, py, pw, ph) = PLATE;
     let plate = at(px - pad, py - pad, pw + 2.0 * pad, ph + 2.0 * pad);
     {
@@ -429,7 +404,6 @@ pub fn show(ui: &mut egui::Ui, width: f32, view: &View<'_>) -> Touch {
         StrokeKind::Inside,
     );
 
-    // 240×135 screen, with its black bezel.
     let window = at(15.45, 0.07, 1.6, 0.86);
     painter.rect_filled(
         window.expand(0.03 * unit),
@@ -460,7 +434,6 @@ pub fn show(ui: &mut egui::Ui, width: f32, view: &View<'_>) -> Touch {
         );
     }
 
-    // Rotary knob: knurled, with a highlight on top and the mark that turns with it.
     let c = origin + vec2(17.8, 0.5) * unit;
     let r = 0.4 * unit;
     let over = pointer.is_some_and(|p| p.distance(c) < r);
@@ -501,7 +474,7 @@ pub fn show(ui: &mut egui::Ui, width: f32, view: &View<'_>) -> Touch {
         rk * 0.22,
         Color32::from_white_alpha(26),
     );
-    // The mark: a stroke from the center to the edge, at the knob's angle (pointing up at rest).
+    // Points up at rest.
     let mark = view.knob_turn - std::f32::consts::FRAC_PI_2;
     let d = vec2(mark.cos(), mark.sin());
     painter.line_segment(
@@ -533,7 +506,6 @@ pub fn show(ui: &mut egui::Ui, width: f32, view: &View<'_>) -> Touch {
     touch
 }
 
-/// Upper symbol on number and punctuation keys, as on real keycaps.
 fn shifted(text: &str) -> Option<&'static str> {
     Some(match text {
         "`" => "~",
@@ -561,131 +533,112 @@ fn shifted(text: &str) -> Option<&'static str> {
     })
 }
 
-/// The key legend, styled like real keycaps: paired symbols, arrows and drawn icons.
+/// Mirrors the printed keycaps (Montserrat); the space bar has no legend.
 fn legend_text(painter: &egui::Painter, top: Rect, unit: f32, text: &str, color: Color32) {
     let c = top.center();
-    let stroke = Stroke::new((0.035 * unit).max(1.2), color);
     match text {
-        "" => {
-            // Space bar: the small dash at the top.
-            let y = top.top() + 0.16 * unit;
-            painter.line_segment(
-                [pos2(c.x - 0.3 * unit, y), pos2(c.x + 0.3 * unit, y)],
-                stroke,
-            );
-        }
-        "←" | "→" | "↑" | "↓" => arrow(painter, c, 0.15 * unit, text, color),
-        "Backspace" => {
-            // Long left arrow.
-            let (a, b) = (c - vec2(0.3 * unit, 0.0), c + vec2(0.3 * unit, 0.0));
-            painter.line_segment([a, b], stroke);
-            painter.line_segment([a, a + vec2(0.1, -0.07) * unit], stroke);
-            painter.line_segment([a, a + vec2(0.1, 0.07) * unit], stroke);
-        }
-        "Enter" => {
-            let font = theme::legend(0.22 * unit);
-            painter.text(
-                c + vec2(0.1 * unit, 0.0),
-                Align2::CENTER_CENTER,
-                "Enter",
-                font,
-                color,
-            );
-            // Return arrow before the word.
-            let tip = c + vec2(-0.48 * unit, 0.03 * unit);
-            let corner = tip + vec2(0.2 * unit, 0.0);
-            painter.line_segment([tip, corner], stroke);
-            painter.line_segment([corner, corner + vec2(0.0, -0.1 * unit)], stroke);
-            painter.line_segment([tip, tip + vec2(0.06, -0.05) * unit], stroke);
-            painter.line_segment([tip, tip + vec2(0.06, 0.05) * unit], stroke);
-        }
-        "Shift" => {
-            let font = theme::legend(0.2 * unit);
-            painter.text(
-                c + vec2(0.1 * unit, 0.0),
-                Align2::CENTER_CENTER,
-                "Shift",
-                font,
-                color,
-            );
-            shift_icon(painter, c + vec2(-0.32 * unit, 0.0), 0.09 * unit, stroke);
-        }
-        "Menu" => {
-            // Menu icon: a sheet of paper with lines.
-            let r = Rect::from_center_size(c, vec2(0.18, 0.22) * unit);
-            painter.rect_stroke(r, 1.0, stroke, StrokeKind::Inside);
-            for k in 1..=3 {
-                let y = r.top() + r.height() * k as f32 / 4.0;
-                painter.line_segment(
-                    [
-                        pos2(r.left() + 0.04 * unit, y),
-                        pos2(r.right() - 0.04 * unit, y),
-                    ],
-                    Stroke::new(1.0, color),
-                );
-            }
-        }
+        "" => {}
+        "←" | "→" | "↑" | "↓" => triangle(painter, c, unit, text, color),
         _ => {
             if let Some(up) = shifted(text) {
-                let font = theme::legend(0.26 * unit);
+                let font = theme::keycap(0.22 * unit);
+                // The backslash key is printed the other way around: backslash above, bar below.
+                let (above, below) = if text == "\\" { (text, up) } else { (up, text) };
+                for (offset, symbol) in [(-0.145, above), (0.15, below)] {
+                    painter.text(
+                        c + vec2(0.0, offset * unit),
+                        Align2::CENTER_CENTER,
+                        printed(symbol),
+                        font.clone(),
+                        color,
+                    );
+                }
+            } else if text.chars().count() == 1 {
                 painter.text(
                     c,
                     Align2::CENTER_CENTER,
-                    format!("{text} {up}"),
-                    font,
+                    text,
+                    theme::keycap(0.42 * unit),
                     color,
                 );
-                return;
-            }
-            let text = if text == "PrtSc" { "Print" } else { text };
-            let n = text.chars().count();
-            let size = unit
-                * if n == 1 {
-                    0.34
-                } else if n <= 3 {
-                    0.24
+            } else {
+                let name = if text == "Caps" {
+                    "CAPS LOCK".to_owned()
                 } else {
-                    0.2
+                    text.to_uppercase()
                 };
-            let room = top.width() - 0.1 * unit;
-            let font = theme::legend(size.min(room / (n as f32 * 0.5)));
-            painter.text(c, Align2::CENTER_CENTER, text, font, color);
+                tracked(
+                    painter,
+                    c,
+                    &name,
+                    0.2 * unit,
+                    top.width() - 0.14 * unit,
+                    color,
+                );
+            }
         }
     }
 }
 
-/// Shift arrow: the outline of an up arrow.
-fn shift_icon(painter: &egui::Painter, c: Pos2, r: f32, stroke: Stroke) {
-    let pts = vec![
-        c + vec2(0.0, -r),
-        c + vec2(r, 0.0),
-        c + vec2(0.45 * r, 0.0),
-        c + vec2(0.45 * r, r),
-        c + vec2(-0.45 * r, r),
-        c + vec2(-0.45 * r, 0.0),
-        c + vec2(-r, 0.0),
-        c + vec2(0.0, -r),
-    ];
-    painter.add(egui::Shape::line(pts, stroke));
+/// The keycaps print the underscore and the hyphen as long and short dashes.
+fn printed(symbol: &str) -> &str {
+    match symbol {
+        "_" => "\u{2014}",
+        "-" => "\u{2013}",
+        other => other,
+    }
 }
 
-/// Drawn arrow: the interface font has no such glyphs.
-fn arrow(painter: &egui::Painter, c: Pos2, r: f32, which: &str, color: Color32) {
+/// Capitals shrunk to fit `room`; egui has no letter spacing, so each letter is placed by hand.
+fn tracked(painter: &egui::Painter, c: Pos2, text: &str, size: f32, room: f32, color: Color32) {
+    const TRACKING: f32 = 0.06; // in em
+    let widths = |size: f32| -> Vec<f32> {
+        text.chars()
+            .map(|ch| {
+                painter
+                    .layout_no_wrap(ch.to_string(), theme::keycap_bold(size), color)
+                    .size()
+                    .x
+            })
+            .collect()
+    };
+    let total = |widths: &[f32], size: f32| {
+        widths.iter().sum::<f32>() + TRACKING * size * widths.len().saturating_sub(1) as f32
+    };
+    let fit = (room / total(&widths(size), size)).min(1.0);
+    let size = size * fit;
+    let widths = widths(size);
+    let mut x = c.x - total(&widths, size) / 2.0;
+    for (ch, width) in text.chars().zip(&widths) {
+        painter.text(
+            pos2(x, c.y),
+            Align2::LEFT_CENTER,
+            ch,
+            theme::keycap_bold(size),
+            color,
+        );
+        x += width + TRACKING * size;
+    }
+}
+
+fn triangle(painter: &egui::Painter, c: Pos2, unit: f32, which: &str, color: Color32) {
     let d = match which {
         "←" => vec2(-1.0, 0.0),
         "→" => vec2(1.0, 0.0),
         "↑" => vec2(0.0, -1.0),
         _ => vec2(0.0, 1.0),
-    } * r;
-    let side = vec2(-d.y, d.x) * 0.75;
-    let stroke = Stroke::new((r * 0.28).max(1.2), color);
-    let tip = c + d;
-    painter.line_segment([c - d, tip], stroke);
-    painter.line_segment([tip, c + side * 0.9], stroke);
-    painter.line_segment([tip, c - side * 0.9], stroke);
+    };
+    let side = vec2(-d.y, d.x) * 0.1 * unit;
+    let len = 0.17 * unit;
+    let tip = c + d * (0.55 * len);
+    let base = c - d * (0.45 * len);
+    painter.add(egui::Shape::convex_polygon(
+        vec![tip, base + side, base - side],
+        color,
+        Stroke::NONE,
+    ));
 }
 
-/// Thumbnail with only the lights, for the effect cards.
 pub fn miniature(painter: &egui::Painter, rect: Rect, lights: &[Color32; LEDS]) {
     let unit = rect.width() / SIZE.x;
     for key in keys() {

@@ -12,7 +12,6 @@ use crate::keyboard_settings::KeyboardSettings;
 use crate::screens::{Layout, Target};
 use crate::shortcuts::Shortcut;
 
-/// Claude Code state, as reported by the hooks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ClaudeState {
@@ -65,12 +64,10 @@ impl FromStr for ClaudeState {
     }
 }
 
-/// What to do with the screen in a given state. In the file it is a string: `keep`, `clock` or
-/// `slotN` (screen N, counting from 0; the name dates from when there were only slots 0 and 1).
+/// File form: `keep`, `clock` or `slotN` (screen N from 0; the name predates multiple screens).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub enum ScreenChoice {
-    /// Leave the screen alone.
     Keep,
     Clock,
     Screen(u8),
@@ -119,7 +116,6 @@ impl ScreenChoice {
     }
 }
 
-/// Integration settings, saved in `%APPDATA%\gmk87-claude\settings.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ClaudeSettings {
@@ -127,11 +123,11 @@ pub struct ClaudeSettings {
     pub working: ScreenChoice,
     pub waiting: ScreenChoice,
     pub idle: ScreenChoice,
-    /// Minimum time between two automatic switches (protects the flash; see spike S4).
+    /// Minimum time between automatic switches (protects the flash).
     pub min_interval_s: u32,
-    /// One of the screens is the status screen (context and usage limits), rewritten now and then.
+    /// One screen shows context and usage limits, rewritten periodically.
     pub status_enabled: bool,
-    /// Minimum time between two uploads of the status screen (each upload rewrites all screens).
+    /// Minimum time between status uploads (each rewrites all screens).
     pub status_min_minutes: u32,
 }
 
@@ -154,7 +150,7 @@ pub const DEFAULT_STATUS_MINUTES: u32 = 30;
 pub const MIN_STATUS_MINUTES: u32 = 5;
 pub const MAX_STATUS_MINUTES: u32 = 240;
 
-/// Conservative default until S4 tells us whether each switch writes to flash.
+/// Conservative: on the stock firmware each switch writes the config.
 pub const DEFAULT_MIN_INTERVAL_S: u32 = 10;
 pub const MAX_MIN_INTERVAL_S: u32 = 300;
 
@@ -194,30 +190,25 @@ pub struct AppSettings {
     pub claude: ClaudeSettings,
     pub shortcuts: Vec<Shortcut>,
     pub keyboard: KeyboardSettings,
-    /// Device picked by hand; without it, the app looks for the GMK87 on its own.
+    /// Picked by hand; without it the app looks for the GMK87 on its own.
     pub device: Option<SavedDevice>,
-    /// Look chosen for the keyboard's own clock.
     pub clock_face: crate::clock_face::ClockFace,
-    /// App theme and accent color.
     pub appearance: crate::theme::Appearance,
-    /// Interface language.
     pub language: crate::i18n::Language,
-    /// Saved profiles and the last one applied or saved.
+    /// `profile` is the last one applied or saved.
     pub profiles: Vec<crate::profiles_page::Profile>,
     pub profile: Option<String>,
-    /// Language, mode and records of the typing test.
     pub typing: crate::typing::TypingSettings,
-    /// Color of the drawn keyboard.
     pub board_color: crate::board::BoardColor,
-    /// Sidebar collapsed to its icons.
     pub sidebar_collapsed: bool,
-    /// Minigame records and options.
     pub games: crate::games_page::GameSettings,
-    /// The Spotify hook is on (Hooks page).
     pub spotify: bool,
+    pub check_app_updates: bool,
+    /// Unix seconds of the last automatic check.
+    pub last_app_check: Option<i64>,
+    pub dismissed_app_version: Option<String>,
 }
 
-/// Saved VID/PID of the chosen device.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SavedDevice {
     pub vendor_id: u16,
@@ -259,6 +250,9 @@ impl Default for AppSettings {
             board_color: crate::board::BoardColor::default(),
             games: crate::games_page::GameSettings::default(),
             spotify: false,
+            check_app_updates: true,
+            last_app_check: None,
+            dismissed_app_version: None,
         }
     }
 }
@@ -280,7 +274,7 @@ impl AppSettings {
         })
     }
 
-    /// Reads from disk; if missing or invalid, falls back to the default (and logs a warning).
+    /// A missing or invalid file gives the defaults (invalid is logged).
     pub fn load() -> Self {
         let path = Self::path();
         let loaded = match std::fs::read_to_string(&path) {
@@ -293,7 +287,7 @@ impl AppSettings {
         loaded.settled()
     }
 
-    /// Brings old files up to date and gives a fresh install its first lighting layer.
+    /// Migrates old files; a fresh install gets its first lighting layer.
     fn settled(mut self) -> Self {
         for p in &mut self.profiles {
             p.keyboard.migrate_layers();

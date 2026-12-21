@@ -1,18 +1,15 @@
-//! Key lighting. With the project firmware it goes over VIA, on the cable or 2.4G, and only
-//! changes the keyboard's RAM; with the stock firmware, through the 48-byte config, on the cable.
-//!
-//! Effects, limits and the color table were read from V0111 (`firmware/README.md`).
+//! Key and side lighting: over VIA (RAM only) on the project firmware, via the config on stock.
 
 use crate::config::{offset, Config};
 use crate::error::{Error, Result};
 use crate::project::{exchange, COMMAND};
 use crate::via::{ViaPort, LAYER_BYTES, VIA_PACKET};
 
-/// Keyboard LEDs, one per key (the rotary knob has none).
+/// One per key; the rotary knob has none.
 pub const LEDS: usize = 85;
-/// Built-in effects: 0 (off) to 18.
+/// Built-in effects 0 (off) to 18.
 pub const EFFECTS: u8 = 19;
-/// Hidden firmware effect: each key with its own color.
+/// Hidden firmware effect: one color per key.
 pub const PER_KEY: u8 = 0x55;
 pub const MAX_BRIGHTNESS: u8 = 9;
 pub const MAX_SPEED: u8 = 4;
@@ -28,15 +25,14 @@ pub type Rgb = [u8; 3];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Lighting {
-    /// 0–18 or [`PER_KEY`].
+    /// 0-18 or [`PER_KEY`].
     pub effect: u8,
-    /// 0–9.
     pub brightness: u8,
     /// 0 (slow) to 4 (fast).
     pub speed: u8,
-    /// The effect uses its own colors instead of `color`.
+    /// Use the effect's own colors instead of `color`.
     pub rainbow: bool,
-    /// The keyboard uses the closest color in its own table ([`nearest`]).
+    /// Snapped to the firmware's table ([`nearest`]).
     pub color: Rgb,
 }
 
@@ -63,7 +59,6 @@ impl Lighting {
         Ok(())
     }
 
-    /// Reads from the stock firmware's config.
     pub fn from_config(config: &Config) -> Self {
         Self {
             effect: config.byte(offset::UNDERGLOW_EFFECT),
@@ -76,8 +71,7 @@ impl Lighting {
         }
     }
 
-    /// Changes only the lighting bytes of the config. Per-key mode is not offered on the stock
-    /// firmware.
+    /// Touches only the lighting bytes; per-key is refused on the stock firmware.
     pub fn write_to(&self, config: &mut Config) -> Result<()> {
         self.check()?;
         if self.effect == PER_KEY {
@@ -96,17 +90,15 @@ impl Lighting {
     }
 }
 
-/// Side LED, under Page Down: 3 LEDs (85–87 in the firmware's color frame). Config: 28
-/// mode, 29 brightness, 31 rainbow, 32 color index (`firmware/README.md`, "Side LED").
+/// The 3 LEDs under Page Down.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SideLight {
-    /// See [`SIDE_MODES`]; 4 and 5 do not light up and 7 or more freezes the LEDs, so they are
-    /// rejected.
+    /// One of [`SIDE_MODES`]: 4 and 5 do not light up and 7+ freezes the LEDs, so they are refused.
     pub mode: u8,
-    /// 0–9. In steady single-color mode, the firmware uses the keys' brightness.
+    /// In steady single-color mode the firmware uses the keys' brightness.
     pub brightness: u8,
     pub rainbow: bool,
-    /// The keyboard uses the closest color in its own table ([`nearest`]).
+    /// Snapped to the firmware's table ([`nearest`]).
     pub color: Rgb,
 }
 
@@ -114,10 +106,10 @@ pub const SIDE_OFF: u8 = 6;
 pub const SIDE_STEADY: u8 = 3;
 pub const SIDE_BREATHING: u8 = 2;
 pub const SIDE_WAVE: u8 = 0;
-/// Spinning rainbow: ignores the color and the rainbow flag.
+/// Ignores the color and the rainbow flag.
 pub const SIDE_SPECTRUM: u8 = 1;
 
-/// Modes that light up (and off), in interface order.
+/// In interface order.
 pub const SIDE_MODES: [(u8, &str); 5] = [
     (SIDE_STEADY, "Steady"),
     (SIDE_BREATHING, "Breathing"),
@@ -150,7 +142,6 @@ impl SideLight {
         Ok(())
     }
 
-    /// Reads from the stock firmware's config.
     pub fn from_config(config: &Config) -> Self {
         Self {
             mode: config.byte(offset::LED_MODE),
@@ -160,7 +151,7 @@ impl SideLight {
         }
     }
 
-    /// Changes only the side LED bytes of the config. Rainbow on is `FF`, as the Fn key writes it.
+    /// Rainbow on is `FF`, as the Fn key writes it.
     pub fn write_to(&self, config: &mut Config) -> Result<()> {
         self.check()?;
         config.set_side_light(
@@ -173,7 +164,7 @@ impl SideLight {
     }
 }
 
-/// Side LED right away, through project firmware v7. Only changes RAM.
+/// Project firmware v7; RAM only.
 pub fn apply_side(port: &mut impl ViaPort, side: &SideLight) -> Result<()> {
     side.check()?;
     let args = [
@@ -190,7 +181,7 @@ pub fn apply_side(port: &mut impl ViaPort, side: &SideLight) -> Result<()> {
     send(port, &args, 4).map(|_| ())
 }
 
-/// Side LED currently in use (v7).
+/// Project firmware v7.
 pub fn read_side(port: &mut impl ViaPort) -> Result<SideLight> {
     let r = send(port, &[COMMAND, SIDE_GET], 4)?;
     Ok(SideLight {
@@ -201,10 +192,10 @@ pub fn read_side(port: &mut impl ViaPort) -> Result<SideLight> {
     })
 }
 
-/// Index of the firmware table color closest to `c`.
+/// Index in [`COLORS`] of the closest color.
 pub fn nearest(c: Rgb) -> u8 {
     let distance = |p: &Rgb| -> i32 {
-        // Approximate perceptual weights: green counts the most.
+        // Approximate perceptual weights (green counts most).
         [(0, 3), (1, 4), (2, 2)]
             .iter()
             .map(|&(i, w)| w * (i32::from(p[i]) - i32::from(c[i])).pow(2))
@@ -215,7 +206,7 @@ pub fn nearest(c: Rgb) -> u8 {
         .unwrap_or(0)
 }
 
-/// Setting currently in use, with project firmware v6 onward.
+/// Project firmware v6+.
 pub fn read(port: &mut impl ViaPort) -> Result<Lighting> {
     let r = send(port, &[COMMAND, GET], 4)?;
     Ok(Lighting {
@@ -227,7 +218,7 @@ pub fn read(port: &mut impl ViaPort) -> Result<Lighting> {
     })
 }
 
-/// Applies everything at once (v6 onward).
+/// Project firmware v6+.
 pub fn apply(port: &mut impl ViaPort, l: &Lighting) -> Result<()> {
     l.check()?;
     let speed = MAX_SPEED - l.speed;
@@ -247,7 +238,7 @@ pub fn apply(port: &mut impl ViaPort, l: &Lighting) -> Result<()> {
     send(port, &args, 4).map(|_| ())
 }
 
-/// Color of each key, in LED order (v6 onward). They show up with [`PER_KEY`].
+/// LED order, v6+; visible only with [`PER_KEY`].
 pub fn set_key_colors(port: &mut impl ViaPort, colors: &[Rgb; LEDS]) -> Result<()> {
     for (i, chunk) in colors.chunks(CHUNK).enumerate() {
         let mut args = vec![COMMAND, KEY_COLORS, (i * CHUNK) as u8, chunk.len() as u8, 0];
@@ -257,8 +248,7 @@ pub fn set_key_colors(port: &mut impl ViaPort, colors: &[Rgb; LEDS]) -> Result<(
     Ok(())
 }
 
-/// V0111's own lighting commands (VIA `0x07`), for project versions before v6. They do not
-/// change the rainbow flag nor reach per-key mode.
+/// V0111's own commands (VIA `0x07`) for project versions before v6: no rainbow flag, no per-key.
 pub fn apply_via(port: &mut impl ViaPort, l: &Lighting) -> Result<()> {
     l.check()?;
     if l.effect == PER_KEY {
@@ -277,8 +267,7 @@ pub fn apply_via(port: &mut impl ViaPort, l: &Lighting) -> Result<()> {
     Ok(())
 }
 
-/// Changes a key's function in the keyboard's RAM (VIA `0x05`). `position` is the one from
-/// [`crate::via`]: 15 per row.
+/// RAM only (VIA `0x05`). `position` is as in [`crate::via`]: 15 per row.
 pub fn set_key(port: &mut impl ViaPort, layer: u8, position: u8, code: u16) -> Result<()> {
     if layer > 3 || usize::from(position) * 2 >= LAYER_BYTES {
         return Err(Error::InvalidValue(format!(
@@ -296,7 +285,7 @@ fn packet(args: &[u8]) -> [u8; VIA_PACKET] {
     p
 }
 
-/// Sends a lighting request; all of them can be repeated with no side effects.
+/// Requests are idempotent, so retrying after a timeout is safe.
 fn send(port: &mut impl ViaPort, args: &[u8], key: usize) -> Result<[u8; VIA_PACKET]> {
     let p = packet(args);
     let mut last = Err(Error::NotProjectFirmware);
@@ -316,7 +305,7 @@ fn send(port: &mut impl ViaPort, args: &[u8], key: usize) -> Result<[u8; VIA_PAC
     last
 }
 
-/// The 256 colors the firmware knows (V0111, `0x200211A4`).
+/// Firmware color table (V0111, RAM `0x200211A4`).
 pub const COLORS: [Rgb; 256] = [
     [255, 0, 0],
     [255, 96, 0],

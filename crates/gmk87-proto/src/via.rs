@@ -1,9 +1,5 @@
-//! Reading keys and macros through the VIA interface (`0xFF60`), for backup. **Read-only**: the
-//! only commands this module knows how to send are in [`ViaRead`].
-//!
-//! 32-byte packets in both directions, no report ID; the response repeats the command in the
-//! first byte. Format checked against the V0111 firmware and the GMK87Control app
-//! (`docs/HARDWARE_RESEARCH.md`).
+//! Key and macro backup over the VIA interface (`0xFF60`). Read-only: only [`ViaRead`] commands
+//! can be sent. 32-byte packets, no report ID; the response repeats the command in byte 0.
 
 use std::time::Duration;
 
@@ -13,14 +9,12 @@ use crate::error::{Error, Result};
 use crate::packet::hex;
 
 pub const VIA_PACKET: usize = 32;
-/// Key bytes per layer: 120 positions of 2 bytes.
+/// 120 positions of 2 bytes.
 pub const LAYER_BYTES: usize = 240;
-/// Size of each read. Divides [`LAYER_BYTES`]: no read spans two layers, which the firmware
-/// stores in different places.
+/// Must divide [`LAYER_BYTES`]: the firmware stores layers apart, so a read cannot span two.
 const CHUNK: usize = 24;
 const TIMEOUT: Duration = Duration::from_millis(600);
 
-/// VIA commands that only read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ViaRead {
     Protocol = 0x01,
@@ -31,24 +25,22 @@ enum ViaRead {
     Keymap = 0x12,
 }
 
-/// Channel to the VIA interface.
 pub trait ViaPort {
     fn write(&mut self, packet: &[u8; VIA_PACKET]) -> Result<()>;
-    /// Waits for a response; `Ok(None)` = nothing arrived in time.
+    /// `Ok(None)` = nothing arrived in time.
     fn read(&mut self, timeout: Duration) -> Result<Option<Vec<u8>>>;
 }
 
-/// Everything that can be read through VIA.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ViaBackup {
     pub protocol: u16,
-    /// Keys of each layer, as they come from the keyboard (2 bytes per key, high byte first).
+    /// Per layer, as sent by the keyboard: 2 bytes per key, high byte first.
     pub layers: Vec<Vec<u8>>,
     pub macro_count: u8,
     pub macros: Vec<u8>,
 }
 
-/// Reads keys and macros. Stops at the first error, without repeating commands.
+/// Stops at the first error; never repeats a command.
 pub fn read_backup(port: &mut impl ViaPort) -> Result<ViaBackup> {
     let r = request(port, ViaRead::Protocol, &[])?;
     let protocol = u16::from_be_bytes([r[1], r[2]]);
@@ -119,7 +111,7 @@ fn request(port: &mut impl ViaPort, command: ViaRead, args: &[u8]) -> Result<[u8
         .and_then(|r| r.try_into().ok())
         .filter(|r: &[u8; VIA_PACKET]| r[0] == code)
         .ok_or_else(|| {
-            // This also happens if another program (VIA) is using the same interface.
+            // Also happens when another program (VIA) uses the same interface.
             Error::UnexpectedPacket(format!(
                 "unexpected VIA reply for 0x{code:02x}: {}",
                 hex(&reply)
@@ -132,7 +124,6 @@ fn request(port: &mut impl ViaPort, command: ViaRead, args: &[u8]) -> Result<[u8
 mod tests {
     use super::*;
 
-    /// Fake VIA keyboard that also records what it received.
     struct Fake {
         keys: Vec<u8>,
         macros: Vec<u8>,

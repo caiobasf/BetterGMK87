@@ -1,16 +1,5 @@
-//! Compression of the frames sent to the project firmware (`firmware/README.md`, upload over 2.4G).
-//!
-//! The keyboard keeps the previous frame in RAM, so whatever did not change costs almost nothing.
-//! Each packet carries the position of the first pixel and a handful of **whole** operations:
-//! repeating a packet gives the same result, so a packet with no response can be sent again.
-//!
-//! Operation = 1 byte: 2 bits of type and 6 of length (0–62 = 1–63 pixels; 63 = length in the
-//! next 2 bytes, low byte first). Types:
-//! `0` literals (the pixels follow) · `1` keep what is already in the frame · `2` repeat the
-//! pixel that follows · `3` copy from behind (the distance in pixels follows, 2 bytes).
-//!
-//! Pixels are 2 bytes (RGB565 as it goes to the screen) or 1 (palette index, if the frame has up
-//! to 256 colors).
+//! Frame compression for the project firmware (CODE_NOTES_PROTO.md, "frame_codec.rs").
+//! Packets hold only whole operations, so repeating one is harmless.
 
 use std::collections::HashMap;
 
@@ -20,7 +9,7 @@ pub const PIXELS: usize = DISPLAY_WIDTH * DISPLAY_HEIGHT;
 pub const FRAME_BYTES: usize = PIXELS * 2;
 /// Operation bytes in each 32-byte packet.
 pub const CHUNK: usize = 28;
-/// Operation that changes nothing, to pad out the packet.
+/// No-op that pads the packet.
 const FILL: u8 = 1 << 6;
 const SHORT: usize = 63;
 
@@ -28,14 +17,14 @@ pub type Pixel = [u8; 2];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EncodedFrame {
-    /// Colors, if the pixels go as indices.
+    /// `Some` when pixels go as indices.
     pub palette: Option<Vec<Pixel>>,
     /// (first pixel, operations).
     pub chunks: Vec<(u16, [u8; CHUNK])>,
 }
 
 impl EncodedFrame {
-    /// Packets needed, including the palette ones (14 colors in each).
+    /// Includes the palette packets (14 colors each).
     pub fn packets(&self) -> usize {
         self.chunks.len() + self.palette.as_ref().map_or(0, |p| p.len().div_ceil(14))
     }
@@ -46,7 +35,7 @@ fn pixels(frame: &[u8]) -> Vec<Pixel> {
     frame.as_chunks::<2>().0.to_vec()
 }
 
-/// Compresses `frame`. `previous` is the frame in the keyboard's RAM, if known.
+/// `previous` is the frame in the keyboard's RAM, if known.
 pub fn encode(frame: &[u8], previous: Option<&[u8]>) -> EncodedFrame {
     let cur = pixels(frame);
     let prev = previous.map(pixels);
@@ -71,7 +60,6 @@ pub fn encode(frame: &[u8], previous: Option<&[u8]>) -> EncodedFrame {
     }
 }
 
-/// A chosen operation: type, pixels covered and copy distance.
 enum Op {
     Literal,
     Skip(usize),
@@ -89,12 +77,12 @@ fn encode_with(
     index: Option<&HashMap<Pixel, u8>>,
 ) -> EncodedFrame {
     let size = if index.is_some() { 1 } else { 2 };
-    // Recent positions of each 4-pixel sequence.
+    // Recent positions of each 4-pixel sequence (copy candidates).
     let mut seen: HashMap<[Pixel; 4], Vec<usize>> = HashMap::new();
     let mut chunks = Vec::new();
     let mut chunk = Vec::with_capacity(CHUNK);
     let mut start = 0;
-    let mut literal: Option<usize> = None; // where the byte of the open literal run is
+    let mut literal: Option<usize> = None; // header byte of the open literal run
     let mut pos = 0;
     let close = |chunk: &mut Vec<u8>, start: usize, chunks: &mut Vec<(u16, [u8; CHUNK])>| {
         chunk.resize(CHUNK, FILL);
@@ -169,7 +157,7 @@ fn encode_with(
     }
 }
 
-/// The operation that saves the most bytes starting at `pos`.
+/// Picks the operation that saves the most bytes at `pos`.
 fn best(
     cur: &[Pixel],
     prev: Option<&[Pixel]>,
@@ -204,7 +192,7 @@ fn best(
     choice.1
 }
 
-/// Undoes a packet over `frame`, like the firmware. `None` if it is invalid.
+/// Applies a packet over `frame` like the firmware; `None` if invalid.
 pub fn decode_chunk(
     frame: &mut [u8],
     palette: Option<&[Pixel]>,

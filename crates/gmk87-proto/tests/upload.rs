@@ -18,7 +18,6 @@ fn now() -> NaiveDateTime {
         .unwrap()
 }
 
-/// Image bytes sent in the capture, in order.
 fn captured_image_data() -> Vec<u8> {
     let mut data = Vec::new();
     for ex in parse_fixture(UPLOAD).unwrap() {
@@ -29,14 +28,14 @@ fn captured_image_data() -> Vec<u8> {
     data
 }
 
-/// `gmk87sniffed.pcapng`: a 2-frame upload by the official app, packet by packet.
+/// `gmk87sniffed.pcapng`: a 2-frame upload by the official app.
 #[test]
 fn upload_session_matches_capture() {
     let data = captured_image_data();
     assert_eq!(data.len(), 2 * FRAME_BYTES);
 
-    // In the last packet (32 image bytes), the official app sends memory garbage after the
-    // data; we send zeros. Only there is the expected value normalized (zeros + checksum redone).
+    // The official app pads the short last packet with memory garbage; we send zeros, so
+    // normalize that packet (zeros and checksum).
     let mut script = parse_fixture(UPLOAD).unwrap();
     let mut normalized = 0;
     for ex in &mut script {
@@ -74,8 +73,7 @@ fn upload_session_matches_capture() {
     );
 }
 
-/// In the capture, frame 0 is all white and frame 1 all black. The padding after the
-/// pixels is memory garbage from the official app; we send zeros.
+/// Frame 0 is all white and frame 1 all black; only the pixels are compared (padding differs).
 #[test]
 fn solid_frames_encode_like_capture() {
     let data = captured_image_data();
@@ -88,8 +86,8 @@ fn solid_frames_encode_like_capture() {
     );
 }
 
-/// `PicGen` image (ikkentim/gmk87-usb-reverse): each pixel stores its own coordinate.
-/// The expected packets come from `sniffed-reports.txt`.
+/// `PicGen` image from ikkentim/gmk87-usb-reverse (`sniffed-reports.txt`): each pixel stores its
+/// own coordinate.
 #[test]
 fn coordinate_image_matches_sniffed_packets() {
     let img = RgbImage::from_fn(240, 135, |x, y| {
@@ -154,7 +152,6 @@ fn full_upload_sequence_on_simulator() {
     assert_eq!(cmds.last(), Some(&0x02));
     assert_eq!(cmds.iter().filter(|&&c| c == 0x23).count(), 1);
 
-    // Contiguous positions, 56 bytes per packet, the last with 32.
     let data: Vec<_> = sim.history.iter().filter(|h| h.0 == 0x21).collect();
     for (i, &&(_, pos, len)) in data.iter().enumerate() {
         assert_eq!(pos as usize, i * 56);
@@ -170,7 +167,6 @@ fn full_upload_sequence_on_simulator() {
         config.as_bytes(),
         "config written to the keyboard"
     );
-    // Lighting preserved.
     assert_eq!(&sim.config[..33], &CAPTURED_CONFIG[..33]);
 }
 

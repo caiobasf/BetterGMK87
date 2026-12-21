@@ -1,4 +1,4 @@
-//! Image/GIF → 240×135 frames → RGB565 (PROTOCOL.md §7).
+//! Image/GIF to 240×135 frames to RGB565.
 
 use std::fmt;
 use std::io::Cursor;
@@ -16,22 +16,20 @@ use crate::{DISPLAY_HEIGHT, DISPLAY_WIDTH};
 const W: u32 = DISPLAY_WIDTH as u32;
 const H: u32 = DISPLAY_HEIGHT as u32;
 
-/// Pixel bytes of a frame (240 × 135 × 2).
 pub const PIXEL_BYTES: usize = DISPLAY_WIDTH * DISPLAY_HEIGHT * 2;
-/// Bytes a frame takes up in the upload: pixels + zeros up to 64 KiB.
+/// Size of a frame in the upload: pixels padded with zeros to 64 KiB.
 pub const FRAME_BYTES: usize = 0x1_0000;
-/// Delay used for GIF frames with no delay (or under 20 ms), like browsers do.
+/// For GIF frames with no delay or under 20 ms, like browsers do.
 pub const GIF_FALLBACK_DELAY_MS: u32 = 100;
 
-/// How to fit the image into 240×135.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Fit {
-    /// Fills the screen and crops the overflow, centered (like reference.py).
+    /// Fills the screen, crops the overflow, centered.
     #[default]
     Cover,
-    /// Shows the whole image, with black bars.
+    /// Whole image with black bars.
     Contain,
-    /// Stretches to 240×135, without keeping the aspect ratio.
+    /// Ignores the aspect ratio.
     Stretch,
 }
 
@@ -60,16 +58,14 @@ impl fmt::Display for Fit {
     }
 }
 
-/// Loading options.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct LoadOptions {
     pub fit: Fit,
-    /// If the image has more frames than this, picks evenly spaced frames and sums the
-    /// delays, keeping the total duration.
+    /// Above this, picks evenly spaced frames and sums the delays (same total duration).
     pub max_frames: Option<usize>,
 }
 
-/// Animation ready for the screen: 240×135 frames and the delay of each.
+/// 240×135 frames and the delay of each.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Animation {
     frames: Vec<RgbImage>,
@@ -86,14 +82,13 @@ impl fmt::Debug for Animation {
 }
 
 impl Animation {
-    /// Loads PNG, JPG, BMP or GIF (animated or not).
+    /// PNG, JPG, BMP or GIF (animated or not).
     pub fn load(path: &Path, options: LoadOptions) -> Result<Self> {
         let bytes = std::fs::read(path)
             .map_err(|e| Error::Image(format!("could not read {}: {e}", path.display())))?;
         Self::from_bytes(&bytes, options)
     }
 
-    /// Like [`Self::load`], from the file's bytes.
     pub fn from_bytes(bytes: &[u8], options: LoadOptions) -> Result<Self> {
         let (sources, delays) = decode(bytes, options.max_frames)?;
         let frames = sources.iter().map(|f| fit_frame(f, options.fit)).collect();
@@ -101,7 +96,7 @@ impl Animation {
         Self::from_frames(frames, delays)
     }
 
-    /// Builds from frames already at 240×135.
+    /// Frames must already be 240×135.
     pub fn from_frames(frames: Vec<RgbImage>, delays_ms: Vec<u32>) -> Result<Self> {
         if frames.is_empty() {
             return Err(Error::NoFrames);
@@ -121,7 +116,7 @@ impl Animation {
         Ok(Self { frames, delays_ms })
     }
 
-    /// A single-color frame (used for the slot that ends up empty).
+    /// Single-color frame, for a slot that ends up empty.
     pub fn solid(color: [u8; 3]) -> Self {
         Self {
             frames: vec![RgbImage::from_pixel(W, H, Rgb(color))],
@@ -145,12 +140,11 @@ impl Animation {
         &self.delays_ms
     }
 
-    /// Total duration of one loop of the animation.
     pub fn duration_ms(&self) -> u64 {
         self.delays_ms.iter().map(|&d| u64::from(d)).sum()
     }
 
-    /// Reduces to at most `max` frames, evenly spaced, keeping the total duration.
+    /// Keeps at most `max` evenly spaced frames and the total duration.
     pub fn decimate(&mut self, max: usize) {
         let max = max.max(1);
         let n = self.frames.len();
@@ -170,7 +164,7 @@ impl Animation {
         self.delays_ms = delays;
     }
 
-    /// Frames in RGB565, each [`FRAME_BYTES`] bytes long.
+    /// RGB565, [`FRAME_BYTES`] per frame.
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(self.frames.len() * FRAME_BYTES);
         for f in &self.frames {
@@ -180,23 +174,21 @@ impl Animation {
     }
 }
 
-/// Smallest and largest framing zoom.
 pub const MIN_ZOOM: f32 = 0.1;
 pub const MAX_ZOOM: f32 = 8.0;
-/// Longest side kept for each source frame, in screens: zoom up to 4× without losing sharpness.
+/// Longest side kept per source frame, in screens: allows 4× zoom without losing sharpness.
 const SOURCE_SCREENS: u32 = 4;
 
-/// How an image goes onto the screen: fit, zoom, offset, rotation and mirroring.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Framing {
     pub fit: Fit,
-    /// Relative to the fit size: 1 = as the fit leaves it, 2 = double.
+    /// Relative to the fit size (1 = as fitted).
     pub zoom: f32,
-    /// Offset of the image center, in screen pixels.
+    /// Image center offset, in screen pixels.
     pub offset: [f32; 2],
-    /// Quarter turns clockwise (0–3).
+    /// Quarter turns clockwise (0-3).
     pub turns: u8,
-    /// Mirrored horizontally (after rotating).
+    /// Applied after rotating.
     pub mirror: bool,
 }
 
@@ -207,7 +199,6 @@ impl Default for Framing {
 }
 
 impl Framing {
-    /// Just the fit, with no zoom, offset, rotation or mirroring.
     pub fn fit(fit: Fit) -> Self {
         Self {
             fit,
@@ -218,14 +209,13 @@ impl Framing {
         }
     }
 
-    /// Changes nothing beyond the fit (gives the same result as [`Animation::load`]).
+    /// Nothing beyond the fit (same result as [`Animation::load`]).
     pub fn is_plain(&self) -> bool {
         *self == Self::fit(self.fit)
     }
 }
 
-/// The frames of a file as they came (up to [`SOURCE_SCREENS`] screens on a side), to frame
-/// and crop before turning into an [`Animation`].
+/// Source frames (shrunk to [`SOURCE_SCREENS`] screens a side), framed later into an [`Animation`].
 #[derive(Clone)]
 pub struct Source {
     frames: Vec<RgbaImage>,
@@ -233,7 +223,6 @@ pub struct Source {
 }
 
 impl Source {
-    /// Loads PNG, JPG, BMP or GIF (animated or not).
     pub fn load(path: &Path) -> Result<Self> {
         let bytes = std::fs::read(path)
             .map_err(|e| Error::Image(format!("could not read {}: {e}", path.display())))?;
@@ -262,7 +251,7 @@ impl Source {
         Ok(Self { frames, delays_ms })
     }
 
-    /// Frames already at 240×135 (from a previous upload), to frame again.
+    /// From a previous upload's 240×135 frames.
     pub fn from_animation(animation: &Animation) -> Self {
         let frames = animation
             .frames()
@@ -287,12 +276,12 @@ impl Source {
         &self.delays_ms
     }
 
-    /// Width and height of the first frame, as stored.
+    /// First frame, as stored.
     pub fn size(&self) -> (u32, u32) {
         self.frames.first().map_or((W, H), RgbaImage::dimensions)
     }
 
-    /// A framed frame, fast and slightly less sharp (for the editor preview).
+    /// Faster, slightly less sharp: for the editor preview.
     pub fn preview(&self, index: usize, framing: &Framing) -> RgbImage {
         let i = index.min(self.frames.len().saturating_sub(1));
         match self.frames.get(i) {
@@ -301,7 +290,7 @@ impl Source {
         }
     }
 
-    /// The frames in `range` (clamped to what exists), framed.
+    /// `range` is clamped to the frames that exist.
     pub fn animation(&self, range: std::ops::Range<usize>, framing: &Framing) -> Result<Animation> {
         let end = range.end.min(self.frames.len());
         let start = range.start.min(end.saturating_sub(1));
@@ -313,7 +302,6 @@ impl Source {
     }
 }
 
-/// Decodes the file: all frames (or `max_frames`, evenly spaced) and the delays.
 fn decode(bytes: &[u8], max_frames: Option<usize>) -> Result<(Vec<RgbaImage>, Vec<u32>)> {
     let format = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
@@ -330,7 +318,7 @@ fn decode(bytes: &[u8], max_frames: Option<usize>) -> Result<(Vec<RgbaImage>, Ve
     Ok((vec![img], vec![GIF_FALLBACK_DELAY_MS]))
 }
 
-/// Counts a file's frames without storing any (to split the limit between the slots).
+/// Counts frames without keeping them.
 pub fn count_frames(path: &Path) -> Result<usize> {
     let bytes = std::fs::read(path)
         .map_err(|e| Error::Image(format!("could not read {}: {e}", path.display())))?;
@@ -349,8 +337,8 @@ pub fn count_frames(path: &Path) -> Result<usize> {
     Ok(n)
 }
 
-/// Suggested delay for the keyboard (a single one for both slots): total duration ÷ frames of
-/// the animations with more than 1 frame, clamped to 60–65 535 ms. `None` if none is animated.
+/// One delay for both slots: mean over the animated inputs, clamped to the valid range.
+/// `None` if none is animated.
 pub fn suggested_delay_ms(animations: &[&Animation]) -> Option<u16> {
     let animated: Vec<_> = animations.iter().filter(|a| a.len() > 1).collect();
     let frames: u64 = animated.iter().map(|a| a.len() as u64).sum();
@@ -362,12 +350,11 @@ pub fn suggested_delay_ms(animations: &[&Animation]) -> Option<u16> {
     Some(avg.clamp(u64::from(crate::MIN_FRAME_DELAY_MS), u64::from(u16::MAX)) as u16)
 }
 
-/// A pixel in RGB565.
 pub fn rgb565(r: u8, g: u8, b: u8) -> u16 {
     (u16::from(r >> 3) << 11) | (u16::from(g >> 2) << 5) | u16::from(b >> 3)
 }
 
-/// A 240×135 frame → [`FRAME_BYTES`] bytes: pixels row by row, big-endian RGB565, then zeros.
+/// Row by row, big-endian RGB565, zero-padded to [`FRAME_BYTES`].
 pub fn encode_frame(frame: &RgbImage) -> Vec<u8> {
     debug_assert_eq!(frame.dimensions(), (W, H));
     let mut out = vec![0u8; FRAME_BYTES];
@@ -379,13 +366,13 @@ pub fn encode_frame(frame: &RgbImage) -> Vec<u8> {
     out
 }
 
-/// [start, end) indices of `max` groups covering `n` frames.
+/// `[start, end)` of `max` groups covering `n` frames.
 fn group_bounds(n: usize, max: usize) -> Vec<(usize, usize)> {
     (0..max).map(|i| (i * n / max, (i + 1) * n / max)).collect()
 }
 
 fn decode_gif(bytes: &[u8], max_frames: Option<usize>) -> Result<(Vec<RgbaImage>, Vec<u32>)> {
-    // With a limit, count first so the frames can be chosen without keeping all of them in memory.
+    // With a limit, count first so not every frame has to stay in memory.
     let keep: Option<Vec<(usize, usize)>> = match max_frames {
         Some(max) => {
             let mut n = 0;
@@ -438,7 +425,6 @@ fn decode_gif(bytes: &[u8], max_frames: Option<usize>) -> Result<(Vec<RgbaImage>
     Ok((frames, delays))
 }
 
-/// Composites transparency over black and fits into 240×135.
 fn fit_frame(src: &RgbaImage, fit: Fit) -> RgbImage {
     let (w, h) = src.dimensions();
     let resized = if (w, h) == (W, H) {
@@ -473,7 +459,7 @@ fn fit_frame(src: &RgbaImage, fit: Fit) -> RgbImage {
     on_black(&resized)
 }
 
-/// Composites transparency over black (the image is already 240×135).
+/// Transparency composites over black.
 fn on_black(img: &RgbaImage) -> RgbImage {
     RgbImage::from_fn(W, H, |x, y| {
         let p = img.get_pixel(x, y);
@@ -483,8 +469,7 @@ fn on_black(img: &RgbaImage) -> RgbImage {
     })
 }
 
-/// Frames a frame: rotates, mirrors, fits with zoom and offsets. Only the part that shows on
-/// the screen is resized, so a large zoom costs no more.
+/// Resizes only the visible part, so a large zoom costs no more.
 fn frame_with(src: &RgbaImage, framing: &Framing, filter: FilterType) -> RgbImage {
     if framing.is_plain() {
         return fit_frame(src, framing.fit);
@@ -508,12 +493,10 @@ fn frame_with(src: &RgbaImage, framing: &Framing, filter: FilterType) -> RgbImag
     };
     let zoom = f64::from(framing.zoom.clamp(MIN_ZOOM, MAX_ZOOM));
     let (sx, sy) = (sx * zoom, sy * zoom);
-    // Where the whole image would sit on the screen.
     let left = (sw - w * sx) / 2.0 + f64::from(framing.offset[0]);
     let top = (sh - h * sy) / 2.0 + f64::from(framing.offset[1]);
 
     let mut canvas = RgbaImage::from_pixel(W, H, image::Rgba([0, 0, 0, 255]));
-    // The piece of the original that shows.
     let x0 = ((0.0 - left) / sx).floor().clamp(0.0, w) as u32;
     let y0 = ((0.0 - top) / sy).floor().clamp(0.0, h) as u32;
     let x1 = ((sw - left) / sx).ceil().clamp(0.0, w) as u32;
@@ -599,7 +582,6 @@ mod tests {
 
     #[test]
     fn contain_letterboxes_with_black() {
-        // Square image: with "contain", black bars are left on the sides.
         let opts = LoadOptions {
             fit: Fit::Contain,
             ..Default::default()
@@ -681,7 +663,6 @@ mod tests {
         ));
     }
 
-    /// Left half red, right half blue.
     fn halves(w: u32, h: u32) -> Vec<u8> {
         let img = RgbaImage::from_fn(w, h, |x, _| {
             if x < w / 2 {
@@ -739,7 +720,6 @@ mod tests {
     #[test]
     fn zoom_and_offset_move_the_image() {
         let s = Source::from_bytes(&halves(W, H)).unwrap();
-        // Half size: black is left at the edges.
         let small = Framing {
             zoom: 0.5,
             ..Framing::default()
@@ -747,7 +727,6 @@ mod tests {
         let a = s.animation(0..1, &small).unwrap();
         assert_eq!(a.frames()[0].get_pixel(2, 2), &Rgb([0, 0, 0]));
         assert_eq!(a.frames()[0].get_pixel(100, 67), &Rgb([255, 0, 0]));
-        // Pushed 120 px to the right: the red half covers the center.
         let moved = Framing {
             offset: [120.0, 0.0],
             ..Framing::default()
@@ -755,7 +734,6 @@ mod tests {
         let b = s.animation(0..1, &moved).unwrap();
         assert_eq!(b.frames()[0].get_pixel(10, 60), &Rgb([0, 0, 0]));
         assert_eq!(b.frames()[0].get_pixel(200, 60), &Rgb([255, 0, 0]));
-        // Off-screen: all black, no error.
         let gone = Framing {
             offset: [1000.0, 0.0],
             ..Framing::default()
@@ -771,7 +749,6 @@ mod tests {
         assert_eq!(a.len(), 4);
         assert_eq!(a.frames()[0].get_pixel(0, 0)[0], 30);
         assert_eq!(a.duration_ms(), 200);
-        // Span past the end: what exists is kept.
         assert_eq!(s.animation(8..50, &Framing::default()).unwrap().len(), 2);
         assert_eq!(s.animation(20..30, &Framing::default()).unwrap().len(), 1);
     }

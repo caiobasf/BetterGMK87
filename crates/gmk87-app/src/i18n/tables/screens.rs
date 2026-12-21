@@ -40,7 +40,7 @@ pub const TABLE: &[(&str, &str, &str)] = &[
     ("Fill (crops the edges)", "Preencher (corta as bordas)", "填满（裁掉边缘）"),
     ("Whole image (black bars)", "Imagem inteira (faixas pretas)", "完整图片（有黑边）"),
     ("Stretch", "Esticar", "拉伸"),
-    // --- Screens, hotkeys, library (labels in screens.rs, shortcuts.rs, library.rs) ---
+    // --- Screens, hotkeys, library labels ---
     ("Screen {n}", "Tela {n}", "屏幕 {n}"),
     ("Screen {n} (not uploaded)", "Tela {n} (não gravada)", "屏幕 {n}（未写入）"),
     ("the keyboard's images were changed outside the app; click \"Read again\"", "as imagens do teclado mudaram fora do app; clique em \"Ler de novo\"", "键盘上的图片在应用之外被改动了；请点击“重新读取”"),

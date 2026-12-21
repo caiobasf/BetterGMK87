@@ -1,7 +1,5 @@
-//! "Sound" animation: the keys follow the computer's audio. The level comes from the default
-//! output's peak meter (`IAudioMeterInformation`, the same one as the volume mixer): nothing is
-//! captured or recorded. The firmware has no such effect: the app draws each frame and sends it
-//! in per-key mode, so it needs project firmware v6 and the app open.
+//! "Sound" effect: keys follow the default output's peak meter (nothing is recorded). The app
+//! draws the frames in per-key mode, so it needs firmware v6 and the app open.
 
 use std::collections::VecDeque;
 use std::sync::{Mutex, OnceLock};
@@ -17,7 +15,7 @@ pub const SOUND: u8 = 0x60;
 /// Level samples kept: the newest sits in the middle of the keyboard, the oldest at the edges.
 const HISTORY: usize = 24;
 const POLL: Duration = Duration::from_millis(33);
-/// With nobody asking for frames for this long, the meter stops being read.
+/// No frame requests for this long: the meter stops being read.
 const IDLE: Duration = Duration::from_secs(2);
 
 struct State {
@@ -55,8 +53,7 @@ pub fn frame(color: Rgb, rainbow: bool) -> [Rgb; LEDS] {
     draw(&history, gain, color, rainbow)
 }
 
-/// Bars that rise from the bottom row. The middle columns show the current level and the sound
-/// spreads to the edges; the left half follows the left channel and the right half, the right.
+/// Bars from the bottom row: newest level in the middle, older at the edges, a channel per half.
 fn draw(history: &VecDeque<[f32; 2]>, gain: f32, color: Rgb, rainbow: bool) -> [Rgb; LEDS] {
     /// Rows of keys (function row included).
     const ROWS: f32 = 6.0;
@@ -75,7 +72,7 @@ fn draw(history: &VecDeque<[f32; 2]>, gain: f32, color: Rgb, rainbow: bool) -> [
         let level = (history[i][channel] * gain).clamp(0.0, 1.0).sqrt();
         // 0 on the bottom row, 1 on the top one.
         let height = ((bottom - y) / (bottom - top).max(1e-3)).clamp(0.0, 1.0);
-        // Level each row needs, and a soft edge: the row just above is partly lit.
+        // Level each row needs; the row just above is partly lit (soft edge).
         let needed = (height * (ROWS - 1.0) + 0.5) / ROWS;
         let lit = ((level - needed) * ROWS + 0.5).clamp(0.0, 1.0);
         // A faint glow so the keyboard is never completely dark in silence.
@@ -99,7 +96,6 @@ fn meter_thread() {
             .map(|s| s.wanted.elapsed() < IDLE)
             .unwrap_or(false);
         if !wanted {
-            // The default output may change in the meantime: reopen when it is needed again.
             meter = None;
             std::thread::sleep(Duration::from_millis(250));
             continue;

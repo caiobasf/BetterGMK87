@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 
 use crate::tr;
 
-/// Extensions the app can open.
 pub const EXTENSIONS: &[&str] = &["gif", "png", "jpg", "jpeg", "bmp"];
 
 pub fn is_supported(path: &Path) -> bool {
@@ -101,7 +100,7 @@ impl Library {
         Ok(target)
     }
 
-    /// Opens the folder in Explorer (creates it if it does not exist).
+    /// Opens Explorer on the folder, creating it if needed.
     pub fn open_folder(&self) -> io::Result<()> {
         std::fs::create_dir_all(&self.dir)?;
         std::process::Command::new("explorer")

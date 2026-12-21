@@ -1,6 +1,5 @@
-//! Monkeytype-style typing test: common words in Portuguese or English, by time or by word
-//! count, with WPM, accuracy and a chart at the end. Typed text comes from the window's text
-//! events, so accents typed with dead keys (ABNT2, US-International) work.
+//! Monkeytype-style typing test (Portuguese or English words; timed or by word count).
+//! Text comes from the window's text events, so dead-key accents (ABNT2, US-International) work.
 
 use std::collections::BTreeMap;
 use std::time::Instant;
@@ -32,7 +31,6 @@ impl WordList {
 pub enum Mode {
     /// Seconds.
     Time(u16),
-    /// Words.
     Words(u16),
 }
 
@@ -42,7 +40,7 @@ impl Default for Mode {
     }
 }
 
-/// What gets saved: the last choice and the best WPM (x10) for each language and mode.
+/// Saved: the last choice and the best WPM (x10) per language and mode.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TypingSettings {
@@ -55,7 +53,6 @@ fn best_key(list: WordList, mode: Mode) -> String {
     format!("{list:?} {mode:?}")
 }
 
-/// WPM and errors for each second, for the chart.
 #[derive(Debug, Clone, Copy)]
 struct Sample {
     wpm: f32,
@@ -74,7 +71,6 @@ pub struct Results {
     pub missed: u32,
     pub seconds: f32,
     samples: Vec<Sample>,
-    /// Previous best (WPM), if there was one.
     pub previous_best: Option<f32>,
 }
 
@@ -84,7 +80,7 @@ impl Results {
     }
 }
 
-/// Character counts, the way Monkeytype does it.
+/// Counted the way Monkeytype does.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct Counts {
     /// Characters of the correct words, with the space after each one (what counts for WPM).
@@ -110,7 +106,7 @@ pub struct Test {
     samples: Vec<Sample>,
     errors_at_last_sample: u32,
     rng: u64,
-    /// Last time the cursor moved (it only blinks while idle).
+    /// Last cursor move; it blinks only while idle.
     moved: Instant,
 }
 
@@ -146,7 +142,6 @@ impl Test {
         let list = self.list.words();
         for _ in 0..n {
             loop {
-                // xorshift64
                 self.rng ^= self.rng << 13;
                 self.rng ^= self.rng >> 7;
                 self.rng ^= self.rng << 17;
@@ -172,7 +167,6 @@ impl Test {
             .map_or(0.0, |s| now.duration_since(s).as_secs_f32())
     }
 
-    /// One typed character (a space moves on to the next word).
     fn type_char(&mut self, c: char, now: Instant) {
         if self.ended.is_some() || c.is_control() {
             return;
@@ -218,8 +212,7 @@ impl Test {
         }
     }
 
-    /// Deletes one character (or the whole word, with Ctrl). Only goes back to the previous word
-    /// if it was wrong.
+    /// Only goes back to the previous word if it was wrong.
     fn backspace(&mut self, whole: bool, now: Instant) {
         if self.ended.is_some() {
             return;
@@ -265,7 +258,6 @@ impl Test {
                 }
             }
             if i < last {
-                // The space after the word.
                 c.correct += 1;
             }
         }
@@ -279,7 +271,6 @@ impl Test {
         chars as f32 / 5.0 / (seconds / 60.0)
     }
 
-    /// Advances the clock: stores one sample per second and ends a timed test.
     fn tick(&mut self, now: Instant) {
         if !self.is_running() {
             return;
@@ -342,7 +333,6 @@ impl Test {
     }
 }
 
-/// Color of each letter of the words.
 fn char_color(input: Option<char>, target: Option<char>) -> Color32 {
     match (input, target) {
         (None, _) => theme::muted().gamma_multiply(0.75),
@@ -361,7 +351,6 @@ impl GmkApp {
         let now = Instant::now();
         test.tick(now);
 
-        // Choices: language and mode (disabled while the test is running).
         let mut chosen = None;
         let running = test.is_running();
         ui.add_enabled_ui(!running, |ui| {
@@ -413,7 +402,6 @@ impl GmkApp {
         } else {
             let restart = words_area(ui, ctx, test, now);
             if test.ended.is_some() {
-                // It ended this frame: save the record.
                 record(test, &mut self.settings.typing);
                 self.save_settings();
             }
@@ -431,7 +419,6 @@ impl GmkApp {
     }
 }
 
-/// Saves the best score and records the previous best in the result.
 fn record(test: &mut Test, prefs: &mut TypingSettings) {
     let key = best_key(test.list, test.mode);
     let Some(r) = test.ended.as_mut() else {
@@ -444,8 +431,7 @@ fn record(test: &mut Test, prefs: &mut TypingSettings) {
     }
 }
 
-/// The words, the cursor and the typing. Returns whether the user asked for another test (Tab or
-/// Esc).
+/// Returns whether the user asked for another test (Tab or Esc).
 fn words_area(ui: &mut egui::Ui, ctx: &egui::Context, test: &mut Test, now: Instant) -> bool {
     let font = FontId::monospace(26.0);
     let width = ui.available_width().min(980.0);
@@ -457,7 +443,6 @@ fn words_area(ui: &mut egui::Ui, ctx: &egui::Context, test: &mut Test, now: Inst
         / 10.0;
     let line_h = 42.0;
 
-    // Top line: countdown and WPM.
     ui.horizontal(|ui| {
         let accent = egui::RichText::new(match test.mode {
             Mode::Time(secs) => {
@@ -480,7 +465,7 @@ fn words_area(ui: &mut egui::Ui, ctx: &egui::Context, test: &mut Test, now: Inst
     });
     ui.add_space(6.0);
 
-    // Wraps the words into lines and shows three: the previous, the current and the next.
+    // Wraps into lines and shows three: previous, current, next.
     let current = test.current();
     let mut lines: Vec<Vec<(usize, f32)>> = vec![Vec::new()];
     let mut x = 0.0;
@@ -547,7 +532,6 @@ fn words_area(ui: &mut egui::Ui, ctx: &egui::Context, test: &mut Test, now: Inst
                     color.gamma_multiply(dim),
                 );
             }
-            // A word left behind with an error: underlined.
             if i < current && input != target {
                 let base = y + line_h * 0.32;
                 painter.line_segment(
@@ -559,7 +543,6 @@ fn words_area(ui: &mut egui::Ui, ctx: &egui::Context, test: &mut Test, now: Inst
                 );
             }
             if i == current && focused {
-                // Cursor: blinks only while idle.
                 let still = now.duration_since(test.moved).as_secs_f32();
                 let on = still < 0.5 || ((still * 2.0) as u32).is_multiple_of(2);
                 if on {
@@ -620,7 +603,7 @@ fn words_area(ui: &mut egui::Ui, ctx: &egui::Context, test: &mut Test, now: Inst
     restart
 }
 
-/// Test result. Returns whether the user asked for the next test.
+/// Returns whether the user asked for the next test.
 fn results(ui: &mut egui::Ui, test: &Test) -> bool {
     let Some(r) = test.ended.clone() else {
         return false;
@@ -688,7 +671,6 @@ fn results(ui: &mut egui::Ui, test: &Test) -> bool {
     next || keys
 }
 
-/// WPM (solid line), raw (faint line) and errors (red dots) for each second.
 fn chart(ui: &mut egui::Ui, samples: &[Sample]) {
     let width = ui.available_width().min(980.0);
     let (rect, _) = ui.allocate_exact_size(vec2(width, 150.0), Sense::hover());
@@ -745,7 +727,6 @@ fn chart(ui: &mut egui::Ui, samples: &[Sample]) {
     }
 }
 
-/// Common Portuguese words.
 const PORTUGUESE: &[&str] = &[
     "de",
     "a",
@@ -971,7 +952,6 @@ const PORTUGUESE: &[&str] = &[
     "difícil",
 ];
 
-/// Common English words.
 const ENGLISH: &[&str] = &[
     "the", "be", "of", "and", "a", "to", "in", "he", "have", "it", "that", "for", "they", "with",
     "as", "not", "on", "she", "at", "by", "this", "we", "you", "do", "but", "from", "or", "which",
@@ -1017,7 +997,6 @@ mod tests {
         let r = t.ended.clone().expect("finished");
         assert_eq!(r.accuracy, 100.0);
         assert_eq!((r.incorrect, r.extra, r.missed), (0, 0, 0));
-        // 3 + 1 + 2 + 1 + 2 = 9 correct characters, spaces included.
         assert_eq!(r.correct, 9);
     }
 

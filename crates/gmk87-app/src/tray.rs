@@ -15,12 +15,10 @@ pub struct Tray {
     _icon: TrayIcon,
     open: MenuItem,
     exit: MenuItem,
-    /// Language the menu items are currently written in.
     language: Language,
 }
 
 impl Tray {
-    /// Rewrites the menu when the interface language changes.
     pub fn sync_language(&mut self) {
         let now = i18n::current();
         if now != self.language {
@@ -39,8 +37,7 @@ pub fn show_window(ctx: &egui::Context) {
     ctx.request_repaint();
 }
 
-/// Creates the icon. `quit` becomes `true` when the user chooses "Quit" (closing the window
-/// only hides it while there is a tray icon).
+/// `quit` becomes true on "Quit"; closing the window only hides it while there is a tray icon.
 pub fn create(
     ctx: &egui::Context,
     icon: &egui::IconData,

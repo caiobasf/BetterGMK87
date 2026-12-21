@@ -1,12 +1,5 @@
-//! Claude Code status line (M6).
-//!
-//! `gmk87-claude statusline` is the status line command: it reads the JSON from stdin, forwards
-//! the usage numbers to the app through the pipe and prints the line Claude Code displays. If
-//! the user already had a status line, it is saved at install time and keeps running: this
-//! command passes the same JSON to it and prints its output.
-//!
-//! Installation touches only the `statusLine` key of `~/.claude/settings.json` (with the same
-//! backup as the hooks).
+//! `gmk87-claude statusline`: the Claude Code status line command. Forwards the usage numbers
+//! to the app and chains the user's previous status line.
 
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -19,12 +12,11 @@ use crate::hooks;
 use crate::ipc::{self, Message};
 use crate::status::Usage;
 
-/// Where the status line that existed before ours is kept.
 fn previous_path() -> PathBuf {
     crate::claude::app_dir().join("previous-statusline.json")
 }
 
-/// Name used before the English rename; still read (and removed with the new one).
+/// Name before the English rename; still read and removed.
 fn legacy_previous_path() -> PathBuf {
     crate::claude::app_dir().join("statusline-anterior.json")
 }
@@ -47,12 +39,11 @@ fn is_ours(status_line: &Value) -> bool {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Status {
-    /// No status line.
     Missing,
-    /// A status line from another source exists (installation keeps it, chained).
+    /// Someone else's; installation keeps it, chained.
     Other,
     Installed,
-    /// It is ours, but points to a different executable.
+    /// Ours, but pointing to a different executable.
     Outdated,
 }
 
@@ -67,7 +58,7 @@ pub fn status(settings: &Value, exe: &Path) -> Status {
     }
 }
 
-/// Sets our status line. Returns the one that existed before (to be saved), if it wasn't ours.
+/// Returns the previous status line (to be saved), if it was not ours.
 pub fn install(settings: &mut Value, exe: &Path) -> io::Result<Option<Value>> {
     let root = settings
         .as_object_mut()
@@ -83,7 +74,6 @@ pub fn install(settings: &mut Value, exe: &Path) -> io::Result<Option<Value>> {
     Ok(previous)
 }
 
-/// Removes ours and puts the previous one (if any) back in place.
 pub fn remove(settings: &mut Value, previous: Option<Value>) {
     let Some(root) = settings.as_object_mut() else {
         return;
@@ -100,7 +90,6 @@ pub fn remove(settings: &mut Value, previous: Option<Value>) {
     }
 }
 
-/// Installs into the user's file, saving the previous status line.
 pub fn install_file(exe: &Path) -> io::Result<()> {
     let path = hooks::settings_path()
         .ok_or_else(|| io::Error::other(crate::i18n::t("no user folder")))?;
@@ -155,7 +144,7 @@ pub fn run() -> i32 {
         .map(|v| Usage::from_statusline(&v))
         .unwrap_or_default();
     if !usage.is_empty() {
-        // Only notifies if the app is open; the status line must not be slow.
+        // Fire and forget: the status line must not be slow.
         let _ = ipc::send(
             &Message::Usage {
                 usage: usage.clone(),
@@ -177,8 +166,7 @@ pub fn run() -> i32 {
     0
 }
 
-/// Runs the previous status line with the same JSON, in the same shell Claude Code would use
-/// (Git Bash if available; otherwise PowerShell).
+/// Feeds the same JSON to the previous status line, in Git Bash if found, else PowerShell.
 fn run_previous(cmd: &str, input: &[u8]) -> Option<String> {
     let mut command = match git_bash() {
         Some(bash) => {

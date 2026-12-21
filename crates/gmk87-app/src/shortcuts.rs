@@ -36,7 +36,6 @@ impl Default for Shortcut {
     }
 }
 
-/// Keys offered in the interface.
 pub fn keys() -> Vec<String> {
     ('A'..='Z')
         .chain('0'..='9')
@@ -46,7 +45,6 @@ pub fn keys() -> Vec<String> {
 }
 
 impl Shortcut {
-    /// Windows virtual-key code for the key.
     pub fn virtual_key(&self) -> Option<u32> {
         let mut chars = self.key.chars();
         match (chars.next()?, chars.as_str()) {
@@ -60,8 +58,7 @@ impl Shortcut {
         }
     }
 
-    /// Why this shortcut cannot be used, if that is the case. Windows delivers the combination
-    /// only to this app, so a bare letter would stop working when typing.
+    /// The combination goes only to this app, so a bare letter would stop typing everywhere.
     pub fn problem(&self) -> Option<&'static str> {
         if self.virtual_key().is_none() {
             return Some(t("unknown key"));

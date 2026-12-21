@@ -1,10 +1,6 @@
-//! Wizard for the first install of the latest version (v8), for those who don't have it yet.
-//!
-//! Only the factory firmware (V0105) can receive another firmware, and project versions before
-//! v8 cannot restart on their own. So the path is: backup, mark the factory one to boot,
-//! power-cycle the keyboard (the one thing the app can't do), flash and test. Each step is
-//! considered done by watching the keyboard: the app looks for the keyboard every 2 s and
-//! notices when it comes back with the factory firmware or with the new version.
+//! Wizard for the one-time install of the latest firmware (v8) through the factory firmware.
+//! Steps are marked done by watching the keyboard reconnect (CODE_NOTES_APP_SYSTEM.md,
+//! "firmware_install.rs").
 
 use eframe::egui::{self, pos2, vec2, Align2, FontId, RichText, Sense, Stroke};
 
@@ -22,8 +18,7 @@ enum Step {
     Later,
 }
 
-/// One step. Done or pending: a single line. The current one: expanded, with the explanation and
-/// the controls.
+/// Done or pending: one line; the current step is expanded with explanation and controls.
 fn step(
     ui: &mut egui::Ui,
     n: usize,
@@ -106,7 +101,6 @@ fn step(
     });
 }
 
-/// A "waiting…" line with a spinning indicator.
 fn waiting(ui: &mut egui::Ui, text: &str) {
     ui.horizontal(|ui| {
         ui.spinner();
@@ -114,7 +108,6 @@ fn waiting(ui: &mut egui::Ui, text: &str) {
     });
 }
 
-/// The power-cycle in four steps: unplug the cable, switch off and on, plug the cable back.
 fn replug_picture(ui: &mut egui::Ui) {
     let width = ui.available_width().min(380.0);
     let (rect, _) = ui.allocate_exact_size(vec2(width, 50.0), Sense::hover());
@@ -154,10 +147,9 @@ fn replug_picture(ui: &mut egui::Ui) {
 }
 
 impl GmkApp {
-    /// Step-by-step install wizard for the latest version.
     pub fn install_wizard(&mut self, ui: &mut egui::Ui) {
         let latest = &HISTORY[0];
-        // "v8": the short name, which reads well after the article ("Install v8").
+        // Short name ("v8") reads well in "Install v8".
         let short = latest.name.trim_start_matches("Project ");
         theme::eyebrow(ui, &tr!("Install {short} · one time only", short = short));
         ui.label(
@@ -190,7 +182,7 @@ impl GmkApp {
         let backing_up = busy.as_deref() == Some(BACKUP);
         ui.spacing_mut().item_spacing.y = 2.0;
 
-        // 1. Backup. With the factory firmware the chip can't be read; proceeding without is allowed.
+        // 1. Backup. The factory firmware cannot read the chip: skipping is allowed.
         let backup_ok = protected || self.install_skip_backup;
         let can_back_up = project.is_some_and(|(_, _, read)| read);
         step(

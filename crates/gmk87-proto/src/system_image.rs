@@ -1,24 +1,16 @@
-//! System graphics (pages 0–3 of the image memory): clock background, digits, months,
-//! connection and battery icons. Each graphic has an 8-byte header (x0, y0, x1, y1, big-endian;
-//! size = x1−x0 by y1−y0) and RGB565 pixels with the high byte first
-//! (`docs/HARDWARE_RESEARCH.md`).
-//!
-//! Here we only read and change a copy in the computer's memory. Writing to the keyboard is a
-//! separate matter.
+//! System graphics (image memory pages 0-3) parsed from a local copy; never touches the keyboard.
 
 use crate::error::{Error, Result};
 use crate::{DISPLAY_HEIGHT, DISPLAY_WIDTH};
 
-/// Size of pages 0–3.
 pub const SYSTEM_LEN: usize = 4 * 0x10000;
 const HEADER: usize = 8;
 
 pub type Rgb = [u8; 3];
 
-/// A graphic inside the copy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Drawing {
-    /// Where the header starts.
+    /// Start of the header.
     pub offset: usize,
     pub x: u16,
     pub y: u16,
@@ -36,7 +28,6 @@ impl Drawing {
     }
 }
 
-/// Copy of pages 0–3, with the list of graphics found in it.
 #[derive(Clone, PartialEq, Eq)]
 pub struct SystemImage {
     bytes: Vec<u8>,
@@ -63,7 +54,7 @@ pub fn from_rgb565(v: u16) -> Rgb {
 }
 
 impl SystemImage {
-    /// Reads the copy and finds the graphics by following the headers, like the flasher's `drawings` tool.
+    /// Finds the graphics by walking the headers, like the flasher's `drawings` tool.
     pub fn parse(bytes: Vec<u8>) -> Result<Self> {
         if bytes.len() != SYSTEM_LEN {
             return Err(Error::InvalidValue(format!(
@@ -111,7 +102,6 @@ impl SystemImage {
         &self.drawings
     }
 
-    /// Graphic starting at `offset` (the header).
     pub fn at(&self, offset: usize) -> Option<Drawing> {
         self.drawings.iter().copied().find(|d| d.offset == offset)
     }
@@ -126,7 +116,7 @@ impl SystemImage {
         self.bytes[i..i + 2].copy_from_slice(&rgb565(c).to_be_bytes());
     }
 
-    /// Changes the graphic's position on the screen (header only; the size stays).
+    /// Rewrites the header only; the size stays.
     pub fn move_to(&mut self, offset: usize, x: u16, y: u16) -> Result<()> {
         let i = self
             .drawings
@@ -147,7 +137,6 @@ impl SystemImage {
         Ok(())
     }
 
-    /// Replaces the colors of all pixels of all graphics.
     pub fn map_colors(&mut self, mut f: impl FnMut(&Drawing, Rgb) -> Rgb) {
         for d in self.drawings.clone() {
             for y in 0..d.height {
@@ -162,7 +151,7 @@ impl SystemImage {
         }
     }
 
-    /// Copies the pixels of `img` (the graphic's size) into it.
+    /// `pixels` must have exactly the graphic's size.
     pub fn replace(&mut self, offset: usize, pixels: &[Rgb]) -> Result<()> {
         let d = self
             .at(offset)

@@ -1,6 +1,4 @@
-//! Project firmware v8 requests (`firmware/README.md`, "Version 8"): settings saved on the
-//! keyboard, wireless time sync and the state of the firmware banks. Over the cable or 2.4G.
-//!
+//! Project firmware v8+ requests: saved settings, wireless time sync, firmware banks, battery.
 //! Response byte 4: `0` done, `1` refused, `3` written but not verified.
 
 use chrono::NaiveDateTime;
@@ -17,12 +15,12 @@ const TIME: u8 = 0x26;
 const BANKS: u8 = 0x27;
 const BATTERY: u8 = 0x28;
 
-/// v8 features, in byte 12 of the response to `04 00`.
+/// Byte 12 of the response to `04 00` (v8+).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Features2(pub u8);
 
 impl Features2 {
-    /// Rolls back to any intact firmware in the other bank (updating without the V0105).
+    /// Rollback to any intact firmware in the other bank.
     pub fn ab(self) -> bool {
         self.0 & 1 != 0
     }
@@ -32,20 +30,20 @@ impl Features2 {
     pub fn time(self) -> bool {
         self.0 & 4 != 0
     }
-    /// Macros and layers read and written in RAM (and saved with the settings).
+    /// Macros and layers in RAM, saved with the settings.
     pub fn macros(self) -> bool {
         self.0 & 8 != 0
     }
     pub fn banks(self) -> bool {
         self.0 & 16 != 0
     }
-    /// Battery level and charging state (v9, `04 28`).
+    /// v9, `04 28`.
     pub fn battery(self) -> bool {
         self.0 & 32 != 0
     }
 }
 
-/// Battery as the firmware sees it: the same variables it uses to draw the icon on the screen.
+/// Same variables the firmware uses to draw the battery icon.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Battery {
     /// 0 to 100.
@@ -76,15 +74,14 @@ fn request(port: &mut impl ViaPort, args: &[u8]) -> Result<[u8; VIA_PACKET]> {
     }
 }
 
-/// Result of saving.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Saved {
     pub sequence: u32,
-    /// Was already saved identically: nothing was written.
+    /// Already saved identically: nothing was written.
     pub unchanged: bool,
 }
 
-/// Writes to the keyboard the settings that are in RAM (config, per-key color, layers and macros).
+/// Persists the RAM settings (config, per-key color, layers, macros) to flash.
 pub fn save(port: &mut impl ViaPort) -> Result<Saved> {
     let r = request(port, &[COMMAND, SAVE, b'S', b'A', b'V'])?;
     Ok(Saved {
@@ -93,13 +90,12 @@ pub fn save(port: &mut impl ViaPort) -> Result<Saved> {
     })
 }
 
-/// What is saved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SavedState {
     /// `None` if nothing is saved.
     pub sector: Option<u8>,
     pub sequence: u32,
-    /// The keyboard's RAM matches what is saved.
+    /// RAM matches what is saved.
     pub matches: bool,
 }
 
@@ -112,12 +108,12 @@ pub fn saved_state(port: &mut impl ViaPort) -> Result<SavedState> {
     })
 }
 
-/// Erases what is saved; after a power-cycle, the earlier defaults apply.
+/// After a power-cycle the earlier defaults apply.
 pub fn erase_saved(port: &mut impl ViaPort) -> Result<()> {
     request(port, &[COMMAND, ERASE, b'A', b'P', b'G']).map(|_| ())
 }
 
-/// Sets the keyboard clock (cable or 2.4G).
+/// Works over 2.4G too.
 pub fn set_time(port: &mut impl ViaPort, now: &NaiveDateTime) -> Result<()> {
     let mut c = Config::from_bytes([0; CONFIG_LEN]);
     c.set_datetime(now);
@@ -127,33 +123,28 @@ pub fn set_time(port: &mut impl ViaPort, now: &NaiveDateTime) -> Result<()> {
     request(port, &args).map(|_| ())
 }
 
-/// State of the two firmware banks.
+/// "This image" is the running firmware.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Banks {
-    /// This image is the active one.
     pub active: bool,
-    /// This image has already been confirmed (it stays after a power-cycle).
+    /// Confirmed images stay after a power-cycle.
     pub confirmed: bool,
-    /// There is an intact firmware in the other bank (where a rollback would go).
+    /// Intact firmware in the other bank: where a rollback would go.
     pub other_valid: bool,
     pub other_active: bool,
-    /// Bank of this image: `0` or `0x40000`.
+    /// `0` or `0x40000`.
     pub bank: usize,
     pub crc: u32,
-    /// `None` if the other bank has no intact firmware.
     pub other_crc: Option<u32>,
 }
 
 impl Banks {
-    /// Another firmware can be flashed now: this image is the active one and has been confirmed
-    /// (or there is nothing in the other bank to protect). An image on trial would report
-    /// "success" without writing.
+    /// An image on trial would report "success" without writing, hence the `confirmed` check.
     pub fn can_update(&self) -> bool {
         self.active && (self.confirmed || !self.other_valid)
     }
 
-    /// New image on trial: it reactivated the previous one itself, which returns on power-off;
-    /// awaiting confirmation.
+    /// New image awaiting confirmation: it re-armed the previous one, which returns on power-off.
     pub fn testing(&self) -> bool {
         !self.active && self.other_active && self.other_valid
     }
@@ -176,7 +167,7 @@ pub fn banks(port: &mut impl ViaPort) -> Result<Banks> {
     })
 }
 
-/// Reads the battery (v9). Read-only.
+/// v9. Read-only.
 pub fn battery(port: &mut impl ViaPort) -> Result<Battery> {
     let r = request(port, &[COMMAND, BATTERY])?;
     let charge = match r[6] {
@@ -211,7 +202,7 @@ mod tests {
 
     #[test]
     fn bank_states_after_install_and_confirm() {
-        // After writing and before confirming: 0C; confirmed: 07 (firmware/README.md).
+        // Flag byte: 0C after writing and before confirming, 07 once confirmed.
         let reply = |s: u8| {
             let mut r = vec![4, 0x27, 0, 0, 0, s, 4];
             r.extend(0x2EE7_8D02u32.to_le_bytes());
@@ -224,7 +215,6 @@ mod tests {
             (b.bank, b.crc, b.other_crc),
             (0x4_0000, 0x2EE7_8D02, Some(0x7A1B_C5FC))
         );
-        // 0C: on trial, the previous one is active and returns on power-off.
         let b = banks(&mut One(reply(0x0C), Vec::new())).unwrap();
         assert!(b.testing() && !b.can_update());
     }
@@ -241,7 +231,6 @@ mod tests {
             }
         );
         assert_eq!(port.1[0][..2], [4, 0x28]);
-        // An out-of-range value does not exceed 100.
         let b = battery(&mut One(vec![4, 0x28, 0, 0, 0, 200, 2], Vec::new())).unwrap();
         assert_eq!(
             b,
@@ -281,8 +270,7 @@ mod tests {
     }
 }
 
-/// Macros: 16, in a 512-byte buffer, separated by `0`. Plain text goes as ASCII; the actions
-/// (press, release, wait) start with `1` and are stored as they are.
+/// 16 macros in a 512-byte buffer; format: CODE_NOTES_PROTO.md, "project_store.rs".
 pub mod macros {
     use super::*;
 
@@ -291,15 +279,14 @@ pub mod macros {
     const WRITE: u8 = 0x0F;
     const PIECE: usize = 28;
 
-    /// A piece of a macro.
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub enum Part {
         Text(String),
-        /// Raw VIA action (starts with `1`).
+        /// Raw VIA action, starts with `1`.
         Action(Vec<u8>),
     }
 
-    /// Splits the buffer into macros (always [`COUNT`], empty ones at the end).
+    /// Always [`COUNT`] macros, empty ones at the end.
     pub fn decode(buffer: &[u8]) -> Vec<Vec<Part>> {
         let mut out = Vec::new();
         let mut cur: Vec<Part> = Vec::new();
@@ -311,8 +298,7 @@ pub mod macros {
                     i += 1;
                 }
                 1 => {
-                    // Prefix, action code and the rest: 1 key byte (1–3), 2 bytes (5–7) or
-                    // numbers up to '|' (4, wait).
+                    // Action length by code: 1-3 key byte, 5-7 two bytes, 4 (wait) up to '|'.
                     let code = buffer.get(i + 1).copied().unwrap_or(0);
                     let len = match code {
                         1..=3 => 3,
@@ -341,7 +327,7 @@ pub mod macros {
         out
     }
 
-    /// Joins the macros into a buffer. Only visible ASCII, Enter and Tab in the text.
+    /// Text allows only visible ASCII, Enter and Tab.
     pub fn encode(macros: &[Vec<Part>]) -> Result<Vec<u8>> {
         let mut out = Vec::new();
         for m in macros.iter().take(COUNT) {
@@ -372,8 +358,7 @@ pub mod macros {
         Ok(out)
     }
 
-    /// Writes the macro buffer to the keyboard's RAM (v8, VIA `0x0F`). To save permanently, use
-    /// [`save`].
+    /// RAM only (v8, VIA `0x0F`); persist with [`save`].
     pub fn write(port: &mut impl ViaPort, buffer: &[u8]) -> Result<()> {
         if buffer.len() > BUFFER {
             return Err(Error::InvalidValue("macro buffer too large".into()));

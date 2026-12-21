@@ -1,9 +1,5 @@
-//! Copy of what was last uploaded to the keyboard, in `%APPDATA%\gmk87-claude\sent`.
-//!
-//! The keyboard does not allow reading the images back, and every upload rewrites everything.
-//! From here come the already-converted frames (PNG 240×135), used to redo only part of the
-//! upload (the status screen), to reopen the list in the editor and to know where each screen
-//! starts in the keyboard's memory.
+//! Copy of the last upload in `%APPDATA%\gmk87-claude\sent`: the keyboard cannot be read back,
+//! so this is the only record of the frames and of where each screen starts.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -18,12 +14,11 @@ use crate::screens::{Layout, ScreenKind, ScreenMeta};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Meta {
-    /// When it was uploaded (local text, only for the user to see).
+    /// Local text, for display only.
     sent_at: String,
     screens: Vec<ScreenMeta>,
 }
 
-/// A screen with its frames.
 #[derive(Debug, Clone)]
 pub struct Screen {
     pub name: String,
@@ -65,8 +60,7 @@ fn frame_path(dir: &Path, screen: usize, i: usize) -> PathBuf {
     dir.join(format!("screen{screen:02}_{i:02}.png"))
 }
 
-/// Records saved by earlier versions named the frames `tela00_00.png`, and the new name wins
-/// when both exist.
+/// Earlier versions named frames `tela00_00.png`; the new name wins when both exist.
 fn frame_path_or_legacy(dir: &Path, screen: usize, i: usize) -> PathBuf {
     let path = frame_path(dir, screen, i);
     if path.exists() {
@@ -85,8 +79,7 @@ fn read_meta(dir: &Path) -> Option<Meta> {
 }
 
 impl Sent {
-    /// Saves to `dir`, replacing the previous contents. It first writes to a sibling folder and
-    /// only then swaps it in, so a half-written record is never left behind.
+    /// Writes a sibling folder and swaps it in, so a half-written record is never left behind.
     pub fn save(&self, dir: &Path) -> io::Result<()> {
         let tmp = dir.with_extension("tmp");
         let _ = std::fs::remove_dir_all(&tmp);
@@ -110,8 +103,7 @@ impl Sent {
         std::fs::rename(&tmp, dir)
     }
 
-    /// Reads the record; `None` if there is none (nothing uploaded by this app yet) or it is
-    /// incomplete.
+    /// `None` if this app has not uploaded yet, or the record is incomplete.
     pub fn load(dir: &Path) -> Option<Self> {
         let meta = read_meta(dir)?;
         let screens = meta
@@ -141,15 +133,14 @@ impl Sent {
         })
     }
 
-    /// Just the list of screens, without loading images.
+    /// Screen list only, without loading images.
     pub fn layout(dir: &Path) -> Option<Layout> {
         let screens = read_meta(dir)?.screens;
         (!screens.is_empty()).then_some(Layout { screens })
     }
 }
 
-/// Pixels of all screens in the order they are laid out on the keyboard. With a single screen,
-/// it pads with one black frame, as in the upload over the cable.
+/// Frames in keyboard order; a lone screen gets one black frame, as in the cable upload.
 pub fn frame_data(screens: &[Screen]) -> Vec<Vec<u8>> {
     let mut frames: Vec<Vec<u8>> = screens
         .iter()
@@ -166,8 +157,7 @@ pub fn frame_data(screens: &[Screen]) -> Vec<Vec<u8>> {
     frames
 }
 
-/// What is known about each of the keyboard's 90 frames (CRC), so only the different ones are
-/// resent. It sits next to the upload folder, because that folder is replaced as a whole.
+/// CRC of each of the 90 keyboard frames; kept beside the upload folder, which is replaced whole.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Stored(Vec<Option<u32>>);
 
@@ -189,12 +179,12 @@ impl Stored {
         dir.with_extension("frames.json")
     }
 
-    /// Name used before the English rename (`sent.quadros.json`); only read, then replaced.
+    /// Name before the English rename (`sent.quadros.json`); read, then replaced.
     fn legacy_path(dir: &Path) -> PathBuf {
         dir.with_extension("quadros.json")
     }
 
-    /// Without the file (upload made by an earlier app version), the upload copy is used.
+    /// Without the file (older app version), rebuilt from the upload copy.
     pub fn load(dir: &Path) -> Self {
         let text = std::fs::read_to_string(Self::path(dir))
             .or_else(|_| std::fs::read_to_string(Self::legacy_path(dir)));

@@ -1,8 +1,5 @@
-//! Video on the screen over the cable, with project firmware v6 (`firmware/patches/video`).
-//! Nothing is written: the frames only pass through the keyboard's RAM.
-//!
-//! Each 4×4-pixel block becomes two palette colors and a mask (5 bytes). Each frame sends the
-//! blocks that changed the most, up to the packet limit; the rest is left for the next ones.
+//! Video over the cable, project firmware v6+. RAM only, nothing is written.
+//! Each 4×4 block is two palette colors plus a mask (5 bytes).
 
 use std::time::{Duration, Instant};
 
@@ -10,15 +7,14 @@ use crate::error::{Error, Result};
 use crate::packet::{checksum, Packet, MAX_PAYLOAD, REPORT_ID};
 use crate::transport::Transport;
 
-/// Used area of the screen: 60 × 33 blocks. 1 row at the top and 2 at the bottom are left, black.
+/// 60 × 33 blocks: 1 pixel row at the top and 2 at the bottom stay black.
 pub const WIDTH: usize = 240;
 pub const HEIGHT: usize = 132;
 const COLS: usize = WIDTH / 4;
 pub const BLOCKS: usize = COLS * (HEIGHT / 4);
-/// Blocks per packet.
 pub const PER_PACKET: usize = MAX_PAYLOAD / 5;
 
-/// Command code of the video (interface `FF1C`).
+/// Interface `FF1C`.
 pub const COMMAND: u8 = 0x10;
 const VIDEO: u8 = COMMAND;
 const TIMEOUT: Duration = Duration::from_millis(300);
@@ -51,10 +47,10 @@ struct Block {
     mask: u16,
 }
 
-/// Chooses the blocks of each frame. Does not talk to the keyboard.
+/// Picks the blocks of each frame; no I/O.
 pub struct Encoder {
     palette: [[i32; 3]; 256],
-    /// What the screen has now, as palette indices.
+    /// Palette indices on screen now.
     shown: Vec<u8>,
 }
 
@@ -84,7 +80,7 @@ impl Encoder {
             2 * r + 4 * g + b
         };
         let mean = px.iter().map(|&c| luma(c)).sum::<i32>() / 16;
-        // One color for the dark pixels and another for the light ones: whichever errs least in the group.
+        // One color for the dark pixels, one for the light: the one with least error in its group.
         let best = |bright: bool| {
             let group = || {
                 px.iter()
@@ -110,8 +106,8 @@ impl Encoder {
         (block, error)
     }
 
-    /// Packets of blocks that bring the screen closest to `frame` (palette indices), at most
-    /// `budget`. Empty if it is already identical.
+    /// At most `budget` packets, taking the blocks that gain the most; the rest waits for the
+    /// next frames. Empty if the screen already matches `frame` (palette indices).
     pub fn encode(&mut self, frame: &[u8], budget: usize) -> Vec<Packet> {
         assert_eq!(frame.len(), WIDTH * HEIGHT);
         let mut changes: Vec<(i32, usize, Block)> = (0..BLOCKS)
@@ -138,7 +134,7 @@ impl Encoder {
         let mut data = Vec::with_capacity(MAX_PAYLOAD);
         for (_, b, block) in changes {
             if !data.is_empty() && (data.len() == PER_PACKET * 5 || b - next > 255) {
-                // Widely scattered blocks open extra packets: stop at the limit.
+                // Scattered blocks open extra packets; stop at the budget.
                 out.push(packet(Op::Blocks, start as u16, &data));
                 data.clear();
                 if out.len() == budget {
@@ -162,8 +158,7 @@ impl Encoder {
     }
 }
 
-/// Video session. [`Video::end`] gives the screen back; if the program dies, it returns on its
-/// own after 10 s.
+/// [`Video::end`] gives the screen back; if the program dies it returns by itself after 10 s.
 pub struct Video<T: Transport> {
     transport: T,
     encoder: Encoder,
@@ -194,7 +189,7 @@ impl<T: Transport> Video<T> {
         Ok(())
     }
 
-    /// Sends what changed and shows it. Returns how many block packets were sent.
+    /// Returns the number of block packets sent.
     pub fn frame(&mut self, frame: &[u8], budget: usize) -> Result<usize> {
         let packets = self.encoder.encode(frame, budget);
         for p in &packets {

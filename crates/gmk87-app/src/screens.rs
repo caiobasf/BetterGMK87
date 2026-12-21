@@ -1,5 +1,5 @@
-//! Screens stored on the keyboard: one upload writes several sets of frames in sequence, and the
-//! app picks which one is shown by changing only the counts in the config (PROTOCOL.md §7.1).
+//! Screens stored on the keyboard: one upload writes several in sequence, and the app picks one
+//! by changing only the frame counts in the config.
 
 use chrono::{Local, Timelike};
 use gmk87_proto::{Config, DisplayMode, Error, Result, Window, MIN_FRAME_DELAY_MS};
@@ -8,7 +8,6 @@ use serde::{Deserialize, Serialize};
 use crate::i18n::t;
 use crate::tr;
 
-/// What the keyboard screen shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Target {
     /// The keyboard's own clock.
@@ -135,8 +134,7 @@ impl Layout {
         Some((first, self.total().checked_sub(first)?))
     }
 
-    /// Is the config that was read compatible with this record? If not, another program
-    /// rewrote the images.
+    /// False when another program rewrote the images.
     pub fn matches(&self, config: &Config) -> bool {
         let counts = (config.slot0_frames(), config.slot1_frames());
         let total = self.total();
@@ -167,8 +165,7 @@ impl Layout {
         self.place(config, target, step)
     }
 
-    /// Like [`Self::apply`], without checking that the config matches the upload: on the project
-    /// firmware the counts revert to the default on power-up, while the images stay in place.
+    /// [`Self::apply`] without the match check: project firmware resets the counts on power-up.
     pub fn place(&self, config: &mut Config, target: Target, step: u8) -> Result<()> {
         match target {
             Target::Clock => config.set_display_mode(DisplayMode::Clock),
@@ -187,8 +184,7 @@ impl Layout {
         Ok(())
     }
 
-    /// Next screen (or the previous one), wrapping around. From the keyboard clock it goes to
-    /// the first one.
+    /// Wraps around; from the keyboard clock, forward is the first screen and back is the last.
     pub fn neighbor(&self, current: Option<Target>, forward: bool) -> Option<Target> {
         let n = self.screens.len();
         if n == 0 {

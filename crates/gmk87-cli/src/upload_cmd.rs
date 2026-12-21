@@ -1,4 +1,4 @@
-//! `gmk87 upload`: prepares the images before opening the keyboard and uploads with a progress bar.
+//! `gmk87 upload`: prepares the images before opening the keyboard, then uploads.
 
 use std::io::{BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
@@ -53,7 +53,6 @@ fn parse_fit(s: &str) -> std::result::Result<Fit, String> {
     s.parse().map_err(|e: gmk87_proto::Error| e.to_string())
 }
 
-/// Images ready to upload.
 pub struct Prepared {
     slot0: Animation,
     slot1: Animation,
@@ -66,7 +65,7 @@ fn load(path: &Path, fit: Fit, max_frames: Option<usize>) -> Result<Animation> {
         .with_context(|| format!("failed to load {}", path.display()))
 }
 
-/// Loads and validates everything. Returns `None` if it is preview-only.
+/// `None` when `--preview` only saved the frames.
 pub fn prepare(args: &UploadArgs) -> Result<Option<Prepared>> {
     if args.slot0.is_none() && args.slot1.is_none() {
         bail!("pass --slot0 and/or --slot1");
@@ -163,7 +162,6 @@ fn save_preview(dir: &Path, slot0: &Animation, slot1: &Animation) -> Result<()> 
     Ok(())
 }
 
-/// Asks for confirmation, because the upload erases what is in both slots.
 pub fn confirm(args: &UploadArgs) -> Result<()> {
     if args.yes {
         return Ok(());

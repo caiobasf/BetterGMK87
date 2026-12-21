@@ -1,5 +1,4 @@
-//! How many packets each frame from a folder of PNGs would cost over 2.4G (6 ms per packet).
-//! usage: cargo run --release -p gmk87-proto --example measure_compression FOLDER
+//! Packets (6 ms each over 2.4G) that a folder of PNGs would cost. Usage: FOLDER.
 use gmk87_proto::{frame_codec, image::encode_frame, Animation, LoadOptions};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

@@ -1,5 +1,4 @@
-//! Drawn pieces of the "Lights" page: the hue wheel, the lightness bar, the color dots and the
-//! effect icons.
+//! Drawn pieces of the "Lights" page: hue wheel, lightness bar, color dots, effect icons.
 
 use std::f32::consts::TAU;
 
@@ -8,7 +7,6 @@ use gmk87_proto::lighting::{Rgb, PER_KEY};
 
 use crate::{effects, theme};
 
-/// Diameter of a color dot and the gap between dots.
 pub const DOT: f32 = 24.0;
 pub const DOT_GAP: f32 = 8.0;
 
@@ -16,8 +14,7 @@ fn to32(c: Rgb) -> Color32 {
     Color32::from_rgb(c[0], c[1], c[2])
 }
 
-/// Hue ring with the chosen color in the middle. `hsv` keeps the hue when the color is gray.
-/// Returns whether the color changed.
+/// `hsv` keeps the hue when the color is gray. Returns whether the color changed.
 pub fn hue_wheel(ui: &mut egui::Ui, size: f32, color: &mut Rgb, hsv: &mut [f32; 3]) -> bool {
     let before = *color;
     let (rect, response) = ui.allocate_exact_size(vec2(size, size), Sense::click_and_drag());
@@ -71,7 +68,7 @@ pub fn hue_wheel(ui: &mut egui::Ui, size: f32, color: &mut Rgb, hsv: &mut [f32; 
     *color != before
 }
 
-/// Bar from black, through the pure hue, to white. Returns whether the color changed.
+/// Black, through the pure hue, to white. Returns whether the color changed.
 pub fn lightness_bar(ui: &mut egui::Ui, width: f32, color: &mut Rgb, hsv: &mut [f32; 3]) -> bool {
     let before = *color;
     let (rect, response) = ui.allocate_exact_size(vec2(width, 18.0), Sense::click_and_drag());
@@ -124,7 +121,6 @@ fn set_lightness(hsv: &mut [f32; 3], x: f32) {
     }
 }
 
-/// What a color dot shows.
 #[derive(Clone, Copy)]
 pub enum Dot {
     Color(Rgb),
@@ -132,7 +128,6 @@ pub enum Dot {
     Add,
 }
 
-/// Draws a round color dot (or the "+" one).
 pub fn dot(p: &egui::Painter, rect: Rect, dot: Dot, selected: bool, hovered: bool) {
     let c = rect.center();
     let r = rect.width() / 2.0;
@@ -179,7 +174,6 @@ pub fn dot(p: &egui::Painter, rect: Rect, dot: Dot, selected: bool, hovered: boo
     }
 }
 
-/// Small line icon for each effect, drawn in `rect`.
 pub fn effect_icon(p: &egui::Painter, rect: Rect, effect: u8, color: Color32) {
     let c = rect.center();
     let r = rect.width().min(rect.height()) / 2.0;
@@ -212,7 +206,6 @@ pub fn effect_icon(p: &egui::Painter, rect: Rect, effect: u8, color: Color32) {
             }
         }
         effects::WAVE => {
-            // A wave of three stripes, each one a different color.
             let colors = [
                 Color32::from_rgb(255, 80, 80),
                 Color32::from_rgb(255, 210, 60),
@@ -238,24 +231,20 @@ pub fn effect_icon(p: &egui::Painter, rect: Rect, effect: u8, color: Color32) {
                 line(&[(x, -h), (x, h)]);
             }
         }
-        // Off.
         0 => {
             p.circle_stroke(c, r * 0.8, s);
             line(&[(-0.56, -0.56), (0.56, 0.56)]);
         }
-        // Wave.
         1 => {
             for y in [-0.45, 0.0, 0.45] {
                 wave(y, 0.12);
             }
         }
-        // Sweep.
         2 => {
             line(&[(-0.5, -0.8), (-0.5, 0.8)]);
             line(&[(-0.2, 0.0), (0.8, 0.0)]);
             line(&[(0.45, -0.32), (0.8, 0.0), (0.45, 0.32)]);
         }
-        // Snake.
         3 => line(&[
             (-0.8, -0.6),
             (0.7, -0.6),
@@ -264,7 +253,6 @@ pub fn effect_icon(p: &egui::Painter, rect: Rect, effect: u8, color: Color32) {
             (-0.7, 0.6),
             (0.8, 0.6),
         ]),
-        // Color cycle.
         4 => {
             p.add(egui::Shape::line(
                 (0..=20)
@@ -279,31 +267,26 @@ pub fn effect_icon(p: &egui::Painter, rect: Rect, effect: u8, color: Color32) {
             p.line_segment([tip, tip + vec2(-0.05, -0.45) * r], s);
             p.line_segment([tip, tip + vec2(0.4, -0.15) * r], s);
         }
-        // Breathing.
         5 => {
             p.circle_filled(c, r * 0.32, color);
             p.circle_stroke(c, r * 0.8, Stroke::new(s.width, color.gamma_multiply(0.5)));
         }
-        // Expand.
         6 => {
             p.circle_filled(c, r * 0.18, color);
             for (x, y) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
                 line(&[(x * 0.42, y * 0.42), (x * 0.88, y * 0.88)]);
             }
         }
-        // Trail.
         7 => {
             for (i, x) in [-0.6f32, 0.0, 0.6].into_iter().enumerate() {
                 p.circle_filled(at(x, 0.0), r * (0.12 + 0.08 * i as f32), color);
             }
         }
-        // Ripple.
         8 => {
             p.circle_filled(c, r * 0.14, color);
             p.circle_stroke(c, r * 0.48, s);
             p.circle_stroke(c, r * 0.86, Stroke::new(s.width, color.gamma_multiply(0.5)));
         }
-        // Row.
         9 => {
             let dim = Stroke::new(s.width, color.gamma_multiply(0.4));
             p.line_segment([at(-0.8, -0.55), at(0.8, -0.55)], dim);
@@ -313,21 +296,18 @@ pub fn effect_icon(p: &egui::Painter, rect: Rect, effect: u8, color: Color32) {
                 Stroke::new(s.width * 2.0, color),
             );
         }
-        // Sparks.
         10 => {
             line(&[(0.0, -0.85), (0.0, 0.85)]);
             line(&[(-0.85, 0.0), (0.85, 0.0)]);
             line(&[(-0.45, -0.45), (0.45, 0.45)]);
             line(&[(-0.45, 0.45), (0.45, -0.45)]);
         }
-        // Mosaic.
         11 => {
             for (x, y) in [(-0.4, -0.4), (0.4, -0.4), (-0.4, 0.4), (0.4, 0.4)] {
                 let tile = Rect::from_center_size(at(x, y), vec2(r * 0.62, r * 0.62));
                 p.rect_stroke(tile, r * 0.08, s, StrokeKind::Middle);
             }
         }
-        // Cascade.
         12 => {
             for (x, top, bottom) in [
                 (-0.6, -0.8, 0.1),
@@ -338,33 +318,28 @@ pub fn effect_icon(p: &egui::Painter, rect: Rect, effect: u8, color: Color32) {
                 line(&[(x, top), (x, bottom)]);
             }
         }
-        // Fan.
         13 => {
             for a in [-90.0f32, -45.0, 0.0].map(f32::to_radians) {
                 let end = (-0.75 + 1.5 * a.cos(), 0.75 + 1.5 * a.sin());
                 line(&[(-0.75, 0.75), end]);
             }
         }
-        // Comets.
         14 => {
             p.circle_filled(at(0.45, -0.45), r * 0.26, color);
             line(&[(0.25, -0.25), (-0.8, 0.8)]);
             line(&[(0.05, -0.55), (-0.5, 0.0)]);
         }
-        // Stars.
         15 => {
             for (x, y, k) in [(-0.4, -0.4, 0.35), (0.45, -0.1, 0.25), (-0.15, 0.5, 0.25)] {
                 line(&[(x - k, y), (x + k, y)]);
                 line(&[(x, y - k), (x, y + k)]);
             }
         }
-        // Diagonal.
         16 => {
             for d in [-0.7, 0.0, 0.7] {
                 line(&[(d - 0.5, 0.8), (d + 0.5, -0.8)]);
             }
         }
-        // Pulse.
         17 => line(&[
             (-0.9, 0.0),
             (-0.4, 0.0),
@@ -373,7 +348,7 @@ pub fn effect_icon(p: &egui::Painter, rect: Rect, effect: u8, color: Color32) {
             (0.3, 0.0),
             (0.9, 0.0),
         ]),
-        // Rings and anything else.
+        // Rings, and anything else.
         _ => {
             p.circle_stroke(c, r * 0.4, s);
             p.circle_stroke(c, r * 0.82, s);

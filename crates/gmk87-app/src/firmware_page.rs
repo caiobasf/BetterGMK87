@@ -1,5 +1,4 @@
-//! "Updates" page: the version on the keyboard and the latest one, the update (or
-//! the first-install wizard) and the version history.
+//! Updates page: versions on the keyboard and latest, update or install wizard, history.
 
 use eframe::egui::{self, RichText};
 
@@ -30,8 +29,7 @@ pub fn firmware_name(crc: u32) -> String {
 }
 
 impl GmkApp {
-    /// Firmware update. Before v8, the install wizard; with it, the state of the banks, the
-    /// version on trial and flashing another version.
+    /// Before v8: the install wizard; with v8: bank state, version on trial and flashing.
     fn update_section(&mut self, ui: &mut egui::Ui) {
         let (ab, wireless) = match self.conn {
             Conn::Project {
@@ -238,8 +236,7 @@ impl GmkApp {
         }
     }
 
-    /// All versions in a short list: each one's summary appears under the cursor. With v8,
-    /// any project version can be flashed from here.
+    /// Summaries show on hover; with v8 any project version can be flashed from here.
     fn history_list(&mut self, ui: &mut egui::Ui) {
         theme::eyebrow(ui, t("Version history"));
         ui.add_space(2.0);
@@ -304,7 +301,7 @@ impl GmkApp {
         }
     }
 
-    /// Confirms the firmware flash: the user types FLASH (GRAVAR in Portuguese).
+    /// The user must type the word FLASH (translated) to confirm.
     pub fn flash_confirm_dialog(&mut self, ctx: &egui::Context) {
         let Some((img, label)) = &self.flash_confirm else {
             return;
@@ -376,18 +373,17 @@ impl GmkApp {
         }
     }
 
-    /// Backups on disk (read once, and again after each new backup).
+    /// Cached; reset after each new backup.
     pub fn backups(&mut self) -> &[Backup] {
         self.backups.get_or_insert_with(firmware_backup::list)
     }
 
-    /// There is a verified backup of the system graphics (so the clock can be rewritten).
+    /// A verified system-graphics backup exists (needed to rewrite the clock).
     pub fn has_system_backup(&mut self) -> bool {
         self.backups().iter().any(Backup::has_system)
     }
 
-    /// Re-checks the keyboard and the backups: on opening the page and on "Check now"
-    /// (check now).
+    /// Re-reads the keyboard and the backups: on opening the page and on "Check now".
     pub fn check_updates(&mut self) {
         self.banks = None;
         self.backups = None;
@@ -397,7 +393,6 @@ impl GmkApp {
         }
     }
 
-    /// At the top: the version on the keyboard, the latest one and whether an update exists.
     fn updates_hero(&mut self, ui: &mut egui::Ui) {
         let ab = matches!(self.conn, Conn::Project { features2, .. } if features2.ab());
         if ab && self.banks.is_none() && self.busy.is_none() {
@@ -504,6 +499,18 @@ impl GmkApp {
                                 |at| tr!("Checked at {time}", time = at.format("%H:%M")),
                             );
                             ui.label(RichText::new(when).small().color(theme::muted()));
+                            if self.settings.check_app_updates {
+                                use crate::app_update::State;
+                                let note = match self.app_update.state() {
+                                    State::Checking => Some((t("Checking for app updates…"), theme::muted())),
+                                    State::UpToDate => Some((t("The app is up to date"), theme::muted())),
+                                    State::Failed(_) => Some((t("Could not check for app updates"), orange())),
+                                    State::Idle | State::Available(_) => None,
+                                };
+                                if let Some((text, color)) = note {
+                                    ui.label(RichText::new(text).small().color(color));
+                                }
+                            }
                             if ui
                                 .add_enabled(
                                     self.busy.is_none(),
@@ -512,6 +519,7 @@ impl GmkApp {
                                 .clicked()
                             {
                                 self.check_updates();
+                                self.check_app_update(&ui.ctx().clone(), true);
                             }
                         });
                     });
@@ -520,9 +528,85 @@ impl GmkApp {
         });
     }
 
-    /// "Updates" page: the top with the versions and, below, the update (or the
-    /// first-install wizard) next to the history. Fits in the window, without scrolling.
+    fn app_update_banner(&mut self, ui: &mut egui::Ui) {
+        let Some(release) = self.app_update_offer() else {
+            return;
+        };
+        let frame = egui::Frame::new()
+            .fill(theme::panel())
+            .stroke(egui::Stroke::new(1.0, theme::accent()))
+            .corner_radius(12)
+            .inner_margin(egui::Margin::symmetric(22, 14));
+        frame.show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.label(
+                        RichText::new(tr!(
+                            "BetterGMK87 {version} is available",
+                            version = release.version
+                        ))
+                        .strong(),
+                    );
+                    let note = tr!(
+                        "You have {version}. Updating is optional: the app keeps working as it is.",
+                        version = crate::app_update::current()
+                    );
+                    ui.label(RichText::new(note).small().color(theme::muted()));
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.add(theme::primary(t("Download"))).clicked() {
+                        let _ = std::process::Command::new("explorer")
+                            .arg(&release.url)
+                            .spawn();
+                    }
+                    if ui.button(t("Dismiss")).clicked() {
+                        self.settings.dismissed_app_version = Some(release.version.to_string());
+                        self.save_settings();
+                    }
+                    if !release.notes.is_empty() && ui.button(t("What's new")).clicked() {
+                        self.update_notes_open = true;
+                    }
+                });
+            });
+        });
+        ui.add_space(16.0);
+    }
+
+    pub fn update_notes_dialog(&mut self, ctx: &egui::Context) {
+        if !self.update_notes_open {
+            return;
+        }
+        let Some(release) = self.app_update_offer() else {
+            self.update_notes_open = false;
+            return;
+        };
+        let modal = egui::Modal::new(egui::Id::unique("update_notes")).show(ctx, |ui| {
+            ui.set_width(460.0);
+            ui.heading(tr!("What's new in {version}", version = release.version));
+            ui.add_space(8.0);
+            egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                ui.label(&release.notes);
+            });
+            ui.add_space(10.0);
+            ui.button(t("Close")).clicked()
+        });
+        if modal.inner || modal.should_close() {
+            self.update_notes_open = false;
+        }
+    }
+
+    /// Fits the window without scrolling.
     pub fn updates_page(&mut self, ui: &mut egui::Ui) {
+        self.app_update_banner(ui);
+        if !self.keyboard_ready() {
+            ui.label(
+                RichText::new(t("Connect a keyboard to see its firmware updates."))
+                    .color(theme::muted()),
+            );
+            return;
+        }
         self.updates_hero(ui);
         ui.add_space(16.0);
         let gap = 18.0;
@@ -564,7 +648,7 @@ impl GmkApp {
         });
     }
 
-    /// Imports a backup made outside the app (for example, by the flasher tool).
+    /// Imports a backup made outside the app (e.g. by the flasher tool).
     fn import_backup(&mut self) {
         let Some(dir) = rfd::FileDialog::new().pick_folder() else {
             return;

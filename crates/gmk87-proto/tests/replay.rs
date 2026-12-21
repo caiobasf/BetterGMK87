@@ -1,5 +1,4 @@
-//! Compares, byte by byte, what the library sends against real keyboard captures.
-//! The fixtures come from `gmk87-sniffed-reports/*.pcapng` (codedgar/gmk87-node, MIT).
+//! Byte-for-byte replay against captures (fixtures from codedgar/gmk87-node, MIT).
 
 use std::time::Duration;
 
@@ -19,7 +18,7 @@ fn keyboard(fixture: &str) -> Keyboard<ScriptedTransport> {
         .with_commit_delay(Duration::ZERO)
 }
 
-/// `timeSync.pcapng`: reads the state and writes the time (Tuesday, 28/10/2025 14:24:57).
+/// `timeSync.pcapng`.
 #[test]
 fn time_sync_matches_capture() {
     let mut kb = keyboard(include_str!("fixtures/time_sync.txt"));
@@ -34,7 +33,6 @@ fn time_sync_matches_capture() {
     assert_eq!(written.datetime_display(), "28/10/2025 14:24:57");
 }
 
-/// Read with the info block and config decoded correctly.
 #[test]
 fn read_state_decodes_capture() {
     let mut kb = keyboard(include_str!("fixtures/time_sync.txt"));
@@ -54,8 +52,7 @@ fn read_state_decodes_capture() {
     );
 }
 
-/// `disconnect-connect-changetimeframe-upload.pcapng`: the app reads once and writes twice
-/// (first only the time; then a 60 ms delay and a new time).
+/// `disconnect-connect-changetimeframe-upload.pcapng`: one read, then two writes.
 #[test]
 fn consecutive_config_writes_match_capture() {
     let mut kb = keyboard(include_str!("fixtures/config_writes.txt"));
@@ -78,12 +75,10 @@ fn consecutive_config_writes_match_capture() {
     );
 }
 
-/// A packet different from the captured one must be detected (ensures the replay really compares).
 #[test]
 fn replay_rejects_divergent_packet() {
     let mut kb = keyboard(include_str!("fixtures/time_sync.txt"));
 
-    // Time different from the captured one → the 0x06 packet changes.
     let err = kb.sync_time(dt(2025, 10, 28, 14, 24, 58)).unwrap_err();
 
     assert!(

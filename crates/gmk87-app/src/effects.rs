@@ -1,5 +1,4 @@
-//! Preview of the lighting effects. The colors were taken from the firmware itself, running in
-//! the simulator (`simulator --lights` and `firmware/tools/lights_png.py`).
+//! Preview of the lighting effects, with colors captured from the firmware in the simulator.
 
 use std::sync::OnceLock;
 
@@ -11,11 +10,9 @@ pub use crate::wave::WAVE;
 
 const ROWS: usize = 200;
 
-/// "Single color": every key the same color. The keyboard shows it in per-key mode (project
-/// firmware v6), so it runs without the app.
+/// "Single color": runs on the keyboard in per-key mode (firmware v6), no app needed.
 pub const SOLID: u8 = 0x62;
 
-/// Descriptive name and whether the effect reacts to keypresses.
 pub const NAMES: [(&str, bool); EFFECTS as usize] = [
     ("Off", false),
     ("Wave", false),
@@ -38,18 +35,16 @@ pub const NAMES: [(&str, bool); EFFECTS as usize] = [
     ("Rings", false),
 ];
 
-/// These ignore the chosen color.
+/// Effects that ignore the chosen color.
 pub fn own_colors(effect: u8) -> bool {
     matches!(effect, 4 | 11 | 12 | 17 | 18)
 }
 
-/// Whether the effect lights the keys that are being pressed. It only works alone, since the
-/// firmware does not blend it with other layers.
+/// Reactive effects only work alone: the firmware does not blend them with other layers.
 pub fn reacts(effect: u8) -> bool {
     effect < EFFECTS && NAMES[usize::from(effect)].1
 }
 
-/// Effects drawn by the app frame by frame (in per-key mode on the keyboard).
 pub fn drawn_by_app(effect: u8) -> bool {
     effect == SOUND || effect == WAVE
 }
@@ -69,10 +64,9 @@ fn atlas() -> &'static [u8] {
     })
 }
 
-/// LED colors at time `t` (seconds). The timing is approximate.
+/// LED colors at `t` seconds; the timing only approximates the firmware's.
 pub fn colors(l: &Lighting, keys: &[Rgb; LEDS], t: f64) -> [Color32; LEDS] {
     let level = f32::from(l.brightness) / f32::from(MAX_BRIGHTNESS);
-    // The eye sees dim light as brighter than the number says.
     let level = level.powf(0.6);
     let scale = |c: Rgb| {
         let [r, g, b] = c.map(|v| (f32::from(v) * level) as u8);
@@ -89,7 +83,7 @@ pub fn colors(l: &Lighting, keys: &[Rgb; LEDS], t: f64) -> [Color32; LEDS] {
         return std::array::from_fn(|i| scale(frame[i]));
     }
     if l.effect == WAVE {
-        // The page draws the real wave from the layer's gradient; this is the default one.
+        // The page draws the layer's own gradient; this is the default one.
         let frame = crate::wave::frame(&crate::gradient::Gradient::wave_default(), l.speed, t);
         return std::array::from_fn(|i| scale(frame[i]));
     }

@@ -21,8 +21,7 @@ impl GmkApp {
         }
     }
 
-    /// The key's current function: the user's remap, the one read from the keyboard or the
-    /// factory one.
+    /// The user's remap, else the one read from the keyboard, else the factory one.
     pub fn key_code(&self, layer: u8, position: u8) -> u16 {
         if let Some(r) = self.settings.keyboard.remap(layer, position) {
             return r.code;
@@ -38,8 +37,7 @@ impl GmkApp {
             })
     }
 
-    /// A click on the drawn keyboard: the first one picks the key to remap (it darkens), the
-    /// second one, on another key, gives it that key's function. Clicking it again lets go.
+    /// First click picks the key to remap; a click on another key gives it that function.
     pub fn keys_touch(&mut self, touch: &board::Touch) {
         let Some(clicked) = touch.clicked else {
             return;
@@ -60,7 +58,6 @@ impl GmkApp {
         }
     }
 
-    /// Lets go of the key being remapped.
     fn cancel_remap(&mut self) {
         self.key = None;
         self.remap_target = None;
@@ -70,8 +67,7 @@ impl GmkApp {
         keycodes::short(self.key_code(self.layer, position)) == "Fn"
     }
 
-    /// The new function for the key at `position`: asks first, unless it is going back to what
-    /// the key had.
+    /// Asks first, unless it goes back to what the key had.
     fn choose_target(&mut self, position: u8, c: u16) {
         let code = self.key_code(self.layer, position);
         if c == code {
@@ -92,7 +88,6 @@ impl GmkApp {
         }
     }
 
-    /// The chosen key is waiting for the user to say which function it should get.
     pub fn waiting_for_target(&self) -> bool {
         self.page == crate::app::Page::Keys
             && self.key.is_some()
@@ -141,7 +136,6 @@ impl GmkApp {
             let is_fn = keycodes::short(code) == "Fn";
             (position, code, is_fn, self.can_remap() && !is_fn)
         });
-        // The card fills the page down to the footer, like the lighting one; its content scrolls.
         crate::lights_page::full_card(ui, |ui| {
             egui::ScrollArea::vertical()
                 .id_salt("chosen_key")
@@ -197,7 +191,6 @@ impl GmkApp {
         }
     }
 
-    /// Macros tab: the layer the macro goes on and the 16 macros.
     fn macro_picker(&mut self, ui: &mut egui::Ui, code: u16, choice: &mut Option<u16>) {
         ui.horizontal(|ui| {
             theme::eyebrow(ui, t("Layer"));
@@ -221,7 +214,6 @@ impl GmkApp {
         });
     }
 
-    /// The chosen key, an arrow and the key it will become (or "?" while undecided).
     fn flow_header(
         &self,
         ui: &mut egui::Ui,
@@ -268,7 +260,6 @@ impl GmkApp {
         );
         let factory = keycodes::FACTORY[usize::from(position)];
         keycap(p, left, &key_text(position, factory), theme::text(), true);
-        // Arrow from one key to the other.
         let stroke = Stroke::new(2.0, theme::accent());
         let (a, b) = (
             Pos2::new(left.right() + 8.0, mid.y),
@@ -294,7 +285,6 @@ impl GmkApp {
         ui.vertical_centered(|ui| ui.weak(hint));
     }
 
-    /// Confirmation of a remap: "A becomes B?".
     pub fn remap_dialog(&mut self, ctx: &egui::Context) {
         let (Some(target), Some(position)) = (self.remap_target, self.key) else {
             return;
@@ -353,7 +343,6 @@ impl GmkApp {
         }
     }
 
-    /// The 16 macros: text that the key types.
     pub fn macros_section(&mut self, ui: &mut egui::Ui) {
         theme::section(
             ui,
@@ -460,7 +449,7 @@ impl GmkApp {
         }
     }
 
-    /// Every function that can be given to a key, in groups. The one picked goes to `choice`.
+    /// The one picked goes to `choice`.
     fn functions_list(&self, ui: &mut egui::Ui, code: u16, choice: &mut Option<u16>) {
         ui.add_space(4.0);
         {
@@ -491,7 +480,6 @@ impl GmkApp {
     }
 }
 
-/// What the drawn key shows for a position.
 fn key_text(position: u8, factory: u16) -> String {
     if position == board::KNOB {
         "◉".to_string()
@@ -505,7 +493,6 @@ fn key_text(position: u8, factory: u16) -> String {
     }
 }
 
-/// A big key cap: filled when it has a function, dashed-looking (outlined) when it is a blank.
 fn keycap(p: &egui::Painter, rect: egui::Rect, text: &str, color: Color32, filled: bool) {
     let round = CornerRadius::same(10);
     if filled {

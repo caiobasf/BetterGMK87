@@ -1,8 +1,5 @@
-//! Project firmware (V0111 with our patches): VIA command `0x04`, which answers over the cable
-//! and the 2.4G receiver. Format in `firmware/README.md`.
-//!
-//! Switching the screen this way only changes the keyboard's RAM: nothing is written, and on
-//! power-cycle it returns to its initial configuration.
+//! Project firmware (V0111 + our patches): VIA command `0x04`, over the cable and the 2.4G
+//! receiver. Screen switching only changes RAM; power-cycling restores the initial config.
 
 use std::time::{Duration, Instant};
 
@@ -18,56 +15,49 @@ const IDENTIFY: u8 = 0x00;
 const SHOW: u8 = 0x01;
 const SIGNATURE: &[u8] = b"KS";
 const FEATURE_SHOW: u8 = 1;
-/// Reading the chip's flash (VIA `0x03`).
+/// Chip flash reads (VIA `0x03`).
 const FEATURE_READ_FLASH: u8 = 2;
-/// Reading the image memory (`04 1A`/`04 1B`, v5).
+/// Image memory reads (`04 1A`/`04 1B`, v5).
 const FEATURE_READ_IMAGES: u8 = 16;
 const FEATURE_UPLOAD: u8 = 8;
 const FEATURE_LIGHTS: u8 = 32;
 const FEATURE_VIDEO: u8 = 64;
-/// Side LED and rewriting of the system graphics (v7).
+/// Side LED and system graphics rewrite (v7).
 const FEATURE_SIDE: u8 = 128;
-/// Round trip measured over 2.4G: 5–19 ms. With no response, the keyboard is usually asleep.
+/// Round trip over 2.4G is 5-19 ms; no response usually means the keyboard is asleep.
 const TIMEOUT: Duration = Duration::from_millis(400);
 
-/// What the firmware reports about itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectInfo {
     pub version: u8,
-    /// Answered over 2.4G (otherwise, over the cable).
+    /// Answered over 2.4G rather than the cable.
     pub wireless: bool,
-    /// Accepts image uploads ([`crate::project_upload`]).
     pub can_upload: bool,
-    /// Accepts per-key color and full lighting adjustment ([`crate::lighting`]).
     pub can_light: bool,
-    /// Accepts video over the cable ([`crate::video`]).
+    /// Video over the cable ([`crate::video`]).
     pub can_play: bool,
-    /// Screen config in use: only mode, counts and delay; the rest is zero.
+    /// Only mode, counts and delay are filled; the rest is zero.
     pub config: Config,
-    /// Changes the side LED right away.
     pub can_side: bool,
     /// Rewrites the system graphics (background and clock).
     pub can_system: bool,
-    /// Reads the chip's flash, for the backup.
     pub can_read_flash: bool,
-    /// Reads the image memory.
     pub can_read_images: bool,
-    /// Features from v8 onward (byte 12); zero in earlier versions.
+    /// Byte 12, from v8; zero before.
     pub features2: crate::project_store::Features2,
 }
 
-/// Asks who it is. [`Error::NotProjectFirmware`] if the keyboard answered but runs another
-/// firmware.
+/// [`Error::NotProjectFirmware`] if the keyboard answered but runs another firmware.
 pub fn identify(port: &mut impl ViaPort) -> Result<ProjectInfo> {
     let r = request(port, &[COMMAND, IDENTIFY])?;
     if &r[2..4] != SIGNATURE || r[5] & FEATURE_SHOW == 0 {
         return Err(Error::NotProjectFirmware);
     }
     let mut config = Config::from_bytes([0; CONFIG_LEN]);
-    // An unknown mode becomes clock: on the next switch the whole config is sent.
+    // Unknown mode becomes clock, so the next switch sends the whole config.
     config.set_display_mode(DisplayMode::from_byte(r[7]).unwrap_or(DisplayMode::Clock));
     config.set_frame_counts(r[8], r[9]);
-    // A delay outside the limit is left at zero and is also corrected on the next switch.
+    // An out-of-range delay stays zero and is also fixed on the next switch.
     let _ = config.set_frame_delay_ms(u16::from_le_bytes([r[10], r[11]]));
     Ok(ProjectInfo {
         version: r[4],
@@ -84,7 +74,7 @@ pub fn identify(port: &mut impl ViaPort) -> Result<ProjectInfo> {
     })
 }
 
-/// Shows what `config` describes (mode, counts and delay).
+/// Sends mode, counts and delay from `config`.
 pub fn show(port: &mut impl ViaPort, config: &Config) -> Result<()> {
     let mode = config
         .display_mode()
@@ -101,14 +91,14 @@ pub fn show(port: &mut impl ViaPort, config: &Config) -> Result<()> {
     Ok(())
 }
 
-/// Sends a request and waits for its response, without retrying.
+/// No retry.
 fn request(port: &mut impl ViaPort, args: &[u8]) -> Result<[u8; VIA_PACKET]> {
     let mut packet = [0u8; VIA_PACKET];
     packet[..args.len()].copy_from_slice(args);
     exchange(port, &packet, 2)
 }
 
-/// Sends a packet and waits for the response with the same first `key` bytes.
+/// Waits for the response whose first `key` bytes match the packet.
 pub(crate) fn exchange(
     port: &mut impl ViaPort,
     packet: &[u8; VIA_PACKET],
@@ -139,10 +129,10 @@ pub(crate) fn exchange(
         trace!(target: "gmk87::usb", "VIA IN  {}", hex(&reply));
         match <[u8; VIA_PACKET]>::try_from(reply.as_slice()) {
             Ok(r) if r[..key] == packet[..key] => return Ok(r),
-            // "Unhandled command" from the stock firmware, or a response to another program.
+            // Stock firmware's "unhandled command", or another program's response.
             _ => {
                 warn!("VIA reply to another request: {}", hex(&reply));
-                // Late, but from this firmware: keep waiting for the right one.
+                // A late reply from this firmware: keep waiting for the right one.
                 other |= reply.first() != Some(&COMMAND);
             }
         }
@@ -183,7 +173,7 @@ mod tests {
         }
     }
 
-    /// Real keyboard response over the 2.4G receiver (2026-12-16).
+    /// Captured over the 2.4G receiver.
     const REAL: [u8; 12] = [4, 0, 0x4B, 0x53, 2, 7, 1, 2, 8, 9, 0x64, 0];
 
     #[test]
@@ -205,7 +195,7 @@ mod tests {
             identify(&mut Fake::new(&[unhandled])),
             Err(Error::NotProjectFirmware)
         ));
-        // A firmware that merely echoes the packet back is not ours either.
+        // An echo of the packet is not ours either.
         assert!(matches!(
             identify(&mut Fake::new(&[&[4, 0]])),
             Err(Error::NotProjectFirmware)
@@ -214,7 +204,6 @@ mod tests {
             identify(&mut Fake::new(&[])),
             Err(Error::Timeout { .. })
         ));
-        // A late response from another program does no harm.
         assert!(identify(&mut Fake::new(&[unhandled, &REAL])).is_ok());
     }
 

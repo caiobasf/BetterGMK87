@@ -13,7 +13,6 @@ use crate::tr;
 use crate::worker::Request;
 
 impl GmkApp {
-    /// Keyboard clock only: it lives in the system drawings, using no screen frames.
     pub fn clocks_page(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         ui.horizontal_wrapped(|ui| {
             let showing = self.current_target() == Some(Target::Clock);
@@ -39,7 +38,6 @@ impl GmkApp {
         self.keyboard_clock(ui, ctx);
     }
 
-    /// The keyboard's own clock: new palette and digits over the original drawings.
     fn keyboard_clock(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         theme::section(
             ui,
@@ -47,7 +45,6 @@ impl GmkApp {
             t("the clock that shows the minutes, with a different palette and different digits"),
         );
         if self.face_original.is_none() {
-            // The copy imported here or, failing that, the one from a backup.
             let from_backup = || {
                 self.backups()
                     .iter()
@@ -275,7 +272,6 @@ impl GmkApp {
         }
     }
 
-    /// Asks for confirmation before rewriting the system drawings.
     pub fn clock_confirm_dialog(&mut self, ctx: &egui::Context) {
         let Some((_, original)) = &self.face_confirm else {
             return;
@@ -398,7 +394,7 @@ impl GmkApp {
     }
 }
 
-/// Suggests Ctrl+Alt+number for the screen with the same number, skipping what is already in use.
+/// Ctrl+Alt+number for the screen with that number, skipping combinations already in use.
 fn new_shortcut(list: &[Shortcut]) -> Shortcut {
     (1..=9u8)
         .map(|n| Shortcut {

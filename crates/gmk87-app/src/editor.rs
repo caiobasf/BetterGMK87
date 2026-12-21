@@ -1,5 +1,4 @@
-//! Single-screen editor: zoom, position, rotation and mirroring (dragging in the preview) and
-//! the GIF range.
+//! Single-screen editor: zoom, position, rotation, mirroring and the GIF range.
 
 use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
@@ -15,7 +14,6 @@ use crate::screens_page::fit_label;
 use crate::slot::Origin;
 use crate::{theme, tr};
 
-/// The editor preview is the keyboard screen magnified 2×.
 const SCALE: f32 = 2.0;
 
 pub struct Editor {
@@ -29,10 +27,8 @@ pub struct Editor {
     /// Chosen range: from frame `start` up to, but not including, `end`.
     start: usize,
     end: usize,
-    /// Frame shown in the preview.
     at: usize,
     playing: bool,
-    /// When frame `at` started being shown (to play at the GIF's pace).
     shown_since: Instant,
     preview: Option<((usize, Framing), egui::TextureHandle)>,
 }
@@ -96,7 +92,6 @@ impl Editor {
         }
     }
 
-    /// Advances the preview frame at the GIF's pace, within the range.
     fn play(&mut self, source: &Source, ctx: &egui::Context) {
         if !self.playing || self.end - self.start < 2 {
             return;
@@ -116,14 +111,12 @@ impl Editor {
     }
 }
 
-/// What the user decided in the editor.
 enum Choice {
     Apply,
     Cancel,
 }
 
 impl GmkApp {
-    /// Opens the editor for screen `index` in the list.
     pub fn open_editor(&mut self, index: usize) {
         let Some(d) = self.drafts.get(index) else {
             return;
@@ -200,7 +193,6 @@ impl GmkApp {
     }
 }
 
-/// Preview, framing and range.
 fn body(ui: &mut egui::Ui, ctx: &egui::Context, e: &mut Editor, source: &Source) {
     e.play(source, ctx);
 

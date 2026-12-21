@@ -1,4 +1,4 @@
-//! `gmk87` — CLI for testing the GMK87 screen.
+//! `gmk87`: CLI for the GMK87 screen.
 
 mod backup_cmd;
 mod logging;
@@ -83,7 +83,7 @@ fn run(cli: Cli) -> Result<()> {
             backup_cmd::run(&folder)
         }
         Cmd::Upload(args) => {
-            // Convert and validate the images before opening the keyboard.
+            // Validate before opening the keyboard.
             let Some(prepared) = upload_cmd::prepare(&args)? else {
                 return Ok(());
             };

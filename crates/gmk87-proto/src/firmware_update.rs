@@ -1,11 +1,7 @@
-//! Firmware flashing through the `FFEF` interface, in the format and at the pace of the official
-//! updater: one packet at a time, the next only after the echo, no retries. It is the same code
-//! as the `flasher` (`firmware/tools/flasher`), checked in the simulator against the
-//! firmware's real updater.
+//! Firmware flashing over the `FFEF` interface at the official updater's pace: one packet at a
+//! time, the next only after the echo, no retries.
 //!
-//! **It can brick the keyboard.** The caller checks beforehand: intact image, backup made and
-//! the owner's OK. The write goes to the bank that is not in use; the project firmware decides
-//! whether it stays (confirm/roll back, [`confirm`] and [`roll_back`]).
+//! Can brick the keyboard: the caller checks the image, the backup and the owner's OK first.
 
 use std::time::Duration;
 
@@ -17,25 +13,22 @@ use crate::error::{Error, Result};
 use crate::project::{exchange, COMMAND};
 use crate::via::{ViaPort, VIA_PACKET};
 
-/// Usage page of the update interface (cable only).
+/// Cable only.
 pub const UPDATE_USAGE_PAGE: u16 = 0xFFEF;
 const REPORT: u8 = 0x05;
-/// Factory V0111: on power-up, it erases the other bank (there is no way back after it).
+/// Factory V0111 erases the other bank on power-up: no way back.
 pub const CRC_V0111: u32 = 0xB890_4DD7;
-/// Factory V0105: the only factory firmware known to be able to flash another firmware (as the
-/// `flasher` does).
+/// The only factory firmware known to be able to flash another one.
 pub const CRC_V0105: u32 = 0x7A1B_C5FC;
-/// USB revision that the V0105 reports.
 pub const REVISION_V0105: u16 = 0x0105;
 
-/// Channel to the update interface: 64-byte packets, including the report ID.
+/// 64-byte packets, including the report ID.
 pub trait UpdatePort {
     fn write(&mut self, packet: &[u8; 64]) -> Result<()>;
     /// `None` = nothing arrived in time.
     fn read(&mut self, timeout: Duration) -> Result<Option<Vec<u8>>>;
 }
 
-/// The `FFEF` interface of the keyboard on the cable.
 pub struct HidUpdate(HidDevice);
 
 impl UpdatePort for HidUpdate {
@@ -56,7 +49,7 @@ impl UpdatePort for HidUpdate {
     }
 }
 
-/// Opens the update interface. Requires exactly one keyboard on the cable.
+/// Requires exactly one keyboard on the cable.
 pub fn open_updater() -> Result<(HidUpdate, u16)> {
     let api = HidApi::new()?;
     let found: Vec<_> = api
@@ -84,7 +77,7 @@ fn crc16(d: &[u8]) -> u16 {
     })
 }
 
-/// Packets the official updater sends for this image.
+/// Same packets as the official updater.
 pub fn packets(img: &[u8]) -> Vec<[u8; 64]> {
     let wrap = |data: &[u8]| {
         let mut p = [0xFF; 64];
@@ -142,8 +135,8 @@ fn reason(code: u8) -> &'static str {
     }
 }
 
-/// Sends the image. `Ok` only if the keyboard says it succeeded; on any failure, it stops
-/// immediately and retries nothing. `progress` receives (sent, total).
+/// `Ok` only if the keyboard reports success; stops at the first failure, no retries.
+/// `progress` receives (sent, total).
 pub fn send_image(
     port: &mut impl UpdatePort,
     img: &[u8],
@@ -154,7 +147,7 @@ pub fn send_image(
     let end = all.len() - 1;
     for (i, p) in all.iter().enumerate() {
         port.write(p)?;
-        // The first prepares the write and the last verifies everything.
+        // The first prepares the write, the last verifies everything.
         let wait = Duration::from_secs(if i == 0 || i == end { 15 } else { 3 });
         let r = port.read(wait)?.ok_or_else(|| {
             Error::InvalidValue(format!(
@@ -170,8 +163,7 @@ pub fn send_image(
                 ))),
             };
         }
-        // Only the start: the firmware swaps one byte (the marker) in the echo of one of the
-        // packets.
+        // Compare only the header: the firmware swaps the marker byte in one echo.
         if r.len() < 6 || r[..6] != p[..6] || i == end {
             return Err(Error::UnexpectedPacket(format!(
                 "packet {i}: reply {r:02x?}"
@@ -182,14 +174,12 @@ pub fn send_image(
     unreachable!("the last packet always ends the loop")
 }
 
-/// Project firmware: the image in use becomes the one kept after power-cycling. Cable only. No
-/// retries.
+/// Keeps the running image after power-cycling. Cable only; never retry.
 pub fn confirm(port: &mut impl ViaPort) -> Result<()> {
     fixed(port, [COMMAND, 2, b'S', b'I', b'M'])
 }
 
-/// Project firmware: the image in the other bank comes back after power-cycling. Cable only. No
-/// retries.
+/// Brings the other bank's image back after power-cycling. Cable only; never retry.
 pub fn roll_back(port: &mut impl ViaPort) -> Result<()> {
     fixed(port, [COMMAND, 3, b'V', b'O', b'L'])
 }
@@ -222,7 +212,6 @@ mod tests {
         assert_eq!(check_image(&img).unwrap(), 0x47C1_53FA);
     }
 
-    /// Keyboard that echoes everything and accepts at the end, to check the pacing.
     struct Echo(Vec<[u8; 64]>, Option<Vec<u8>>, usize);
 
     impl UpdatePort for Echo {

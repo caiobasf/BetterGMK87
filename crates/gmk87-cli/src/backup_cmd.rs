@@ -1,4 +1,4 @@
-//! `gmk87 backup`: saves whatever can be read from the keyboard.
+//! `gmk87 backup`: saves everything readable (never images). Read-only.
 
 use std::fmt::Write as _;
 use std::path::Path;

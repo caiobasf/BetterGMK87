@@ -42,7 +42,7 @@ const PT = {
   "feat.clock.t": "Relógios",
   "feat.clock.d": "Mude o visual do relógio do próprio teclado, com paletas e estilos de algarismo novos, e sincronize a hora com o PC.",
   "feat.hotkeys.t": "Atalhos e bandeja",
-  "feat.hotkeys.d": "Atalhos globais para a próxima tela, a anterior ou uma específica. O app fica quietinho na bandeja.",
+  "feat.hotkeys.d": "Atalhos globais para a próxima tela, a anterior ou uma específica. O app fica quietinho na bandeja e, uma vez por dia, avisa se saiu uma versão nova (é opcional e dá para desligar).",
   "feat.extras.t": "Extras",
   "feat.extras.d": "Um teste de teclas que acende cada tecla apertada, um typing test com WPM e recordes, o GMblocK (minigame de blocos caindo, jogado no teclado e mostrado na tela dele), temas claro e escuro, português, inglês e chinês.",
   "feat.wireless.t": "Sem fio, com o firmware do projeto",

@@ -1,11 +1,5 @@
-//! App languages: English (the text written in the code), Portuguese and Simplified Chinese.
-//!
-//! Every interface text goes through [`t`] (fixed text) or [`tr!`](crate::tr) (with values
-//! in the middle, like `"{n} keys swapped"`). The key is the English text itself; the
-//! translations live in the tables of this directory, one per group of pages. Without a
-//! translation, the English shows (never an empty text). The test
-//! `every_marked_text_is_translated` checks that every text marked in the code is in the
-//! tables.
+//! App languages: English (the table key), Portuguese and Simplified Chinese. Interface text goes
+//! through [`t`] or [`tr!`](crate::tr); a missing translation falls back to English.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -15,7 +9,6 @@ use serde::{Deserialize, Serialize};
 
 mod tables;
 
-/// Interface language.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum Language {
     Pt,
@@ -27,7 +20,7 @@ pub enum Language {
 impl Language {
     pub const ALL: [Self; 3] = [Self::En, Self::Pt, Self::Zh];
 
-    /// Name of the language in itself (as shown in the menu).
+    /// Name of the language in itself, as shown in the menu.
     pub const fn native(self) -> &'static str {
         match self {
             Self::Pt => "Português",
@@ -36,7 +29,6 @@ impl Language {
         }
     }
 
-    /// Short code.
     pub const fn code(self) -> &'static str {
         match self {
             Self::Pt => "PT",
@@ -56,7 +48,7 @@ pub fn current() -> Language {
     }
 }
 
-/// Applies the chosen language (call every frame; cheap). In Chinese, enables the Chinese fonts.
+/// Cheap; call every frame. Loads the CJK fonts for Chinese.
 pub fn sync(ctx: &eframe::egui::Context, language: Language) {
     let code = match language {
         Language::En => 0,
@@ -81,7 +73,6 @@ fn map() -> &'static HashMap<&'static str, (&'static str, &'static str)> {
     })
 }
 
-/// The text in the current language.
 pub fn t(en: &'static str) -> &'static str {
     match current() {
         Language::En => en,
@@ -90,8 +81,7 @@ pub fn t(en: &'static str) -> &'static str {
     }
 }
 
-/// A text that only exists at run time (an operation name, a stored text). It is not seen by
-/// the tables test: whoever uses it must add the translation by hand.
+/// For run-time texts the tables test cannot see: add the translation by hand.
 pub fn t_dyn(en: &str) -> String {
     let found = map().get(en);
     match (current(), found) {
@@ -101,8 +91,7 @@ pub fn t_dyn(en: &str) -> String {
     }
 }
 
-/// Text with values in the middle: `tr!("{n} keys", n = 3)`. The translation keeps the same
-/// `{name}` placeholders.
+/// `tr!("{n} keys", n = 3)`; translations keep the same `{name}` placeholders.
 #[macro_export]
 macro_rules! tr {
     ($text:literal) => {

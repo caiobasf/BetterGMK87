@@ -1,6 +1,5 @@
-//! "Profiles" page: named sets of keyboard settings (lighting, side LED and remapped keys),
-//! so they can be switched all at once. They live in the app settings and can be exported to
-//! and imported from a `.json` file.
+//! "Profiles" page: named sets of keyboard settings (lighting, side LED, remaps), switched at
+//! once. They live in the app settings and export to/import from `.json`.
 
 use eframe::egui::{self, vec2, RichText};
 use serde::{Deserialize, Serialize};
@@ -11,11 +10,10 @@ use crate::i18n::t;
 use crate::keyboard_settings::KeyboardSettings;
 use crate::{theme, tr};
 
-/// A saved profile.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Profile {
     pub name: String,
-    /// When it was saved, already formatted.
+    /// Save time, already formatted for display.
     pub saved: String,
     pub keyboard: KeyboardSettings,
 }
@@ -29,7 +27,6 @@ impl Profile {
         }
     }
 
-    /// Name of the effect on top of the profile's lighting (or "off").
     fn effect(&self) -> &'static str {
         self.keyboard
             .visible()
@@ -38,12 +35,10 @@ impl Profile {
     }
 }
 
-/// Date and time shown on a profile card.
 fn stamp() -> String {
     chrono::Local::now().format("%d/%m/%Y %H:%M").to_string()
 }
 
-/// A name not yet in the list: "Profile 1", "Profile 2"...
 fn free_name(list: &[Profile]) -> String {
     (1..)
         .map(|n| tr!("Profile {n}", n = n))
@@ -52,8 +47,7 @@ fn free_name(list: &[Profile]) -> String {
 }
 
 impl AppSettings {
-    /// Saves the current lights and keys into the profile in use. With none yet, the first real
-    /// edit (`may_create`) makes "Profile N", so nothing is ever lost.
+    /// With no profile yet, the first real edit (`may_create`) makes "Profile N": nothing is lost.
     pub fn sync_profile(&mut self, may_create: bool) {
         let active = self
             .profile
@@ -78,7 +72,6 @@ impl AppSettings {
     }
 }
 
-/// Action requested on a card, performed after drawing.
 enum Action {
     Apply(usize),
     Overwrite(usize),
@@ -171,8 +164,7 @@ impl GmkApp {
         }
     }
 
-    /// See [`AppSettings::sync_profile`]; the key test lights the keyboard on its own, and those
-    /// changes are not the user's.
+    /// See [`AppSettings::sync_profile`]; skipped while the key test lights the keyboard itself.
     pub fn sync_active_profile(&mut self) {
         if self.keyboard_override.is_some() {
             return;
@@ -181,7 +173,6 @@ impl GmkApp {
         self.settings.sync_profile(editing);
     }
 
-    /// Footer of the lights and keys pages: the profile that receives the edits.
     pub fn profile_footer(&mut self, ui: &mut egui::Ui) {
         let mut apply = None;
         let mut new = false;
@@ -219,7 +210,6 @@ impl GmkApp {
             self.settings.profile = Some(name);
             self.save_settings();
         } else if let Some(i) = apply {
-            // What is pending goes into the profile being left before switching.
             self.sync_active_profile();
             self.profile_action(Action::Apply(i));
         }

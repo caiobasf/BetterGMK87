@@ -11,32 +11,25 @@ use crate::transport::Transport;
 use crate::via::{ViaPort, VIA_PACKET};
 
 pub const VENDOR_ID: u16 = 0x320F;
-/// PID of the keyboard connected by cable.
+/// Keyboard on the cable.
 pub const PRODUCT_ID: u16 = 0x5055;
-/// PID of the 2.4G receiver. It exposes the config interface, but the keyboard firmware does not
-/// answer the screen commands without a cable (PROTOCOL.md §8). Only the project firmware
-/// switches the screen through it ([`crate::project`]).
+/// 2.4G receiver: only the project firmware switches the screen through it.
 pub const RECEIVER_PRODUCT_ID: u16 = 0x5088;
-/// Last firmware revision on which writing the 48-byte config is known to be correct. Newer
-/// ones (V0111, V0112) have 64 bytes (`docs/HARDWARE_RESEARCH.md`).
+/// Writing the 48-byte config is only known to be correct up to here; newer ones use 64 bytes.
 pub const MAX_WRITABLE_REVISION: u16 = 0x0105;
-/// Usage page of the VIA interface.
 const VIA_USAGE_PAGE: u16 = 0xFF60;
-/// Usage page of the config interface.
 pub const CONFIG_USAGE_PAGE: u16 = 0xFF1C;
-/// USB interface number of the config interface (fallback, if the usage page is not filled in).
+/// Fallback when the usage page is not filled in.
 pub const CONFIG_INTERFACE: i32 = 3;
 
-/// Which HID interfaces to list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ListFilter {
-    /// Any device with VID `0x320F` (includes a possible 2.4G receiver with another PID).
+    /// Includes a possible receiver with another PID.
     Vendor,
-    /// Every HID device on the system.
     All,
 }
 
-/// One HID interface (on Windows, each collection shows up as an entry).
+/// On Windows each HID collection shows up as its own entry.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HidInterface {
     pub vendor_id: u16,
@@ -44,31 +37,28 @@ pub struct HidInterface {
     pub interface_number: i32,
     pub usage_page: u16,
     pub usage: u16,
-    /// Firmware revision (bcdDevice).
+    /// bcdDevice.
     pub revision: u16,
     pub path: String,
     pub manufacturer: Option<String>,
     pub product: Option<String>,
-    /// Serial number the device reports (many report none).
+    /// Many devices report none.
     pub serial: Option<String>,
-    /// Connected over Bluetooth (rather than USB, cable or receiver).
     pub bluetooth: bool,
 }
 
 impl HidInterface {
-    /// Is this the config interface of the GMK87 connected by cable?
     pub fn is_config_interface(&self) -> bool {
         self.vendor_id == VENDOR_ID
             && self.product_id == PRODUCT_ID
             && self.usage_page == CONFIG_USAGE_PAGE
     }
 
-    /// Is this the 2.4G receiver?
     pub fn is_receiver(&self) -> bool {
         self.vendor_id == VENDOR_ID && self.product_id == RECEIVER_PRODUCT_ID
     }
 
-    /// Has the config usage page, even with another PID (useful in spike S1).
+    /// Ignores the PID.
     pub fn has_config_usage_page(&self) -> bool {
         self.vendor_id == VENDOR_ID && self.usage_page == CONFIG_USAGE_PAGE
     }
@@ -98,7 +88,7 @@ fn to_interface(d: &hidapi::DeviceInfo) -> HidInterface {
     }
 }
 
-/// Lists HID interfaces without opening any.
+/// Opens nothing.
 pub fn list_interfaces(filter: ListFilter) -> Result<Vec<HidInterface>> {
     let api = api()?;
     let mut out: Vec<HidInterface> = api
@@ -125,8 +115,7 @@ pub fn list_interfaces(filter: ListFilter) -> Result<Vec<HidInterface>> {
     Ok(out)
 }
 
-/// Device chosen by the user when the keyboard is not recognized automatically (another PID,
-/// another board revision). With it, only the interfaces of that VID/PID are considered.
+/// Device picked by the user when auto-detection fails; only its interfaces are considered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct DeviceId {
     pub vendor_id: u16,
@@ -140,20 +129,18 @@ impl DeviceId {
 }
 
 impl HidInterface {
-    /// VIA interface (`0xFF60`), which the project firmware talks over.
     pub fn is_via(&self) -> bool {
         self.usage_page == VIA_USAGE_PAGE
     }
 }
 
-/// A device (VID/PID) and a summary of its interfaces, for the user to choose from.
+/// A device and its interfaces, for the user to choose from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeviceSummary {
     pub id: DeviceId,
     pub name: String,
-    /// Has the VIA interface (`0xFF60`).
     pub via: bool,
-    /// Has the screen config interface (`0xFF1C`, or no. 3 without a usage page).
+    /// `0xFF1C`, or interface 3 without a usage page.
     pub config: bool,
     pub revision: u16,
     pub manufacturer: Option<String>,
@@ -162,7 +149,6 @@ pub struct DeviceSummary {
 }
 
 impl DeviceSummary {
-    /// May be a GMK87: from the manufacturer, or with one of the interfaces the app uses.
     pub fn is_candidate(&self) -> bool {
         self.id.vendor_id == VENDOR_ID || self.via || self.config
     }
@@ -221,8 +207,7 @@ pub fn summarize(list: &[HidInterface]) -> Vec<DeviceSummary> {
     out
 }
 
-/// Picks the config interface: usage page `0xFF1C`; if none has a usage page filled in,
-/// interface number 3. Only considers the cable PID.
+/// Usage page `0xFF1C`, else interface 3; cable PID only.
 fn pick_config_interface(list: &[HidInterface]) -> Option<&HidInterface> {
     list.iter().find(|i| i.is_config_interface()).or_else(|| {
         list.iter().find(|i| {
@@ -234,7 +219,6 @@ fn pick_config_interface(list: &[HidInterface]) -> Option<&HidInterface> {
     })
 }
 
-/// Config interface of a chosen device: `0xFF1C`, or no. 3 without a usage page.
 fn pick_config_of(list: &[HidInterface], id: DeviceId) -> Option<&HidInterface> {
     let mine = || list.iter().filter(move |i| id.matches(i));
     mine()
@@ -242,12 +226,10 @@ fn pick_config_of(list: &[HidInterface], id: DeviceId) -> Option<&HidInterface> 
         .or_else(|| mine().find(|i| i.usage_page == 0 && i.interface_number == CONFIG_INTERFACE))
 }
 
-/// Opens the keyboard's config interface.
 pub fn open_keyboard() -> Result<HidTransport> {
     open_keyboard_on(None)
 }
 
-/// Like [`open_keyboard`], but on the device chosen by the user, if any.
 pub fn open_keyboard_on(device: Option<DeviceId>) -> Result<HidTransport> {
     let api = api()?;
     let list: Vec<HidInterface> = api
@@ -278,17 +260,16 @@ fn open_path(api: &HidApi, interface: &HidInterface) -> Result<HidDevice> {
     Ok(api.open_path(&path)?)
 }
 
-/// Opens the VIA interface of the keyboard connected by cable (read-only, see [`crate::via`]).
+/// Cable only; VIA reads are read-only ([`crate::via`]).
 pub fn open_via() -> Result<HidVia> {
     open_project(false)
 }
 
-/// Opens the VIA interface for the project firmware: the cable's or the 2.4G receiver's.
+/// The cable's VIA interface, or the 2.4G receiver's when `wireless`.
 pub fn open_project(wireless: bool) -> Result<HidVia> {
     open_project_on(wireless, None)
 }
 
-/// Like [`open_project`]; with a chosen device, opens that device's VIA interface.
 pub fn open_project_on(wireless: bool, device: Option<DeviceId>) -> Result<HidVia> {
     open_via_of(device.unwrap_or(DeviceId {
         vendor_id: VENDOR_ID,
@@ -311,12 +292,11 @@ fn open_via_of(id: DeviceId) -> Result<HidVia> {
     Ok(HidVia(open_path(&api, &chosen)?))
 }
 
-/// [`ViaPort`] over the real HID interface.
 pub struct HidVia(HidDevice);
 
 impl ViaPort for HidVia {
     fn write(&mut self, packet: &[u8; VIA_PACKET]) -> Result<()> {
-        // The first byte is the report ID; 0 = interface without a report ID.
+        // First byte is the report ID (0 = none).
         let mut report = [0u8; VIA_PACKET + 1];
         report[1..].copy_from_slice(packet);
         self.0.write(&report)?;
@@ -337,7 +317,6 @@ fn read_report(device: &HidDevice, timeout: Duration) -> Result<Option<Vec<u8>>>
     Ok((n > 0).then(|| buf[..n].to_vec()))
 }
 
-/// [`Transport`] over the real HID interface.
 pub struct HidTransport {
     device: HidDevice,
     interface: HidInterface,

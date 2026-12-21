@@ -1,5 +1,4 @@
-//! "Hooks" page: a store of automatic actions, in rows by kind. For now there are the Claude
-//! Code ones: screen switching via its hooks (and the mascot) and the status screen.
+//! "Hooks" page: a store of automatic actions, in rows by kind.
 
 use std::path::PathBuf;
 
@@ -14,16 +13,15 @@ use crate::tr;
 use crate::worker::Request;
 use crate::{hooks, statusline};
 
-/// A hook of the store.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HookKind {
-    /// Switches the screen as Claude Code works (its hooks in `~/.claude/settings.json`).
+    /// Switches the screen as Claude Code works, via its hooks in `~/.claude/settings.json`.
     Claude,
     /// Claude Code's usage drawn on the keyboard screen (its status line).
     Status,
     /// The song playing in Spotify, as live video ([`crate::nowplaying`]).
     Spotify,
-    /// The voice call you are in. Coming: it needs Discord's local API.
+    /// Not available: needs Discord's local API.
     Discord,
 }
 
@@ -46,13 +44,11 @@ impl HookKind {
         }
     }
 
-    /// Not available yet: the card shows "coming soon".
     fn coming(self) -> bool {
         self == Self::Discord
     }
 }
 
-/// The store's rows and their hooks; an empty row shows "coming soon".
 const STORE: [(&str, &[HookKind]); 5] = [
     ("Code", &[HookKind::Claude, HookKind::Status]),
     ("System", &[]),
@@ -61,11 +57,10 @@ const STORE: [(&str, &[HookKind]); 5] = [
     ("Others", &[]),
 ];
 
-/// Size of a store card: the title, the demo screen (240×135) and the button.
 const CARD: Vec2 = Vec2::new(272.0, 246.0);
 const DEMO: Vec2 = Vec2::new(240.0, 135.0);
 
-/// The demo screens of the cards, made once (the animated ones change their texture).
+/// Card demo screens, made once; animated ones swap their texture.
 pub struct HookDemos {
     claude: Vec<egui::TextureHandle>,
     status: egui::TextureHandle,
@@ -106,7 +101,6 @@ impl HookDemos {
         }
     }
 
-    /// The demo of `kind` at time `t` (seconds).
     fn frame(&mut self, kind: HookKind, t: f64) -> &egui::TextureHandle {
         match kind {
             HookKind::Claude => {
@@ -133,8 +127,7 @@ impl HookDemos {
 }
 
 impl GmkApp {
-    /// "Hooks" page: a store of automatic actions, in rows by kind, with the installed ones on
-    /// top. A card's settings slide up over the page.
+    /// Installed hooks first; a card's settings slide up over the page.
     pub fn hooks_page(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let page = ui.available_rect_before_wrap();
         let open = ctx.animate_bool_with_time(
@@ -160,7 +153,6 @@ impl GmkApp {
                         self.hook_row(ui, t(title), kinds, t("Coming soon"));
                     }
                 });
-            // The demos move.
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
         if open > 0.0 {
@@ -183,8 +175,7 @@ impl GmkApp {
         }
     }
 
-    /// One row of the store: its title and the cards side by side, scrolling sideways when
-    /// they do not fit. Without cards, `empty` in a dashed card.
+    /// Cards scroll sideways when they do not fit; without cards, `empty` shows in a dashed card.
     fn hook_row(&mut self, ui: &mut egui::Ui, title: &str, kinds: &[HookKind], empty: &str) {
         ui.label(egui::RichText::new(title).font(crate::theme::legend(17.0)));
         ui.add_space(8.0);
@@ -205,8 +196,7 @@ impl GmkApp {
         ui.add_space(22.0);
     }
 
-    /// Card of a hook: its title, the demo of its screen and "Add" (installs it and opens its
-    /// settings) or "Installed" (a click opens the settings).
+    /// "Add" installs the hook and opens its settings; "Installed" opens them on click.
     fn hook_card(&mut self, ui: &mut egui::Ui, kind: HookKind) {
         let installed = self.hook_installed(kind);
         let coming = kind.coming();
@@ -306,7 +296,7 @@ impl GmkApp {
         }
     }
 
-    /// Turns the Spotify hook on or off (it only lives in the app's settings).
+    /// Lives only in the app's settings, not in Claude Code's.
     fn set_spotify(&mut self, on: bool) {
         self.settings.spotify = on;
         self.spotify
@@ -315,7 +305,6 @@ impl GmkApp {
         self.save_settings();
     }
 
-    /// Settings of the Spotify hook: what is playing now, and remove.
     fn spotify_panel(&mut self, ui: &mut egui::Ui) {
         let now = self.spotify.now.lock().ok().and_then(|n| n.clone());
         match &now {
@@ -363,7 +352,7 @@ impl GmkApp {
         self.hook_shown = kind;
     }
 
-    /// The settings of a hook, sliding up over the page (`open` from 0 to 1).
+    /// `open` goes from 0 to 1 as the panel slides up.
     fn hook_settings(
         &mut self,
         ui: &mut egui::Ui,
@@ -687,7 +676,6 @@ impl GmkApp {
         })();
     }
 
-    /// Installs (`true`) or removes (`false`) the hooks in `~/.claude/settings.json`.
     fn change_hooks(&mut self, install: bool) {
         let result = (|| -> Result<PathBuf, String> {
             let path = hooks::settings_path().ok_or(t("unknown user folder"))?;
@@ -727,7 +715,6 @@ impl GmkApp {
         self.refresh_hooks_status();
     }
 
-    /// Saves the mascot scenes to the library and adds both to the screen list.
     fn add_mascot(&mut self, ctx: &egui::Context) {
         use crate::mascot::Scene;
         let dir = self.library.dir().to_path_buf();
@@ -760,7 +747,6 @@ impl GmkApp {
     }
 }
 
-/// Dashed card with a gray text, where a row has no hooks.
 fn empty_card(ui: &mut egui::Ui, text: &str) {
     let (rect, _) = ui.allocate_exact_size(CARD, egui::Sense::hover());
     let p = ui.painter();
@@ -785,8 +771,7 @@ fn empty_card(ui: &mut egui::Ui, text: &str) {
     );
 }
 
-/// Demo of the Discord screen: the call's name and the first three people, you first, with
-/// "+N" for the rest.
+/// Call name and the first three people, you first, with "+N" for the rest.
 fn discord_demo() -> image::RgbImage {
     use image::Rgb;
     let mut img = image::RgbImage::from_pixel(240, 135, Rgb([30, 31, 34]));

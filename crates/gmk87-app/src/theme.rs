@@ -1,6 +1,5 @@
-//! Colors, fonts and custom controls. Two themes (dark, graphite; light, warm paper) and the
-//! chosen accent color; colors are read on the fly through functions so the theme can change
-//! without reopening the app.
+//! Colors, fonts and custom controls: dark and light themes plus the accent. Colors are read
+//! through functions so the theme can change without reopening the app.
 
 use std::ops::RangeInclusive;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -13,7 +12,6 @@ use eframe::egui::{
     Pos2, Rect, Sense, Stroke, StrokeKind, TextStyle, Vec2,
 };
 
-/// Light, dark, or whatever Windows uses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum ThemeMode {
     #[default]
@@ -34,7 +32,6 @@ impl ThemeMode {
     }
 }
 
-/// Accent color (selection, scales, current step).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum Accent {
     #[default]
@@ -75,7 +72,6 @@ impl Accent {
     }
 }
 
-/// Appearance stored in the settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Appearance {
@@ -83,7 +79,6 @@ pub struct Appearance {
     pub accent: Accent,
 }
 
-/// The colors of a theme.
 struct Palette {
     /// Content background.
     bg: Color32,
@@ -137,7 +132,6 @@ const DARK: Palette = Palette {
     blue: Color32::from_rgb(120, 172, 236),
 };
 
-/// Light, on slightly warm paper, so it is less tiring than pure white.
 const LIGHT: Palette = Palette {
     bg: Color32::from_rgb(246, 244, 240),
     sidebar: Color32::from_rgb(236, 233, 227),
@@ -162,7 +156,7 @@ const LIGHT: Palette = Palette {
 
 static IS_LIGHT: AtomicBool = AtomicBool::new(false);
 static ACCENT_INDEX: AtomicU8 = AtomicU8::new(0);
-/// Theme already applied to egui: (light, accent); 255 = none yet.
+/// Packed (light, accent) already applied to egui; 255 = none yet.
 static APPLIED: AtomicU8 = AtomicU8::new(u8::MAX);
 
 fn palette() -> &'static Palette {
@@ -173,7 +167,7 @@ fn palette() -> &'static Palette {
     }
 }
 
-/// Sample colors of a theme, for the picker cards: background, bar, card and a dot.
+/// Picker-card colors: background, bar, card and a dot.
 pub fn sample(light: bool) -> [Color32; 4] {
     let p = if light { &LIGHT } else { &DARK };
     [p.bg, p.sidebar, p.panel, p.muted]
@@ -244,13 +238,11 @@ pub fn accent() -> Color32 {
     let i = usize::from(ACCENT_INDEX.load(Ordering::Relaxed));
     Accent::ALL[i.min(Accent::ALL.len() - 1)].color()
 }
-/// Text color on top of the accent.
 pub fn on_accent() -> Color32 {
     Color32::from_rgb(255, 255, 255)
 }
 
-/// Applies the chosen appearance (and, in "Do Windows" mode, follows the system). Cheap: only
-/// rebuilds the style when something changes. Call it every frame.
+/// Follows the system in "Windows" mode. Rebuilds the style only on change: call every frame.
 pub fn sync(ctx: &egui::Context, look: Appearance) {
     let light = match look.mode {
         ThemeMode::Dark => false,
@@ -270,12 +262,26 @@ pub fn sync(ctx: &egui::Context, look: Appearance) {
     style(ctx);
 }
 
-/// Font for captions and titles (Bahnschrift, similar to the key legends).
+/// Captions and titles (Bahnschrift).
 pub fn legend(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("legend".into()))
 }
 
-/// Uses the Windows fonts if they exist; without them, egui's default stays.
+/// Keycap letters, digits and symbols (Montserrat Medium).
+pub fn keycap(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("keycap".into()))
+}
+
+/// Keycap modifier and function key names (Montserrat SemiBold).
+pub fn keycap_bold(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("keycap-bold".into()))
+}
+
+/// Embedded (SIL OFL 1.1, license in `assets/fonts/`): keycaps look the same on any PC.
+const MONTSERRAT_MEDIUM: &[u8] = include_bytes!("../../../assets/fonts/Montserrat-Medium.ttf");
+const MONTSERRAT_SEMIBOLD: &[u8] = include_bytes!("../../../assets/fonts/Montserrat-SemiBold.ttf");
+
+/// Windows fonts when present; otherwise egui's default stays.
 fn fonts(cjk: bool) -> FontDefinitions {
     let mut fonts = FontDefinitions::default();
     let dir = std::env::var_os("WINDIR")
@@ -293,7 +299,7 @@ fn fonts(cjk: bool) -> FontDefinitions {
     };
     let mut text = family("text", "segoeui.ttf");
     let mut legend = family("bahn", "bahnschrift.ttf");
-    // Chinese: Microsoft YaHei, as a fallback behind the others (only loaded if the language needs it).
+    // Chinese: Microsoft YaHei as the last fallback, loaded only if the language needs it.
     if cjk {
         if let Ok(bytes) = std::fs::read(dir.join("msyh.ttc")) {
             fonts
@@ -307,17 +313,31 @@ fn fonts(cjk: bool) -> FontDefinitions {
     fonts
         .families
         .insert(FontFamily::Name("legend".into()), legend);
+    // Keycaps: Montserrat first; the rest (and Chinese, if loaded) only for glyphs it lacks.
+    for (family, name, bytes) in [
+        ("keycap", "montserrat-medium", MONTSERRAT_MEDIUM),
+        ("keycap-bold", "montserrat-semibold", MONTSERRAT_SEMIBOLD),
+    ] {
+        fonts
+            .font_data
+            .insert(name.into(), Arc::new(FontData::from_static(bytes)));
+        let mut list = default.clone();
+        list.insert(0, name.into());
+        if fonts.font_data.contains_key("yahei") {
+            list.insert(1, "yahei".into());
+        }
+        fonts.families.insert(FontFamily::Name(family.into()), list);
+    }
     fonts
 }
 
-/// Fonts (once, on startup) and the chosen theme.
 pub fn apply(ctx: &egui::Context, look: Appearance) {
     ctx.set_fonts(fonts(false));
     ctx.set_theme(egui::Theme::Dark);
     sync(ctx, look);
 }
 
-/// Enables the Chinese fonts (once; they stay loaded afterwards).
+/// Once; the fonts stay loaded afterwards.
 pub fn load_cjk(ctx: &egui::Context) {
     static LOADED: AtomicBool = AtomicBool::new(false);
     if !LOADED.swap(true, Ordering::Relaxed) {
@@ -325,7 +345,6 @@ pub fn load_cjk(ctx: &egui::Context) {
     }
 }
 
-/// egui style built from the current theme's colors.
 fn style(ctx: &egui::Context) {
     let light = is_light();
     ctx.all_styles_mut(|s| {
@@ -381,7 +400,6 @@ pub fn card() -> egui::Frame {
         .inner_margin(16.0)
 }
 
-/// List row, like those in the settings card: slightly lighter background, rounded corners.
 pub fn row() -> egui::Frame {
     egui::Frame::new()
         .fill(panel())
@@ -389,12 +407,10 @@ pub fn row() -> egui::Frame {
         .inner_margin(egui::Margin::symmetric(14, 10))
 }
 
-/// Primary button: white, dark text.
 pub fn primary(text: &str) -> egui::Button<'static> {
     egui::Button::new(egui::RichText::new(text).color(on_primary()).strong()).fill(primary_fill())
 }
 
-/// Section title with a short gray explanation next to it.
 pub fn section(ui: &mut egui::Ui, title: &str, note: &str) {
     ui.horizontal_wrapped(|ui| {
         ui.label(egui::RichText::new(title).font(legend(15.5)).color(text()));
@@ -404,7 +420,7 @@ pub fn section(ui: &mut egui::Ui, title: &str, note: &str) {
     });
 }
 
-/// UI icons, drawn by hand (the font has no such symbols).
+/// Drawn by hand: the interface font has no such symbols.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Icon {
     Light,
@@ -412,16 +428,13 @@ pub enum Icon {
     Screen,
     Chevron,
     Plug,
-    /// Hamburger menu: collapses and expands the sidebar.
     Menu,
     Bug,
     Gear,
     Update,
     Macro,
     Profiles,
-    /// Hooks: a fish hook.
     Hook,
-    /// Layer visibility: open and crossed-out eye.
     Eye,
     EyeOff,
     Globe,
@@ -429,9 +442,7 @@ pub enum Icon {
     Usb,
     Radio,
     Bluetooth,
-    /// Extras: a game controller.
     Extras,
-    /// Window title bar buttons.
     Minimize,
     Maximize,
     Restore,
@@ -507,7 +518,6 @@ pub fn icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             painter.circle_stroke(c, r * 0.2, s);
         }
         Icon::Update => {
-            // Two rotating arrows: one arc with its tip and the other, opposite.
             for half in [0.0, std::f32::consts::PI] {
                 let pts: Vec<Pos2> = (0..=10)
                     .map(|k| {
@@ -525,7 +535,6 @@ pub fn icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             }
         }
         Icon::Macro => {
-            // Lines of text and a "play" symbol: a sequence that the key types.
             for (y, w) in [(-0.6, 1.5), (-0.15, 1.1), (0.3, 0.7)] {
                 painter.line_segment([p(-0.85, y), p(-0.85 + w, y)], s);
             }
@@ -533,7 +542,6 @@ pub fn icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             painter.add(egui::Shape::convex_polygon(tri, color, Stroke::NONE));
         }
         Icon::Profiles => {
-            // Three stacked cards: saved sets of settings.
             for k in 0..3 {
                 let d = k as f32 * 0.28;
                 let card = Rect::from_min_max(p(-0.85 + d, -0.75 + d), p(0.3 + d, 0.2 + d));
@@ -541,7 +549,6 @@ pub fn icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             }
         }
         Icon::Eye | Icon::EyeOff => {
-            // Almond-shaped outline with the pupil.
             let top: Vec<Pos2> = (0..=12)
                 .map(|k| {
                     let x = -0.95 + 1.9 * k as f32 / 12.0;
@@ -591,7 +598,6 @@ pub fn icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             painter.add(egui::Shape::line(mirror, s));
         }
         Icon::Moon => {
-            // Crescent moon, outlined: an outer arc and an inner, offset arc.
             let outer = r * 0.82;
             let inner_c = c + vec2(0.42, -0.3) * r;
             let mut pts: Vec<Pos2> = (0..=24)
@@ -614,7 +620,6 @@ pub fn icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             painter.add(egui::Shape::closed_line(pts, s));
         }
         Icon::Usb => {
-            // USB trident: a stem with an arrowhead, one branch with a circle and one with a square.
             painter.line_segment([p(0.0, 0.85), p(0.0, -0.6)], s);
             let tip = vec![p(0.0, -0.95), p(-0.24, -0.58), p(0.24, -0.58)];
             painter.add(egui::Shape::convex_polygon(tip, color, Stroke::NONE));
@@ -632,7 +637,6 @@ pub fn icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             painter.circle_filled(p(0.0, 0.85), r * 0.17, color);
         }
         Icon::Radio => {
-            // Radio waves coming out of a point: the 2.4 GHz receiver.
             let base = p(0.0, 0.55);
             painter.circle_filled(base, r * 0.15, color);
             for k in 1..=3 {
@@ -689,8 +693,7 @@ pub fn icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
     }
 }
 
-/// Sidebar item: icon and name; the selected one gets a background. `fold` goes from 0
-/// (expanded) to 1 (collapsed: only the icon, the name shows on mouse hover).
+/// `fold` goes from 0 (expanded) to 1 (collapsed: only the icon; the name shows on hover).
 pub fn nav_item(
     ui: &mut egui::Ui,
     selected: bool,
@@ -746,7 +749,6 @@ pub fn nav_item(
     }
 }
 
-/// Page tabs: buttons side by side in a strip, the selected one highlighted.
 pub fn tabs<T: PartialEq + Copy>(ui: &mut egui::Ui, current: &mut T, items: &[(T, &str)]) {
     egui::Frame::new()
         .fill(sidebar())
@@ -790,7 +792,6 @@ pub fn tabs<T: PartialEq + Copy>(ui: &mut egui::Ui, current: &mut T, items: &[(T
         });
 }
 
-/// [`tabs`] centered in the available width.
 pub fn tabs_centered<T: PartialEq + Copy>(ui: &mut egui::Ui, current: &mut T, items: &[(T, &str)]) {
     let font = FontId::proportional(14.0);
     let widths: f32 = items
@@ -811,12 +812,10 @@ pub fn tabs_centered<T: PartialEq + Copy>(ui: &mut egui::Ui, current: &mut T, it
     });
 }
 
-/// Status dot (connection).
 pub fn dot(painter: &egui::Painter, at: Pos2, color: Color32) {
     painter.circle_filled(at, 4.0, color);
 }
 
-/// Stepped scale (brightness, speed): click, drag or use the arrow keys.
 pub fn steps(ui: &mut egui::Ui, label: &str, value: &mut u8, range: RangeInclusive<u8>) {
     let (first, last) = (*range.start(), *range.end());
     let n = f32::from(last - first + 1);
@@ -876,7 +875,6 @@ pub fn steps(ui: &mut egui::Ui, label: &str, value: &mut u8, range: RangeInclusi
     });
 }
 
-/// Small uppercase, letter-spaced label above a value or a block.
 pub fn eyebrow(ui: &mut egui::Ui, text: &str) {
     ui.label(
         egui::RichText::new(text.to_uppercase())
@@ -886,7 +884,6 @@ pub fn eyebrow(ui: &mut egui::Ui, text: &str) {
     );
 }
 
-/// Rounded tag with a colored dot, for states ("up to date", "in testing").
 pub fn chip(ui: &mut egui::Ui, text: &str, color: Color32) -> egui::Response {
     let font = FontId::proportional(12.0);
     let galley = ui.painter().layout_no_wrap(text.to_string(), font, color);
@@ -903,7 +900,6 @@ pub fn chip(ui: &mut egui::Ui, text: &str, color: Color32) -> egui::Response {
     response
 }
 
-/// Label and value pair, like on a spec sheet.
 pub fn spec(ui: &mut egui::Ui, label: &str, value: &str) {
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 1.0;

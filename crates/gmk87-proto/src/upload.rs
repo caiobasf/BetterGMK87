@@ -1,7 +1,5 @@
-//! Image upload session (PROTOCOL.md §4.1 and §7).
-//!
-//! An upload rewrites **both slots**. Official app sequence, after the read:
-//! `01`, `01`, `06`, `02`, `23`, `21`×N, `02`.
+//! Image upload session of the original firmware. Rewrites both slots (and erases all stored
+//! images, unrecoverable).
 
 use std::time::Instant;
 
@@ -16,18 +14,17 @@ use crate::packet::{Command, MAX_PAYLOAD, MAX_POSITION};
 use crate::transport::Transport;
 use crate::MAX_TOTAL_FRAMES;
 
-/// What to upload.
 #[derive(Debug, Clone, Copy)]
 pub struct UploadRequest<'a> {
     pub slot0: &'a Animation,
     pub slot1: &'a Animation,
-    /// A single delay for both slots (the keyboard does not store a per-frame delay).
+    /// One delay for both slots: the keyboard stores no per-frame delay.
     pub delay_ms: u16,
     /// What the screen shows when done.
     pub show: DisplayMode,
 }
 
-/// Upload progress, in image bytes.
+/// In image bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Progress {
     pub sent: usize,
@@ -44,7 +41,7 @@ impl Progress {
     }
 }
 
-/// Checks the frame limit and builds the `[slot 0…, slot 1…]` buffer.
+/// Slot 0 frames then slot 1 frames, after checking the frame limit.
 pub fn build_upload_buffer(slot0: &Animation, slot1: &Animation) -> Result<Vec<u8>> {
     let total = slot0.len() + slot1.len();
     if slot0.is_empty() || slot1.is_empty() {
@@ -61,8 +58,7 @@ pub fn build_upload_buffer(slot0: &Animation, slot1: &Animation) -> Result<Vec<u
     Ok(data)
 }
 
-/// How many frames each slot can have to fit in [`MAX_TOTAL_FRAMES`], split in proportion
-/// to the original frame counts (each slot keeps at least 1).
+/// Splits [`MAX_TOTAL_FRAMES`] in proportion to the original counts; each slot keeps at least 1.
 pub fn split_frame_budget(slot0: usize, slot1: usize) -> (usize, usize) {
     let (c0, c1) = (slot0.max(1), slot1.max(1));
     if c0 + c1 <= MAX_TOTAL_FRAMES {
@@ -75,15 +71,14 @@ pub fn split_frame_budget(slot0: usize, slot1: usize) -> (usize, usize) {
     (a0, a1)
 }
 
-/// Like [`split_frame_budget`], for any number of animations: splits `max` in proportion
-/// to the original frame counts, with at least 1 for each.
+/// [`split_frame_budget`] for any number of animations.
 pub fn split_frames(counts: &[usize], max: usize) -> Vec<usize> {
     let total: usize = counts.iter().sum();
     if total <= max {
         return counts.to_vec();
     }
     let mut out: Vec<usize> = counts.iter().map(|c| (c * max / total).max(1)).collect();
-    // Rounding leaves leftovers (or an excess, because of the minimum): adjust one frame at a time.
+    // Rounding and the minimum of 1 leave a surplus or a deficit: adjust one frame at a time.
     while out.iter().sum::<usize>() > max {
         match (0..out.len())
             .filter(|&i| out[i] > 1)
@@ -105,14 +100,13 @@ pub fn split_frames(counts: &[usize], max: usize) -> Vec<usize> {
     out
 }
 
-/// How many `0x21` packets a buffer produces.
+/// `0x21` packets for a buffer.
 pub fn packet_count(data_len: usize) -> usize {
     data_len.div_ceil(MAX_PAYLOAD)
 }
 
 impl<T: Transport> Keyboard<T> {
-    /// Reads the config, adjusts frames/delay/mode/time and uploads the two animations.
-    /// Returns the config that was written.
+    /// Read config, adjust frames/delay/mode/time, upload; returns the config written.
     pub fn upload(
         &mut self,
         request: &UploadRequest<'_>,
@@ -122,7 +116,7 @@ impl<T: Transport> Keyboard<T> {
         let data = build_upload_buffer(request.slot0, request.slot1)?;
 
         let mut config = self.read_config()?;
-        // build_upload_buffer already guaranteed each count fits within the limit.
+        // build_upload_buffer guarantees each count fits in a u8.
         config.set_frame_counts(request.slot0.len() as u8, request.slot1.len() as u8);
         config.set_frame_delay_ms(request.delay_ms)?;
         config.set_display_mode(request.show);
@@ -132,11 +126,9 @@ impl<T: Transport> Keyboard<T> {
         Ok(config)
     }
 
-    /// Just the upload session, with a config that was already read and adjusted:
-    /// `01`, `01`, `06`, `02`, `23`, `21`×N, `02`.
-    ///
-    /// `data` must have exactly `(slot 0 frames + slot 1 frames) × 65 536` bytes, as given by
-    /// the config. Do not interrupt midway: the keyboard is left waiting for frames.
+    /// Official sequence: `01`, `01`, `06`, `02`, `23`, `21`×N, `02`. `data` must be exactly
+    /// the config's frames × [`FRAME_BYTES`]. Never interrupt midway: the keyboard keeps
+    /// waiting for frames.
     pub fn upload_raw(
         &mut self,
         config: &Config,
@@ -219,7 +211,7 @@ mod tests {
 
     #[test]
     fn two_frames_need_2341_packets() {
-        // Same as the official app's capture: 131 072 bytes → 2 340 full packets + 1 of 32 bytes.
+        // As in the official app's capture: 2 340 full packets plus one of 32 bytes.
         assert_eq!(packet_count(2 * FRAME_BYTES), 2341);
     }
 

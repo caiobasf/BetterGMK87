@@ -1,14 +1,12 @@
-//! Global hotkeys (they work while the app is in the background).
-//!
-//! A thread registers the combinations with `RegisterHotKey` and sits in its own message loop.
-//! Replacing the list sends the new hotkeys over a channel and wakes the thread with `WM_APP`.
+//! Global hotkeys (`RegisterHotKey`) on a thread with its own message loop; a new list goes over
+//! a channel and wakes the thread with `WM_APP`.
 
 use std::sync::mpsc;
 use std::time::Duration;
 
 use crate::shortcuts::{Action, Shortcut};
 
-/// Registration result of each hotkey, in list order.
+/// One result per hotkey, in list order.
 pub type Registered = Vec<Result<(), String>>;
 
 type Update = (Vec<Shortcut>, mpsc::Sender<Registered>);
@@ -19,7 +17,6 @@ pub struct Hotkeys {
 }
 
 impl Hotkeys {
-    /// Starts the thread, with no hotkeys yet.
     #[cfg(windows)]
     pub fn start(on_press: impl Fn(Action) + Send + 'static) -> Result<Self, String> {
         use windows_sys::Win32::System::Threading::GetCurrentThreadId;
@@ -61,7 +58,6 @@ impl Hotkeys {
         Err("global shortcuts only on Windows".into())
     }
 
-    /// Replaces all hotkeys.
     pub fn set(&self, list: &[Shortcut]) -> Registered {
         let (tx, rx) = mpsc::channel();
         let sent = self.tx.send((list.to_vec(), tx)).is_ok() && wake(self.thread_id);
@@ -82,7 +78,7 @@ fn wake(_thread_id: u32) -> bool {
     false
 }
 
-/// Releases the old hotkeys and registers the new ones. Must run on the message thread.
+/// Must run on the message thread: hotkeys belong to the thread that registered them.
 #[cfg(windows)]
 fn replace(old: &[Shortcut], new: &[Shortcut]) -> Registered {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{

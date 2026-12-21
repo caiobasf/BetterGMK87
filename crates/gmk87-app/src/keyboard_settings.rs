@@ -58,8 +58,7 @@ impl SideSettings {
     }
 }
 
-/// One layer of the lighting: an effect and its configuration. The first layer of the list is
-/// the one on top.
+/// One lighting layer; the first in the list is on top.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SavedLight {
@@ -72,10 +71,8 @@ pub struct SavedLight {
     pub key_colors: Vec<Rgb>,
     /// The eye: a hidden layer stays in the list but does not light the keyboard.
     pub visible: bool,
-    /// How much of the layers below shows through, 0 to 100. When the keyboard runs the layer
-    /// by itself, it dims it instead (see [`SavedLight::lighting`]).
+    /// 0-100, how much of the layers below shows through (a firmware-run layer is dimmed).
     pub opacity: u8,
-    /// The animated wave's colors and direction.
     pub gradient: Gradient,
 }
 
@@ -97,8 +94,7 @@ impl Default for SavedLight {
 }
 
 impl SavedLight {
-    /// What the keyboard runs for this layer: the brightness scaled by the opacity (the page
-    /// shows only the opacity) and the single color as per-key mode.
+    /// What the keyboard runs: brightness scaled by opacity, a single color as per-key mode.
     pub fn lighting(&self) -> Lighting {
         let brightness = u16::from(self.brightness) * u16::from(self.opacity.min(100));
         Lighting {
@@ -128,13 +124,11 @@ impl SavedLight {
     }
 }
 
-/// What goes to the keyboard.
 // Copy is worth more than the size of the keys: a plan is made once per frame.
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Plan {
-    /// The keyboard runs it by itself: one firmware effect (or off), plus the keys' colors for
-    /// the per-key mode.
+    /// The keyboard runs it alone: one firmware effect (or off), plus key colors for per-key.
     Direct { light: Lighting, keys: [Rgb; LEDS] },
     /// The app blends the visible layers and sends each frame in per-key mode.
     Composed,
@@ -157,9 +151,9 @@ pub struct KeyboardSettings {
     /// Last gradient used in per-key painting.
     pub gradient: Gradient,
     pub side: SideSettings,
-    /// The lighting layers, top first. The visible ones are what the keyboard shows.
+    /// Top first; the visible ones are what the keyboard shows.
     pub animations: Vec<SavedLight>,
-    /// The layer selected in the page (the one being edited).
+    /// Selected layer (the one being edited).
     pub active: Option<usize>,
     /// The list has already been built (old settings become the first layer).
     pub animations_ready: bool,
@@ -218,13 +212,11 @@ impl KeyboardSettings {
         changed
     }
 
-    /// The selected layer, if any.
     pub fn selected(&self) -> Option<&SavedLight> {
         self.active.and_then(|i| self.animations.get(i))
     }
 
-    /// Copies the selected layer into the flat fields (they are what the page paints with and
-    /// what the keyboard's state shows when there are no layers: effect off).
+    /// Copies the selected layer into the flat fields the page paints with (effect off if none).
     pub fn mirror(&mut self) {
         match self.selected().cloned() {
             Some(a) => {
@@ -249,8 +241,7 @@ impl KeyboardSettings {
         }
     }
 
-    /// Makes sure there is something to show. With nothing chosen yet, the keyboard gets the
-    /// default: a rainbow wave to start from. Old settings become the first layer.
+    /// A fresh install gets a rainbow wave; old settings become the first layer.
     pub fn ensure_animations(&mut self) {
         self.migrate_layers();
         if std::mem::replace(&mut self.animations_ready, true) || !self.animations.is_empty() {
@@ -290,7 +281,6 @@ impl KeyboardSettings {
         }
     }
 
-    /// Selects layer `i` for editing.
     pub fn select(&mut self, i: usize) {
         if i >= self.animations.len() {
             return;
@@ -300,8 +290,7 @@ impl KeyboardSettings {
         self.lights_set = true;
     }
 
-    /// Adds a layer on top with the given effect (keeping the selected layer's color and speed)
-    /// and selects it.
+    /// Adds a layer on top (keeping the selected one's color and speed) and selects it.
     pub fn add_animation(&mut self, effect: u8) {
         let base = self.selected().cloned().unwrap_or_default();
         let mut a = SavedLight {
@@ -356,8 +345,7 @@ impl KeyboardSettings {
         self.lights_set = true;
     }
 
-    /// The eye of layer `i`. A reaction effect only works alone, and without `stackable` (the
-    /// app cannot blend: stock firmware, or project firmware before v6) only one layer shows.
+    /// A reaction effect only works alone; without `stackable` (no app blending) one layer shows.
     pub fn set_visible(&mut self, i: usize, on: bool, stackable: bool) {
         let Some(effect) = self.animations.get(i).map(|a| a.effect) else {
             return;
@@ -375,14 +363,11 @@ impl KeyboardSettings {
         }
     }
 
-    /// The visible layers, top first.
     pub fn visible(&self) -> impl Iterator<Item = &SavedLight> {
         self.animations.iter().filter(|a| a.visible)
     }
 
-    /// What to send. `frames` tells whether the connection takes a frame per key (project
-    /// firmware v6 and later): without it, only the top layer is shown and the app's own effects
-    /// are swapped for the closest firmware one.
+    /// `frames`: the connection takes per-key frames (v6+); else only the top layer shows.
     pub fn plan(&self, frames: bool) -> Plan {
         if let Some((light, keys)) = self.forced {
             return Plan::Direct { light, keys };
@@ -433,8 +418,7 @@ impl KeyboardSettings {
             .find(|r| (r.layer, r.position) == (layer, position))
     }
 
-    /// Changes the function; `current` is what the key has now. Going back to the original
-    /// removes the remap.
+    /// `current` is what the key has now; going back to the original removes the remap.
     pub fn set_key(&mut self, layer: u8, position: u8, code: u16, current: u16) {
         let original = self.remap(layer, position).map_or(current, |r| r.original);
         self.remaps

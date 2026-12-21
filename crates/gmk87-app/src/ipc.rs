@@ -1,8 +1,5 @@
-//! Local channel between the hooks (`gmk87-claude.exe event ...`) and the running app.
-//!
-//! One named pipe per user (`\\.\pipe\gmk87-claude-<user>`). Each connection sends one
-//! JSON message and closes. The pipe also guarantees a single instance: the first app that
-//! creates it keeps it.
+//! Named pipe `\\.\pipe\gmk87-claude-<user>` between the hooks and the running app: one JSON
+//! message per connection. It is also the single-instance lock.
 
 use std::io::{self, Write};
 use std::time::{Duration, Instant};
@@ -11,13 +8,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::claude::ClaudeState;
 
-/// Largest accepted message (the JSON is small; this only prevents abuse).
+/// Abuse guard; real messages are tiny.
 const MAX_MESSAGE: usize = 64 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "cmd", rename_all = "lowercase")]
 pub enum Message {
-    /// Claude Code state change. `hook` is the event that produced it, for the log only.
+    /// `hook` is the event that produced the state, for the log only.
     Event {
         state: ClaudeState,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -25,12 +22,12 @@ pub enum Message {
     },
     /// Another instance asked to show the window.
     Show,
-    /// Usage numbers coming from the Claude Code status line.
-    Usage { usage: crate::status::Usage },
+    Usage {
+        usage: crate::status::Usage,
+    },
 }
 
-/// Pipe name. `GMK87_PIPE` overrides the name (to test a simulated app without contending for
-/// the pipe with the real app that the hooks launch).
+/// `GMK87_PIPE` overrides the name, so a test app does not take the real app's pipe.
 pub fn pipe_name() -> String {
     if let Ok(name) = std::env::var("GMK87_PIPE") {
         let name: String = name
@@ -75,11 +72,9 @@ pub fn send(message: &Message, wait: Duration) -> io::Result<bool> {
     }
 }
 
-/// Result of trying to become the server.
 pub enum Server {
-    /// This process owns the pipe; messages arrive through the callback (on another thread).
+    /// This process owns the pipe; the callback runs on the pipe thread.
     Started,
-    /// Another instance of the app already exists.
     AlreadyRunning,
 }
 
@@ -102,8 +97,7 @@ pub fn start_server(on_message: impl Fn(Message) + Send + 'static) -> io::Result
     unsafe impl Send for Handle {}
 
     let name: Vec<u16> = pipe_name().encode_utf16().chain(Some(0)).collect();
-    // SAFETY: name is zero-terminated; null security attributes = default DACL (only the
-    // user themselves and administrators can write).
+    // SAFETY: name is zero-terminated; null attributes = default DACL (user and admins only).
     let handle = unsafe {
         CreateNamedPipeW(
             name.as_ptr(),
@@ -119,8 +113,7 @@ pub fn start_server(on_message: impl Fn(Message) + Send + 'static) -> io::Result
     if handle == INVALID_HANDLE_VALUE {
         // SAFETY: reads the error from the call above, on the same thread.
         let err = unsafe { GetLastError() };
-        // With the single instance already created by another process, Windows answers "access
-        // denied" (FIRST_PIPE_INSTANCE) or "busy" (1-instance limit).
+        // Another process owns the single instance: "access denied" or "busy".
         if err == ERROR_ACCESS_DENIED || err == ERROR_PIPE_BUSY {
             return Ok(Server::AlreadyRunning);
         }
@@ -139,8 +132,7 @@ pub fn start_server(on_message: impl Fn(Message) + Send + 'static) -> io::Result
                 let connected = unsafe { ConnectNamedPipe(h, std::ptr::null_mut()) } != 0 || {
                     // SAFETY: error from the call above.
                     let err = unsafe { GetLastError() };
-                    // CONNECTED: the client arrived first. NO_DATA: it arrived, wrote and
-                    // already closed; what it wrote is still in the buffer to be read.
+                    // NO_DATA: the client already wrote and closed; its data is still readable.
                     err == ERROR_PIPE_CONNECTED || err == ERROR_NO_DATA || {
                         tracing::warn!(err, "failed to accept a connection on the pipe");
                         false

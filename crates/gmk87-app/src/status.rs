@@ -1,7 +1,5 @@
-//! Status screen (M6): Claude Code context and usage limits in a 240×135 image.
-//!
-//! The numbers come from the Claude Code status line (`gmk87-claude statusline`), which forwards
-//! its JSON to the app through the pipe.
+//! Status screen: Claude Code context and usage limits as a 240×135 image. The numbers come from
+//! the status line (`gmk87-claude statusline`) through the pipe.
 
 use chrono::{DateTime, Local, TimeZone};
 use image::{Rgb, RgbImage};
@@ -21,7 +19,6 @@ const GREEN: Rgb<u8> = Rgb([80, 190, 90]);
 const YELLOW: Rgb<u8> = Rgb([230, 180, 50]);
 const RED: Rgb<u8> = Rgb([230, 80, 64]);
 
-/// Usage numbers, as the status line sends them.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Usage {
     /// Context used, in %.
@@ -36,7 +33,6 @@ pub struct Usage {
 }
 
 impl Usage {
-    /// Reads the JSON Claude Code sends to the status line. Missing fields become `None`.
     pub fn from_statusline(v: &Value) -> Self {
         let limit = |name: &str| v.get("rate_limits").and_then(|r| r.get(name));
         Self {
@@ -68,8 +64,7 @@ impl Usage {
         self.context_pct.is_none() && self.five_hour_pct.is_none() && self.seven_day_pct.is_none()
     }
 
-    /// Did it change enough to justify a new upload? (Some number moved by `min_points` or
-    /// more, or appeared/disappeared.)
+    /// A number moved by `min_points` or more, or appeared/disappeared.
     pub fn differs(&self, other: &Usage, min_points: f32) -> bool {
         let far = |a: Option<f32>, b: Option<f32>| match (a, b) {
             (Some(a), Some(b)) => (a - b).abs() >= min_points,
@@ -81,7 +76,6 @@ impl Usage {
             || far(self.seven_day_pct, other.seven_day_pct)
     }
 
-    /// Short line for the terminal and the panel.
     pub fn summary(&self) -> String {
         let pct = |p: Option<f32>| p.map_or("--".to_string(), |p| format!("{:.0}%", p));
         format!(
@@ -93,11 +87,10 @@ impl Usage {
     }
 }
 
-/// How far a number must move to justify a new automatic upload.
+/// Percentage points a number must move to justify an automatic upload.
 pub const MIN_POINTS: f32 = 2.0;
 
-/// Time to send the status screen again? `last` is the last upload (when and with which
-/// numbers).
+/// `last` is the previous upload: when it happened and with which numbers.
 pub fn refresh_due(
     interval: std::time::Duration,
     last: Option<(std::time::Instant, &Usage)>,
@@ -149,8 +142,7 @@ fn level_color(pct: f32) -> Rgb<u8> {
     }
 }
 
-/// Draws the status screen. `now` decides whether the reset time is "today" (shows the time) or
-/// another day (shows the date).
+/// `now` decides whether a reset shows as a time (today) or a date.
 pub fn render(usage: &Usage, now: DateTime<Local>) -> RgbImage {
     let mut img = RgbImage::from_pixel(WIDTH, HEIGHT, BG);
     let reset = |ts: Option<i64>| -> Option<String> {
@@ -231,12 +223,10 @@ mod tests {
         assert_eq!(u.model.as_deref(), Some("Opus"));
         assert_eq!(u.summary(), "context 42% · 5h 13% · 7d 30%");
 
-        // Milliseconds too.
         assert_eq!(
             timestamp(&json!(1_765_000_000_000_i64)),
             Some(1_765_000_000)
         );
-        // No limits (plan without rate_limits).
         let u = Usage::from_statusline(&json!({"context_window": {"used_percentage": 5}}));
         assert_eq!(u.five_hour_pct, None);
         assert!(!u.is_empty());
@@ -263,10 +253,8 @@ mod tests {
         let min = std::time::Duration::from_secs(60);
         assert!(refresh_due(min, None, &a, t0));
         assert!(!refresh_due(min, None, &Usage::default(), t0));
-        // Too soon, even though it changed.
         assert!(!refresh_due(min, Some((t0, &a)), &b, t0 + min / 2));
         assert!(refresh_due(min, Some((t0, &a)), &b, t0 + min));
-        // No change: does not upload, even after the interval.
         assert!(!refresh_due(min, Some((t0, &a)), &a, t0 + 10 * min));
     }
 
@@ -282,13 +270,10 @@ mod tests {
         };
         let img = render(&u, now);
         assert_eq!(img.dimensions(), (WIDTH, HEIGHT));
-        // Context bar: half full (green), half empty.
         let bar_y = 2 + GLYPH_H * 3 + 4 + 5;
         assert_eq!(*img.get_pixel(10, bar_y), GREEN);
         assert_eq!(*img.get_pixel(230, bar_y), TRACK);
-        // 5 hours at 95%: red.
         assert_eq!(*img.get_pixel(10, 45 + bar_y), RED);
-        // 7 days with no data: empty track.
         assert_eq!(*img.get_pixel(10, 90 + bar_y), TRACK);
     }
 }

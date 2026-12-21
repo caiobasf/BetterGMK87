@@ -1,7 +1,5 @@
-//! Main window: title bar drawn by the app, sidebar (Lights, Keys, Screen and, at the bottom,
-//! Report a problem and Settings), the drawn keyboard, the bottom bar (upload) and status.
-//! The pages live in `lights_page.rs`, `keys_page.rs`, `screens_page.rs`, `other_pages.rs`,
-//! `claude_page.rs`, `firmware_page.rs` and `report_page.rs`.
+//! Main window: app-drawn title bar, sidebar, the drawn keyboard, bottom bar (upload) and status.
+//! Each page lives in its own `*_page.rs` module.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -30,24 +28,21 @@ use crate::tray::Tray;
 use crate::worker::{Conn, Event, Request, UploadJob, WorkerHandle};
 use crate::{board, keycodes, theme, tr};
 
-/// Upload estimate, measured in spike S3: ~0.38 s erasing + ~2.3 s of data per frame.
+/// Estimate: ~0.38 s erasing + ~2.3 s of data per frame.
 const UPLOAD_SECS_PER_FRAME: f32 = 2.7;
 
 pub use crate::theme::{blue, green, orange, red};
 
-/// Name of the screen upload (the same one the worker uses).
+/// Operation names; the worker must use the same strings.
 pub const UPLOAD: &str = "Upload";
-/// Name of the operation that writes the keyboard clock (the same one the worker uses).
 pub const CLOCK_WRITE: &str = "Keyboard clock";
-/// Name of the backup operation.
 pub const BACKUP: &str = "Backup";
-/// Name of the firmware write operation.
 pub const FLASH: &str = "Firmware flash";
-/// Names for confirming the version under test and for going back to the other bank's version.
+/// Confirm the version under test, or go back to the other bank's version.
 pub const CONFIRM: &str = "Confirm firmware";
 pub const ROLL_BACK: &str = "Revert to the previous firmware";
 
-/// Wait between two lighting sends while the user drags a control.
+/// Minimum wait between lighting sends while a control is dragged.
 const KEYBOARD_INTERVAL: Duration = Duration::from_millis(60);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,7 +60,6 @@ pub enum Page {
 }
 
 impl Page {
-    /// Keyboard configuration pages, at the top of the sidebar.
     const MAIN: [Self; 7] = [
         Self::Lights,
         Self::Keys,
@@ -106,36 +100,32 @@ impl Page {
         }
     }
 
-    /// Page that configures the keyboard: without a recognized keyboard, it does not appear. The
-    /// settings always open (the theme and "about" do not depend on the keyboard).
+    /// Hidden without a recognized keyboard; Settings always opens (theme and about need none).
     pub const fn needs_keyboard(self) -> bool {
-        !matches!(self, Self::Report | Self::Settings)
+        !matches!(self, Self::Report | Self::Settings | Self::Updates)
     }
 
-    /// Information and settings page: fits in the window, no scrolling.
+    /// Fits in the window, no scrolling.
     const fn fixed(self) -> bool {
         matches!(self, Self::Updates | Self::Report | Self::Settings)
     }
 }
 
-/// Tabs of the "Screen" page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScreenTab {
     List,
     Clocks,
 }
 
-/// Tabs of the "Settings" page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingsTab {
     Keyboard,
     App,
 }
 
-/// Page and tab for the name given in `--page`.
 type Route = (Page, Option<ScreenTab>, Option<SettingsTab>);
 
-/// Accepts the menu names and a few short aliases ("lights", "clocks", "firmware"...).
+/// For `--page`: menu names plus a few short aliases ("lights", "clocks", "firmware"...).
 fn route(name: &str) -> Option<Route> {
     let name = name.trim().to_lowercase();
     Some(match name.as_str() {
@@ -157,17 +147,13 @@ fn route(name: &str) -> Option<Route> {
     })
 }
 
-/// Sidebar width.
 const SIDEBAR_WIDTH: f32 = 224.0;
-/// Width of the collapsed sidebar: only the icons.
 const SIDEBAR_FOLDED: f32 = 64.0;
 /// Below this window width the sidebar collapses on its own.
 const NARROW_WINDOW: f32 = 1000.0;
-/// Height of the title bar (drag, minimize, maximize, close).
 const TITLE_HEIGHT: f32 = 38.0;
-/// Width of the window border strip used for resizing.
+/// Width of the border strip used for resizing.
 const RESIZE_EDGE: f32 = 5.0;
-/// How long a success notice stays visible.
 const TOAST_TIME: Duration = Duration::from_secs(6);
 
 pub struct Busy {
@@ -181,7 +167,6 @@ pub struct Message {
     pub text: String,
 }
 
-/// What `main` prepares before opening the window.
 pub struct Startup {
     pub worker: WorkerHandle,
     pub settings: AppSettings,
@@ -191,11 +176,8 @@ pub struct Startup {
     pub quit: Arc<AtomicBool>,
     /// This process receives the hooks (it owns the pipe).
     pub owns_pipe: bool,
-    /// Start with only the tray icon.
     pub background: bool,
-    /// Global hotkeys (or the reason there are none).
     pub hotkeys: Result<Hotkeys, String>,
-    /// Initial page, by its menu name.
     pub page: Option<String>,
 }
 
@@ -216,16 +198,12 @@ pub struct GmkApp {
     pub adding_animation: bool,
     /// Sidebar opened by hand while the window is narrow (it collapses on its own then).
     sidebar_peek: bool,
-    /// Key test and typing test (Extras page).
     pub key_test: KeyTest,
     pub typing: Option<crate::typing::Test>,
-    /// Minigame in progress (Extras page).
     pub arcade: crate::games_page::Arcade,
     /// Lights sent in place of the user's own (key test).
     pub keyboard_override: Option<crate::keyboard_settings::KeyboardSettings>,
-    /// Window edge under the cursor (resizes on click).
     edge: Option<(egui::viewport::ResizeDirection, egui::CursorIcon)>,
-    /// Text of the problem, on the "Report a problem" page.
     pub report_text: String,
     /// "Profiles" page: name of the new one, which one is being renamed and the last notice.
     pub profile_name: String,
@@ -235,31 +213,25 @@ pub struct GmkApp {
     /// Last version check and the previous frame's page (to act when entering one).
     pub updates_checked: Option<chrono::DateTime<chrono::Local>>,
     last_page: Option<Page>,
-    /// Request to return to factory settings, waiting for confirmation.
     pub reset_confirm: bool,
     pub claude_status: Option<String>,
     pub hooks_status: Result<hooks::Status, String>,
     pub statusline_status: Result<statusline::Status, String>,
     pub hotkeys: Result<Hotkeys, String>,
     pub registered: Registered,
-    /// Latest status line numbers and the preview of the status screen.
     pub usage: Option<Usage>,
     pub usage_texture: Option<egui::TextureHandle>,
     pub status_message: Option<String>,
     pub conn: Conn,
     state: Option<DeviceState>,
-    /// Screens stored on the keyboard and the one showing now.
     pub layout: Layout,
     current: Option<Target>,
     /// The keyboard's screens were uploaded by this app (a copy of them exists).
     pub recorded: bool,
     pub busy: Option<Busy>,
     pub message: Option<Message>,
-    /// Image editor open (zoom, position, GIF range).
     pub editor: Option<crate::editor::Editor>,
-    /// Since when the `message` notice has been visible.
     message_since: Option<Instant>,
-    /// List the user is building to upload.
     pub drafts: Vec<Draft>,
     pub next_draft_id: u64,
     /// The user has already touched the list (do not replace it with the keyboard's).
@@ -270,12 +242,9 @@ pub struct GmkApp {
     confirm_upload: bool,
     pub library: Library,
     pub clock: Instant,
-    /// Brush color for per-key painting.
     pub paint: Rgb,
-    /// Lighting color picker: the color and its hue/saturation/value, so the hue is not lost
-    /// when the color turns gray or black.
+    /// Picked color with its HSV, so the hue is not lost when it turns gray or black.
     pub light_hsv: Option<(Rgb, [f32; 3])>,
-    /// Function picked as the new one for the chosen key, waiting for the user's confirmation.
     pub remap_target: Option<u16>,
     /// Color of the wave's gradient being edited, and the layer being dragged to a new place.
     pub gradient_stop: usize,
@@ -283,22 +252,19 @@ pub struct GmkApp {
     /// Hook whose settings are open (Hooks page), and the last one shown (it slides away).
     pub hook_open: Option<crate::hooks_page::HookKind>,
     pub hook_shown: crate::hooks_page::HookKind,
-    /// Demo screens of the hook store, made on the first visit.
     pub hook_demos: Option<crate::hooks_page::HookDemos>,
-    /// The Spotify hook's reading thread.
     pub spotify: std::sync::Arc<crate::nowplaying::Shared>,
+    pub app_update: std::sync::Arc<crate::app_update::Shared>,
+    pub update_notes_open: bool,
     /// Distance from the top of the dragged layer row to where it was grabbed.
     pub layer_grab: f32,
     /// Where each layer row is drawn (it eases into place after a reorder).
     pub layer_y: Vec<f32>,
     /// The hook is swallowing keys while the page waits for the key to be pressed.
     pub remap_swallow: bool,
-    /// Chosen key and layer, on the "Keys" page.
     pub key: Option<u8>,
     pub layer: u8,
-    /// Remap page on its Macros tab (the layer is chosen in the card).
     pub keys_macros: bool,
-    /// Functions read from the keyboard, per layer.
     pub keymap: Option<Vec<Vec<u16>>>,
     pub keyboard_error: Option<String>,
     /// Lights or keys changed and have not yet been sent or saved.
@@ -318,7 +284,7 @@ pub struct GmkApp {
     )>,
     pub face_preview: Option<((crate::clock_face::ClockFace, u32), egui::TextureHandle)>,
     pub face_note: Option<Message>,
-    /// Clock write waiting for confirmation: the bytes and whether it is the revert to the original.
+    /// Clock write awaiting confirmation: the bytes and whether it reverts to the original.
     pub face_confirm: Option<(Vec<u8>, bool)>,
     /// Backups on disk (`None` = read again) and the last notice about them.
     pub backups: Option<Vec<crate::firmware_backup::Backup>>,
@@ -329,24 +295,19 @@ pub struct GmkApp {
     /// Text of each macro and whether it can be edited (those with actions beyond text stay as
     /// they are).
     pub macro_drafts: Option<Vec<(String, bool)>>,
-    /// Last result of saving the settings to the keyboard (v8).
     pub keyboard_saved: Option<Result<String, String>>,
     /// Firmware banks (v8) and the firmware write waiting for confirmation (image and name).
     pub banks: Option<Result<gmk87_proto::project_store::Banks, String>>,
     pub flash_confirm: Option<(Vec<u8>, String)>,
-    /// What the user typed in the firmware write confirmation.
     pub flash_typed: String,
     /// The write waiting for confirmation is the first one, from the factory firmware.
     pub flash_factory: bool,
     /// Install wizard: already asked to go back to the factory firmware; proceed without a backup.
     pub install_rolled: bool,
     pub install_skip_backup: bool,
-    /// Clicked the drawn side LED: show its settings.
     pub side_focus: bool,
-    /// Last error applying the side LED.
     pub side_error: Option<String>,
-    /// Battery in %, when the keyboard reports it. No firmware reports it yet: without it, the
-    /// keyboard card only shows whether it is charging (on the cable).
+    /// Battery in %, when the keyboard reports it; otherwise the card shows only charging.
     pub battery: Option<gmk87_proto::project_store::Battery>,
 }
 
@@ -430,6 +391,8 @@ impl GmkApp {
             hook_shown: crate::hooks_page::HookKind::Claude,
             hook_demos: None,
             spotify,
+            app_update: Default::default(),
+            update_notes_open: false,
             layer_grab: 0.0,
             layer_y: Vec::new(),
             remap_swallow: false,
@@ -478,7 +441,32 @@ impl GmkApp {
         }
         app.register_shortcuts();
         app.refresh_hooks_status();
+        let simulated = std::env::args().any(|a| a == "--sim" || a == "--sim-absent");
+        if !simulated || std::env::var_os("GMK87_RELEASES_URL").is_some() {
+            app.check_app_update(&cc.egui_ctx, false);
+        }
         app
+    }
+
+    /// Unless `force`, only when the last automatic check is over a day old.
+    pub fn check_app_update(&mut self, ctx: &egui::Context, force: bool) {
+        let now = chrono::Utc::now().timestamp();
+        if !self.settings.check_app_updates
+            || !(force || crate::app_update::due(self.settings.last_app_check, now))
+        {
+            return;
+        }
+        self.settings.last_app_check = Some(now);
+        self.save_settings();
+        self.app_update.start(ctx);
+    }
+
+    pub fn app_update_offer(&self) -> Option<crate::app_update::Release> {
+        if !self.settings.check_app_updates {
+            return None;
+        }
+        let dismissed = self.settings.dismissed_app_version.as_deref();
+        self.app_update.available(dismissed)
     }
 
     pub fn register_shortcuts(&mut self) {
@@ -502,7 +490,6 @@ impl GmkApp {
             .send(Request::ClaudeSettings(self.settings.claude.clone()));
     }
 
-    /// A keyboard is recognized (any firmware) or the simulated one is in use.
     pub fn keyboard_ready(&self) -> bool {
         matches!(
             self.conn,
@@ -510,7 +497,6 @@ impl GmkApp {
         )
     }
 
-    /// Does the side LED change immediately with this connection?
     pub fn side_live(&self) -> bool {
         matches!(
             self.conn,
@@ -522,17 +508,14 @@ impl GmkApp {
         matches!(self.conn, Conn::Connected | Conn::Simulated)
     }
 
-    /// Can the screen be switched?
     pub fn can_show(&self) -> bool {
         (self.online() || matches!(self.conn, Conn::Project { .. })) && self.busy.is_none()
     }
 
-    /// What the keyboard's screen is showing now, if the app knows.
     pub fn current_target(&self) -> Option<Target> {
         self.current
     }
 
-    /// Can images be uploaded?
     pub fn can_upload(&self) -> bool {
         (self.online() || matches!(self.conn, Conn::Project { upload: true, .. }))
             && self.busy.is_none()
@@ -545,7 +528,6 @@ impl GmkApp {
             .is_some_and(|b| [UPLOAD, CLOCK_WRITE, BACKUP, FLASH].contains(&b.what.as_str()))
     }
 
-    /// Can the keyboard clock be rewritten?
     pub fn can_write_clock(&self) -> bool {
         matches!(self.conn, Conn::Project { system: true, .. }) && self.busy.is_none()
     }
@@ -567,7 +549,6 @@ impl GmkApp {
         if !self.recorded || self.edited {
             return;
         }
-        // Opens the list with what is already on the keyboard, so screens can be added or removed.
         if let Some(sent) = Sent::load(&dir) {
             self.drafts = sent
                 .screens
@@ -712,7 +693,6 @@ impl GmkApp {
 
     // ---- window parts ----
 
-    /// Connection status: color, short text and explanation.
     pub fn connection(&self) -> (Color32, &'static str, String) {
         match &self.conn {
             Conn::Unknown => (theme::muted(), t("Searching…"), String::new()),
@@ -758,37 +738,38 @@ impl GmkApp {
         }
     }
 
-    /// There is a firmware version newer than the keyboard's.
     fn update_available(&self) -> bool {
         let latest = &crate::firmware_versions::HISTORY[0];
-        match self.conn {
+        let firmware = match self.conn {
             Conn::Connected => true,
             Conn::Project { .. } => !self.is_running(latest),
             _ => false,
-        }
+        };
+        firmware || self.app_update_offer().is_some()
     }
 
     /// On entering a page: Updates checks the versions; Settings reads the devices.
-    fn entered(&mut self) {
+    fn entered(&mut self, ctx: &egui::Context) {
         if self.last_page == Some(self.page) {
             return;
         }
         self.last_page = Some(self.page);
         match self.page {
-            Page::Updates => self.check_updates(),
+            Page::Updates => {
+                self.check_updates();
+                self.check_app_update(ctx, false);
+            }
             Page::Settings => self.worker.send(Request::ListDevices),
             _ => {}
         }
     }
 
-    /// Opens the screen list (after putting a screen into it).
     pub fn go_screens(&mut self) {
         self.page = Page::Screens;
         self.screen_tab = ScreenTab::List;
     }
 
-    /// Sidebar: device, keyboard pages and, at the bottom, problem report and settings.
-    /// With no recognized keyboard, only the device and the problem report.
+    /// With no recognized keyboard, only the device and the problem report show.
     fn sidebar(&mut self, ui: &mut egui::Ui, fold: f32) {
         ui.add_space(10.0);
         self.device_block(ui, fold);
@@ -805,7 +786,7 @@ impl GmkApp {
         }
         ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
             ui.add_space(12.0);
-            let footer: &[Page] = if ready {
+            let footer: &[Page] = if ready || self.app_update_offer().is_some() {
                 &[Page::Report, Page::Updates]
             } else {
                 &[Page::Report]
@@ -815,7 +796,6 @@ impl GmkApp {
                 let selected = self.page == page;
                 let item = theme::nav_item(ui, selected, true, page.icon(), page.label(), fold);
                 if page == Page::Updates && badge {
-                    // Right end of the item; collapsed, on the icon's corner.
                     let open = egui::pos2(item.rect.right() - 16.0, item.rect.center().y);
                     let folded = egui::pos2(item.rect.left() + 29.0, item.rect.top() + 10.0);
                     let at = open.lerp(folded, fold);
@@ -833,7 +813,6 @@ impl GmkApp {
         });
     }
 
-    /// Title bar, in place of Windows': brand, drag area and the three buttons.
     fn title_bar(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         let rect = ui.max_rect();
@@ -916,8 +895,7 @@ impl GmkApp {
         self.title_tools(ui, rect, right - 6.0);
     }
 
-    /// Whether the sidebar shows only the icons: the user's choice or, in a narrow window,
-    /// collapsed unless opened by hand.
+    /// In a narrow window it is collapsed unless opened by hand.
     fn sidebar_folded(&self, ctx: &egui::Context) -> bool {
         if ctx.content_rect().width() < NARROW_WINDOW {
             !self.sidebar_peek
@@ -926,7 +904,6 @@ impl GmkApp {
         }
     }
 
-    /// Button at the left of the title bar that collapses and expands the sidebar.
     fn menu_button(&mut self, ui: &mut egui::Ui, bar: egui::Rect) {
         let ctx = ui.ctx().clone();
         let r = egui::Rect::from_center_size(
@@ -965,7 +942,6 @@ impl GmkApp {
         }
     }
 
-    /// Settings, language and theme, in the title bar, to the left of its buttons.
     fn title_tools(&mut self, ui: &mut egui::Ui, rect: egui::Rect, right: f32) {
         let light = theme::is_light();
         let tools = [
@@ -1040,7 +1016,7 @@ impl GmkApp {
         }
     }
 
-    /// Window edge under the cursor: without the Windows frame, the app handles resizing itself.
+    /// Without the Windows frame, the app handles resizing itself.
     fn find_edge(&mut self, ctx: &egui::Context) {
         use egui::viewport::ResizeDirection as Dir;
         use egui::CursorIcon as Cur;
@@ -1076,7 +1052,6 @@ impl GmkApp {
         });
     }
 
-    /// Resize cursor and the start of the resize (after the other controls).
     fn resize_window(&self, ctx: &egui::Context) {
         if let Some((dir, cursor)) = self.edge {
             ctx.set_cursor_icon(cursor);
@@ -1086,7 +1061,6 @@ impl GmkApp {
         }
     }
 
-    /// How the keyboard is connected, when it is.
     fn link(&self) -> Option<Icon> {
         match self.conn {
             Conn::Connected
@@ -1099,8 +1073,6 @@ impl GmkApp {
         }
     }
 
-    /// Device card, at the top of the sidebar: the connection icon (USB, 2.4 GHz or Bluetooth),
-    /// the battery and the name. Opens the device picker.
     fn device_block(&mut self, ui: &mut egui::Ui, fold: f32) {
         let (color, text, hint) = self.connection();
         let name = match (&self.conn, self.settings.device) {
@@ -1113,7 +1085,7 @@ impl GmkApp {
             _ => t("No keyboard").to_string(),
         };
         let link = self.link();
-        // With v9 the keyboard reports whether it is charging; before that, on the cable, assume it is.
+        // v9 reports charging; before that, on the cable, assume it is charging.
         let charging = match self.battery {
             Some(b) => b.charge == gmk87_proto::project_store::Charge::Charging,
             None => link == Some(Icon::Usb),
@@ -1129,7 +1101,6 @@ impl GmkApp {
         p.rect_filled(rect, 8.0, fill);
         let mut battery_note = String::new();
         if fold > 0.5 {
-            // Collapsed: the connection icon and, below it, the battery, without text.
             let cx = rect.center().x;
             match link {
                 Some(icon) => {
@@ -1148,7 +1119,7 @@ impl GmkApp {
             let top = rect.top() + 18.0;
             match link {
                 Some(icon) => {
-                    // Connection icon, in the status color (orange: receiver not answering).
+                    // Orange: receiver not answering.
                     let mark = egui::Rect::from_center_size(
                         egui::pos2(rect.left() + 19.0, top),
                         Vec2::splat(14.0),
@@ -1216,7 +1187,6 @@ impl GmkApp {
         self.device_picker = false;
     }
 
-    /// Window listing the connected HID devices, to use one as the keyboard.
     fn device_dialog(&mut self, ctx: &egui::Context) {
         if !self.device_picker {
             return;
@@ -1354,8 +1324,6 @@ impl GmkApp {
         }
     }
 
-    /// No recognized keyboard: no settings, only a prompt to connect or pick the device, in the
-    /// middle of the window.
     fn no_keyboard(&mut self, ui: &mut egui::Ui) {
         let (title, text) = match &self.conn {
             Conn::Unknown => (t("Looking for the keyboard…"), String::new()),
@@ -1431,8 +1399,6 @@ impl GmkApp {
         });
     }
 
-    /// Short explanation of the open page (and tab).
-    /// Page title and, below, its tabs.
     fn page_header(&mut self, ui: &mut egui::Ui) {
         ui.label(RichText::new(self.page.label()).font(theme::legend(22.0)));
         ui.add_space(4.0);
@@ -1473,7 +1439,6 @@ impl GmkApp {
         ui.add_space(6.0);
     }
 
-    /// Keyboard card: what it is showing now, the screen commands and the upload.
     fn keyboard_card(&mut self, ui: &mut egui::Ui, total: usize) {
         theme::card().show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -1493,7 +1458,6 @@ impl GmkApp {
         });
     }
 
-    /// What the keyboard is showing now, and the screen commands.
     fn show_now(&mut self, ui: &mut egui::Ui) {
         {
             let can_show = self.can_show();
@@ -1529,7 +1493,6 @@ impl GmkApp {
         }
     }
 
-    /// Image currently on the keyboard's screen, if the app knows it.
     fn screen_texture(&self) -> Option<&egui::TextureHandle> {
         let Some(Target::Screen(i)) = self.current else {
             return None;
@@ -1542,9 +1505,7 @@ impl GmkApp {
             .texture(self.clock.elapsed().as_millis() as u64)
     }
 
-    /// The drawn keyboard, on the pages where it is the control.
     fn keyboard_view(&mut self, ui: &mut egui::Ui) {
-        // The tabs of the page sit centered above the drawing.
         match self.page {
             Page::Lights => theme::tabs_centered(
                 ui,
@@ -1573,7 +1534,6 @@ impl GmkApp {
             }
         }
         ui.add_space(8.0);
-        // Leaves room for the controls below.
         // Smaller than the page: the keyboard is a reference, the settings stay in view.
         let room = ui.ctx().content_rect().height() * 0.36;
         let width = (ui.available_width() * 0.78)
@@ -1618,7 +1578,6 @@ impl GmkApp {
             self.keyboard_dirty = false;
             self.keyboard_unsaved = true;
             self.keyboard_sent = Instant::now();
-            // During the key test, the test's lights; afterwards, the user's.
             let settings = Box::new(
                 self.keyboard_override
                     .clone()
@@ -1639,7 +1598,7 @@ impl GmkApp {
         }
     }
 
-    /// "Send to keyboard": the reason it may be unavailable goes in the tooltip.
+    /// The reason it may be unavailable goes in the tooltip.
     fn send_button(&mut self, ui: &mut egui::Ui, total: usize) {
         let over = total > MAX_TOTAL_FRAMES;
         let loading = self.drafts.iter().any(|d| d.slot.is_loading());
@@ -1676,7 +1635,6 @@ impl GmkApp {
         }
     }
 
-    /// Progress of what cannot be interrupted (upload, clock, backup, firmware).
     fn progress_bar(&mut self, ui: &mut egui::Ui) {
         let Some(busy) = self.busy.as_ref().filter(|_| self.uploading()) else {
             return;
@@ -1720,7 +1678,7 @@ impl GmkApp {
         ui.add(egui::ProgressBar::new(fraction).text(text).animate(true));
     }
 
-    /// Result of the last request, as a notice in the corner: disappears on its own if it succeeded.
+    /// Success notices disappear on their own.
     fn toast(&mut self, ctx: &egui::Context) {
         let Some(message) = &self.message else {
             self.message_since = None;
@@ -1811,7 +1769,7 @@ impl GmkApp {
         }
     }
 
-    /// Is there anything that only works while the app is open? Then closing the window only hides it.
+    /// If anything only works while the app is open, closing the window only hides it.
     fn needs_background(&self) -> bool {
         self.settings.claude.enabled
             || !self.settings.shortcuts.is_empty()
@@ -1867,7 +1825,7 @@ impl eframe::App for GmkApp {
         let space = |x, y| egui::Margin::symmetric(x, y);
         let ready = self.keyboard_ready();
         let locked = self.page.needs_keyboard() && !ready;
-        self.entered();
+        self.entered(&ctx);
         let list = ready && self.page == Page::Screens && self.screen_tab == ScreenTab::List;
         let board = ready && (self.page == Page::Lights || self.page == Page::Keys);
         self.find_edge(&ctx);
@@ -1904,7 +1862,6 @@ impl eframe::App for GmkApp {
                 .show_separator_line(false)
                 .show(ui, |ui| self.progress_bar(ui));
         }
-        // The profile being edited, on the pages that change what a profile stores.
         if !locked && matches!(self.page, Page::Lights | Page::Keys) {
             egui::Panel::bottom("profile")
                 .frame(bar.inner_margin(space(24, 8)))
@@ -1952,7 +1909,6 @@ impl eframe::App for GmkApp {
                 _ => {}
             }
             if self.page.fixed() {
-                // Information and settings: everything in view, no scrolling.
                 match self.page {
                     Page::Updates => self.updates_page(ui),
                     Page::Report => self.report_page(ui),
@@ -1999,6 +1955,7 @@ impl eframe::App for GmkApp {
         self.clock_confirm_dialog(&ctx);
         self.flash_confirm_dialog(&ctx);
         self.reset_dialog(&ctx);
+        self.update_notes_dialog(&ctx);
         self.confirm_dialog(&ctx, total);
         self.editor_dialog(&ctx);
         self.remap_dialog(&ctx);
@@ -2006,7 +1963,6 @@ impl eframe::App for GmkApp {
         self.drive_keyboard(&ctx);
         self.resize_window(&ctx);
 
-        // Animates the previews and updates the upload time.
         let next = if board {
             33
         } else if list {
@@ -2028,7 +1984,7 @@ impl eframe::App for GmkApp {
     }
 }
 
-/// Texture with crisp pixels when scaled up, like the keyboard's screen.
+/// Nearest-neighbor filtering, like the keyboard's screen.
 pub fn texture(ctx: &egui::Context, name: &str, img: &image::RgbImage) -> egui::TextureHandle {
     let size = [img.width() as usize, img.height() as usize];
     let image = egui::ColorImage::from_rgb(size, img.as_raw());
@@ -2050,8 +2006,7 @@ fn format_duration(d: Duration) -> String {
     }
 }
 
-/// Battery drawn from `at` (left center): the outline, the level and the %, or the charging
-/// bolt. Returns the explanation for the tooltip.
+/// Drawn from `at` (left center). Returns the explanation for the tooltip.
 fn battery(
     p: &egui::Painter,
     at: egui::Pos2,
@@ -2083,7 +2038,6 @@ fn battery(
         p.rect_filled(level, 1.0, level_color);
     }
     if charging {
-        // Bolt in the middle of the battery.
         let c = body.center();
         let bolt = [
             c + egui::vec2(1.2, -4.2),

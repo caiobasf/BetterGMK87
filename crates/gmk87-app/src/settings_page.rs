@@ -1,5 +1,4 @@
-//! "Settings" page: the keyboard's info card (with reset to defaults) and the app's (theme and
-//! about). Both fit in the window without scrolling.
+//! "Settings" page: the keyboard card (info, reset to defaults) and the app card (theme, about).
 
 use eframe::egui::{self, pos2, vec2, Align2, CornerRadius, RichText, Sense, Stroke};
 use gmk87_proto::device::{PRODUCT_ID, RECEIVER_PRODUCT_ID, VENDOR_ID};
@@ -13,10 +12,8 @@ use crate::theme::{self, Accent, ThemeMode};
 use crate::tr;
 use crate::worker::{Conn, Request};
 
-/// Where the project code lives.
-const REPOSITORY: &str = "https://github.com/caiobasf/BetterGMK87";
+use crate::app_update::REPOSITORY;
 
-/// Large card for the settings pages.
 fn sheet() -> egui::Frame {
     egui::Frame::new()
         .fill(theme::panel())
@@ -24,8 +21,7 @@ fn sheet() -> egui::Frame {
         .inner_margin(egui::Margin::symmetric(24, 20))
 }
 
-/// Two columns side by side, the left one taking a `share` of the width. The app is passed to
-/// both, one at a time.
+/// The left column takes `share` of the width; the app is passed to both, one at a time.
 fn columns(
     app: &mut GmkApp,
     ui: &mut egui::Ui,
@@ -55,7 +51,6 @@ fn open(target: &std::path::Path) {
 }
 
 impl GmkApp {
-    /// The device in use, from the last device list.
     fn keyboard_summary(&self) -> Option<&DeviceSummary> {
         let list = self.devices.as_ref()?.as_ref().ok()?;
         let wireless = matches!(self.conn, Conn::Project { wireless: true, .. });
@@ -74,7 +69,6 @@ impl GmkApp {
         list.iter().find(|d| d.id == want)
     }
 
-    /// Name of the firmware on the keyboard, for display.
     pub fn firmware_label(&self) -> String {
         if let Some(v) = HISTORY.iter().find(|v| self.is_running(v)) {
             return v.name.to_string();
@@ -87,7 +81,7 @@ impl GmkApp {
         }
     }
 
-    /// Color of the drawn keyboard (black or white). Chosen only here, on the keyboard card.
+    /// Black or white drawn keyboard; chosen only here.
     fn board_color_spec(&mut self, ui: &mut egui::Ui) {
         use crate::board::BoardColor;
         let mut color = self.settings.board_color;
@@ -132,7 +126,6 @@ impl GmkApp {
             return;
         }
         let simulated = self.conn == Conn::Simulated;
-        // The simulator has no real device to describe.
         let summary = (!simulated)
             .then(|| self.keyboard_summary().cloned())
             .flatten();
@@ -283,7 +276,6 @@ impl GmkApp {
         );
     }
 
-    /// Confirms the reset to defaults.
     pub fn reset_dialog(&mut self, ctx: &egui::Context) {
         if !self.reset_confirm {
             return;
@@ -313,8 +305,8 @@ impl GmkApp {
         {
             Some(true) => {
                 self.reset_confirm = false;
-                // Like "Restore all" on the keys page: with no stored remaps, each key returns to
-                // its original function. Lighting and the side LED go to defaults and are applied.
+                // Like "Restore all" on the keys page: no stored remaps, so each key returns to
+                // its original function; lighting and side LED go to defaults and are applied.
                 let mut fresh = KeyboardSettings::default();
                 fresh.lights_set = true;
                 fresh.side.set = true;
@@ -366,7 +358,7 @@ impl GmkApp {
                     });
                 });
             },
-            |_, ui| {
+            |app, ui| {
                 sheet().show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     theme::eyebrow(ui, t("About"));
@@ -411,6 +403,17 @@ impl GmkApp {
                                 .spawn();
                         }
                     });
+                    ui.add_space(10.0);
+                    let mut check = app.settings.check_app_updates;
+                    let toggle = ui
+                        .checkbox(&mut check, t("Check for app updates once a day"))
+                        .on_hover_text(t(
+                            "Asks GitHub for the latest release. Nothing about you or your keyboard is sent, and nothing is installed.",
+                        ));
+                    if toggle.changed() {
+                        app.settings.check_app_updates = check;
+                        app.save_settings();
+                    }
                 });
             },
         );
@@ -421,7 +424,6 @@ impl GmkApp {
     }
 }
 
-/// Theme picker card: a small window drawn in the theme's colors.
 fn theme_tile(ui: &mut egui::Ui, mode: ThemeMode, selected: bool) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(vec2(128.0, 104.0), Sense::click());
     let p = ui.painter();
@@ -475,7 +477,6 @@ fn theme_tile(ui: &mut egui::Ui, mode: ThemeMode, selected: bool) -> egui::Respo
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// Accent color dot, with its name below.
 fn accent_dot(ui: &mut egui::Ui, accent: Accent, selected: bool) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(vec2(62.0, 58.0), Sense::click());
     let p = ui.painter();

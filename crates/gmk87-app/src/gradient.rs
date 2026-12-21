@@ -1,19 +1,16 @@
-//! Gradient and rainbow for per-key color: each key gets the color of the point where it sits
-//! on the keyboard. The colors are static (the keyboard stores one color per LED).
+//! Gradient and rainbow for per-key color: each key takes the color at its position.
 
 use gmk87_proto::lighting::Rgb;
 use serde::{Deserialize, Serialize};
 
 use crate::board;
 
-/// The direction the colors run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum Direction {
     #[default]
     Horizontal,
     Vertical,
     Diagonal,
-    /// From the center to the edges.
     Center,
 }
 
@@ -35,7 +32,6 @@ impl Direction {
     }
 }
 
-/// Preset gradients. The rainbow passes through all the colors.
 pub const PRESETS: [(&str, &[Rgb]); 6] = [
     ("Rainbow", &[]),
     ("Sunset", &[[255, 96, 0], [255, 0, 96], [128, 0, 255]]),
@@ -45,23 +41,20 @@ pub const PRESETS: [(&str, &[Rgb]); 6] = [
     ("Candy", &[[255, 80, 200], [160, 120, 255], [80, 220, 255]]),
 ];
 
-/// Tool settings; saved for next time.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Gradient {
     /// Rainbow (ignores `stops`).
     pub rainbow: bool,
-    /// From 2 to [`MAX_STOPS`] colors, in order.
+    /// 2 to [`MAX_STOPS`] colors.
     pub stops: Vec<Rgb>,
     pub direction: Direction,
-    /// Swaps start and end.
     pub reverse: bool,
 }
 
 pub const MAX_STOPS: usize = 6;
 
-/// The six colors of a rainbow that loops back to red: the default of the animated wave, where
-/// every stop can be changed.
+/// Rainbow that loops back to red: the animated wave's default.
 pub const RAINBOW_STOPS: [Rgb; 6] = [
     [255, 0, 0],
     [255, 255, 0],
@@ -71,7 +64,7 @@ pub const RAINBOW_STOPS: [Rgb; 6] = [
     [255, 0, 255],
 ];
 
-/// Presets for the animated wave: all of them loop (the last color blends back into the first).
+/// Wave presets; all loop (the last color blends into the first).
 pub const WAVE_PRESETS: [(&str, &[Rgb]); 6] = [
     ("Rainbow", &RAINBOW_STOPS),
     ("Sunset", &[[255, 96, 0], [255, 0, 96], [128, 0, 255]]),
@@ -93,7 +86,6 @@ impl Default for Gradient {
 }
 
 impl Gradient {
-    /// The wave's starting point: an editable rainbow, running to the right.
     pub fn wave_default() -> Self {
         Self {
             rainbow: false,
@@ -103,8 +95,7 @@ impl Gradient {
         }
     }
 
-    /// Color at `phase` of a looping gradient (any real number; 1.0 is a full turn): the stops
-    /// are blended in order and the last one blends back into the first.
+    /// Looping color at `phase` (any real number; 1.0 is a full turn).
     pub fn at_loop(&self, phase: f32) -> Rgb {
         let stops: &[Rgb] = if self.stops.len() < 2 {
             &RAINBOW_STOPS
@@ -117,11 +108,11 @@ impl Gradient {
         mix(stops[i], stops[(i + 1) % n], x - i as f32)
     }
 
-    /// Color at point `t` (0 to 1).
+    /// Color at `t`, 0 to 1.
     pub fn at(&self, t: f32) -> Rgb {
         let t = if self.reverse { 1.0 - t } else { t }.clamp(0.0, 1.0);
         if self.rainbow || self.stops.len() < 2 {
-            // Red to violet, without wrapping back to red: start and end stay different.
+            // Red to violet, not back to red: start and end stay different.
             return hue(t * 300.0);
         }
         let span = (self.stops.len() - 1) as f32;
@@ -130,7 +121,6 @@ impl Gradient {
         mix(self.stops[i], self.stops[i + 1], x - i as f32)
     }
 
-    /// Color of each LED in `leds`, based on the position of its key.
     pub fn paint(&self, leds: &[u8]) -> Vec<(u8, Rgb)> {
         self.positions(leds)
             .into_iter()
@@ -138,7 +128,6 @@ impl Gradient {
             .collect()
     }
 
-    /// Where each LED in `leds` sits along the direction, from 0 to 1.
     pub fn positions(&self, leds: &[u8]) -> Vec<(u8, f32)> {
         let points: Vec<(u8, f32)> = board::keys()
             .iter()
@@ -179,7 +168,7 @@ fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
     })
 }
 
-/// Pure color of hue `h` (degrees), which is how LEDs display best.
+/// Fully saturated color of hue `h` (degrees): what LEDs display best.
 pub fn hue(h: f32) -> Rgb {
     let h = h.rem_euclid(360.0) / 60.0;
     let x = 1.0 - (h % 2.0 - 1.0).abs();
@@ -219,7 +208,6 @@ mod tests {
         assert_eq!(g.at_loop(0.0), [255, 0, 0]);
         assert_eq!(g.at_loop(1.0), g.at_loop(0.0));
         assert_eq!(g.at_loop(-1.0), g.at_loop(0.0));
-        // Halfway between the second and third stops: yellow turning green.
         assert_eq!(g.at_loop(1.5 / 6.0), [128, 255, 0]);
         let one = Gradient {
             stops: vec![[1, 2, 3]],
@@ -245,7 +233,6 @@ mod tests {
         let painted = Gradient::default().paint(&all);
         assert_eq!(painted.len(), LEDS);
         let color = |led: u8| painted.iter().find(|(l, _)| *l == led).unwrap().1;
-        // Esc (LED 0) sits at the left end; the right arrow (84), at the right.
         assert_eq!(color(0), [255, 0, 0]);
         assert_eq!(color(84), hue(300.0));
     }

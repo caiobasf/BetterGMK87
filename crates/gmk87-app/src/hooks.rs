@@ -1,8 +1,5 @@
-//! Installs and removes the Claude Code hooks in `~/.claude/settings.json`.
-//!
-//! Only touches entries whose command calls `gmk87-claude... event`; the rest of the file is
-//! preserved (including key order). Before writing, it saves a copy to
-//! `settings.json.gmk87-backup`.
+//! Installs and removes the Claude Code hooks in `~/.claude/settings.json`, touching only our
+//! own entries (commands calling `gmk87-claude ... event`).
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -37,8 +34,7 @@ pub fn settings_path() -> Option<PathBuf> {
         .map(|home| PathBuf::from(home).join(".claude").join("settings.json"))
 }
 
-/// Command the hook runs. Forward slashes work in Git Bash, PowerShell and cmd;
-/// without spaces no quotes are needed (PowerShell would not accept them before the arguments).
+/// Forward slashes work in Git Bash, PowerShell and cmd; quoted only when the path has spaces.
 pub fn command_for(exe: &Path, state: ClaudeState) -> String {
     let path = exe.display().to_string().replace('\\', "/");
     if path.contains(' ') {
@@ -59,14 +55,11 @@ fn is_ours(handler: &Value) -> bool {
         .is_some_and(|c| c.contains(MARKER) && c.contains(" event "))
 }
 
-/// Current state of the hooks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Status {
-    /// None of our hooks.
     Missing,
-    /// All hooks, pointing to this executable.
     Installed,
-    /// We have hooks, but some are missing or point to another executable.
+    /// Some hooks are missing or point to another executable.
     Outdated,
 }
 
@@ -100,7 +93,7 @@ fn handlers(settings: &Value) -> impl Iterator<Item = &Value> {
         .flatten()
 }
 
-/// Removes all of our hooks. Groups and events left empty are dropped.
+/// Groups and events left empty are dropped.
 pub fn remove(settings: &mut Value) {
     let Some(events) = settings.get_mut("hooks").and_then(Value::as_object_mut) else {
         return;
@@ -129,7 +122,7 @@ pub fn remove(settings: &mut Value) {
     }
 }
 
-/// Removes the old ones and adds the hooks pointing to `exe`.
+/// Replaces any previous copy of our hooks.
 pub fn install(settings: &mut Value, exe: &Path) -> io::Result<()> {
     remove(settings);
     let root = settings
@@ -166,7 +159,7 @@ pub fn install(settings: &mut Value, exe: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Reads settings.json (empty object if it does not exist).
+/// A missing or empty file gives an empty object.
 pub fn read(path: &Path) -> io::Result<Value> {
     match std::fs::read_to_string(path) {
         Ok(text) if text.trim().is_empty() => Ok(Value::Object(Map::new())),
@@ -182,7 +175,7 @@ pub fn read(path: &Path) -> io::Result<Value> {
     }
 }
 
-/// Writes, backing up the previous file first.
+/// Backs up the previous file to `.gmk87-backup`, then writes through a temp file.
 pub fn write(path: &Path, settings: &Value) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;

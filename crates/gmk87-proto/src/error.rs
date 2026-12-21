@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-/// Library errors. The messages can be shown to the user.
+/// Messages are shown to the user as they are.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error(

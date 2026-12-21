@@ -1,6 +1,5 @@
-//! Writes images to consecutive frames of the keyboard with the project firmware and times it.
-//! usage: cargo run --release -p gmk87-proto --example send_frame FIRST_FRAME IMAGE...
-//! Uses the cable if present; otherwise, the 2.4G receiver.
+//! Writes images to consecutive frames (project firmware) and times it. Cable first, then 2.4G.
+//! Usage: FIRST_FRAME IMAGE...
 use std::time::Instant;
 
 use gmk87_proto::project_upload::{upload_frames, FrameWrite};

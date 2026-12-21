@@ -1,0 +1,53 @@
+# Publishes a GitHub Release when a version tag is pushed (git tag v0.2.0 && git push origin v0.2.0).
+# A tag with a hyphen (v0.2.0-beta.1) becomes a pre-release, which the app's update check ignores.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tag must match the version in Cargo.toml
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $meta = cargo metadata --no-deps --format-version 1 | ConvertFrom-Json
+          $version = ($meta.packages | Where-Object name -eq 'gmk87-app').version
+          if ($tag -ne "v$version") {
+            Write-Error "Tag $tag does not match Cargo.toml version $version"
+            exit 1
+          }
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - run: cargo test
+      - run: cargo build --release -p gmk87-app -p gmk87-cli
+
+      - name: Collect files and checksums
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory dist | Out-Null
+          Copy-Item target/release/gmk87-claude.exe, target/release/gmk87.exe dist/
+          Get-ChildItem dist/*.exe | ForEach-Object {
+            "$((Get-FileHash $_ -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
+          } | Set-Content dist/SHA256SUMS.txt
+
+      - name: Create the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $flags = @()
+          if ($tag.Contains('-')) { $flags += '--prerelease' }
+          gh release create $tag dist/gmk87-claude.exe dist/gmk87.exe dist/SHA256SUMS.txt `
+            --title "BetterGMK87 $tag" --generate-notes @flags

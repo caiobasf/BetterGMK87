@@ -17,10 +17,8 @@ use crate::slot::Slot;
 use crate::tr;
 
 const PREVIEW: Vec2 = Vec2::new(240.0, 135.0);
-/// Largest delay offered by the control.
 const MAX_DELAY_MS: u16 = 1000;
 
-/// One screen in the list, before uploading.
 pub struct Draft {
     id: u64,
     name: String,
@@ -61,7 +59,6 @@ impl Draft {
         }
     }
 
-    /// Delay sent to the keyboard when this screen is shown.
     pub fn delay(&self) -> u16 {
         if self.kind != ScreenKind::Image {
             return 1000;
@@ -75,7 +72,7 @@ impl Draft {
         delay.max(MIN_FRAME_DELAY_MS)
     }
 
-    /// Preview instant: clocks stay frozen on the frame for the current time.
+    /// Clocks stay frozen on the frame for the current time.
     fn preview_time(&self, elapsed_ms: u64) -> u64 {
         if self.kind != ScreenKind::Clock {
             return elapsed_ms;
@@ -85,7 +82,6 @@ impl Draft {
         u64::from(step) * u64::from(self.delay())
     }
 
-    /// Frame the keyboard screen shows after `elapsed_ms`.
     pub fn texture(&self, elapsed_ms: u64) -> Option<&egui::TextureHandle> {
         let t = self.preview_time(elapsed_ms);
         self.slot.texture_at(t, self.delay())
@@ -104,7 +100,6 @@ impl Draft {
     }
 }
 
-/// What the user requested on a card.
 enum CardAction {
     Edit,
     Replace,
@@ -114,8 +109,7 @@ enum CardAction {
     Save,
 }
 
-/// Frames each screen may use. Clocks and status cannot lose frames; the images share the
-/// rest. `None` = no reduction.
+/// Clocks and status keep all their frames; images share the rest. `None`: no reduction.
 fn frame_budgets(screens: &[(ScreenKind, usize)], reduce: bool) -> Vec<Option<usize>> {
     if !reduce {
         return vec![None; screens.len()];
@@ -142,7 +136,7 @@ fn frame_budgets(screens: &[(ScreenKind, usize)], reduce: bool) -> Vec<Option<us
 }
 
 impl GmkApp {
-    /// Receives loaded images, reduces the frames and returns the total that would be uploaded.
+    /// Returns the total frames that would be uploaded.
     pub fn prepare_drafts(&mut self, ctx: &egui::Context) -> usize {
         for d in &mut self.drafts {
             d.slot.poll();
@@ -163,7 +157,7 @@ impl GmkApp {
         sum + usize::from(self.drafts.len() == 1)
     }
 
-    /// New screen at the end of the list. `None` if the list is full (and warns).
+    /// `None` if the list is full (and warns).
     pub fn add_draft(&mut self, name: String, kind: ScreenKind) -> Option<&mut Draft> {
         if self.drafts.len() >= MAX_TOTAL_FRAMES {
             self.message = Some(Message {
@@ -199,8 +193,7 @@ impl GmkApp {
         d.slot.load(path, fit, ctx);
     }
 
-    /// Files dropped on the window: they replace the screen under the cursor, go to the library
-    /// or are appended to the end of the list.
+    /// Dropped files replace the screen under the cursor, go to the library or are appended.
     pub fn handle_drops(&mut self, ctx: &egui::Context) {
         let (dropped, pos) = ctx.input(|i| {
             let files: Vec<PathBuf> = i

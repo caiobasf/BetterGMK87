@@ -1,4 +1,4 @@
-//! File log (`%APPDATA%\gmk87-claude\logs\gmk87.log.YYYY-MM-DD`) + terminal.
+//! Daily file log in `%APPDATA%\gmk87-claude\logs` plus the terminal.
 
 use std::path::PathBuf;
 
@@ -8,16 +8,15 @@ use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::{fmt, Layer};
 
-/// Log folder. Without `APPDATA`, uses `./logs`.
+/// Falls back to `./logs` without `APPDATA`.
 pub fn log_dir() -> PathBuf {
     std::env::var_os("APPDATA")
         .map(|d| PathBuf::from(d).join("gmk87-claude").join("logs"))
         .unwrap_or_else(|| PathBuf::from("logs"))
 }
 
-/// File: always `debug` (hex packets are at `trace`, only with -vv).
-/// Terminal: warnings and errors; `-v` = debug; `-vv` = trace.
-/// Keep the return value until the end of the program so the file is written completely.
+/// File is always `debug` (hex packets are `trace`, `-vv`); terminal is warnings, `-v` debug.
+/// Keep the guard alive until exit so the file is flushed.
 pub fn init(verbose: u8) -> Option<WorkerGuard> {
     let console_level = match verbose {
         0 => LevelFilter::WARN,
@@ -40,7 +39,7 @@ pub fn init(verbose: u8) -> Option<WorkerGuard> {
         .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stderr()))
         .with_target(false)
         .without_time()
-        // The final error is already printed by main(); it is not printed again on the terminal.
+        // main() already prints the final error.
         .with_filter(only_ours(console_level).with_target("gmk87::exit", LevelFilter::OFF));
 
     let dir = log_dir();

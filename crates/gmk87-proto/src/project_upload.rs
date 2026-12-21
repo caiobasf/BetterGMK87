@@ -1,7 +1,4 @@
-//! Uploading frames to the project firmware, over the cable or 2.4G (`firmware/README.md`).
-//!
-//! Only the requested frames are rewritten; the others stay as they are. Each one is assembled
-//! in the keyboard's RAM, checked by CRC, written, read back and checked again.
+//! Frame and system-graphics upload to the project firmware, over the cable or 2.4G.
 
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -27,28 +24,25 @@ const PALETTE: u8 = 0x19;
 const READ: u8 = 0x1A;
 const SYSTEM_ERASE: u8 = 0x21;
 const SYSTEM_WRITE: u8 = 0x22;
-/// Password for the requests that touch the system graphics (v7).
+/// Guard for the requests that touch the system graphics (v7).
 const SYSTEM_KEY: [u8; 3] = *b"SYS";
 
 const BLOCKS: u8 = 16;
 const COLORS_PER_PACKET: usize = 14;
-/// Attempts at the same request with no response. All of them can be repeated with no side
-/// effects.
+/// Per request; all requests are idempotent, so repeating is safe.
 const ATTEMPTS: u32 = 8;
-/// Erasing a frame takes ~0.35 s; the datasheet allows much more.
+/// Erasing a frame takes ~0.35 s.
 const BUSY_LIMIT: Duration = Duration::from_secs(5);
 
-/// A frame to write.
 pub struct FrameWrite<'a> {
-    /// Position among the keyboard's 90.
+    /// Among the keyboard's 90.
     pub index: u8,
-    /// RGB565 pixels (the start of [`crate::image::encode_frame`]).
+    /// RGB565, the first part of [`crate::image::encode_frame`].
     pub pixels: &'a [u8],
 }
 
-/// Rewrites the frames, in the given order (the best is the animation's order: each one is
-/// compressed relative to the previous one). `progress` receives how many frames have finished,
-/// with a fraction.
+/// Only the given frames are rewritten. Pass them in animation order: each is compressed against
+/// the previous one. `progress` receives finished frames plus a fraction.
 pub fn upload_frames(
     port: &mut impl ViaPort,
     frames: &[FrameWrite],
@@ -65,7 +59,7 @@ pub fn upload_frames(
         let mut step = |part: f32| progress(i as f32 + part);
         let mut done = write_frame(port, frame, previous, &mut step);
         if let Err(Error::Checksum(_)) = done {
-            // The previous frame in RAM may not be what was assumed (a screen Fn key erases it).
+            // The RAM frame may not be the assumed one (a screen Fn key erases it).
             warn!(
                 index = frame.index,
                 "frame did not verify; retrying the whole frame"
@@ -75,7 +69,7 @@ pub fn upload_frames(
         previous = Some(frame.pixels);
         done
     });
-    // Even on error, hand the animation back (without this it comes back on its own after 10 s).
+    // Hand the animation back even on error (otherwise it returns by itself after 10 s).
     let finished = command(port, FINISH, 0, 0);
     result.and(finished.map(|_| ()))
 }
@@ -88,7 +82,7 @@ fn write_frame(
 ) -> Result<()> {
     let started = Instant::now();
     let index = frame.index;
-    // Erase while the pixels are in transit.
+    // The erase overlaps the pixel transfer.
     when_ready(port, ERASE, index, 0)?;
     let encoded = encode(frame.pixels, previous);
     send_pixels(port, &encoded, |p| step(p * 0.6))?;
@@ -154,15 +148,14 @@ fn check(port: &mut impl ViaPort, index: u8, expected: u32, when: &str) -> Resul
     Ok(())
 }
 
-/// Size of one page of the system graphics and how much of it fits in RAM at once.
+/// One page of system graphics; only `IN_RAM` of it fits in RAM at once.
 const PAGE: usize = 0x1_0000;
 const PIECE: usize = 4096;
 const IN_RAM: usize = 15 * PIECE;
 
-/// Rewrites the system graphics (pages 0–3: background and clock) with project firmware v7.
-/// For each page: assembles in RAM and verifies, erases, writes in 4 KB pieces, reads back and
-/// verifies (`firmware/README.md`, "Clock"). An interruption midway leaves at most one page
-/// half-written, and repeating fixes it. `progress` goes from 0 to 1.
+/// Pages 0-3 (background and clock), project firmware v7. Per page: stage in RAM and verify,
+/// erase, write, read back and verify. An interruption leaves at most one page half-written;
+/// repeating fixes it. `progress` goes 0 to 1.
 pub fn write_system(
     port: &mut impl ViaPort,
     image: &[u8],
@@ -191,7 +184,7 @@ fn write_page(
     step: &mut impl FnMut(f32),
 ) -> Result<()> {
     let key = SYSTEM_KEY;
-    // Pieces 0–14 fit together in RAM.
+    // Pieces 0-14 fit in RAM together.
     load_ram(port, &data[..IN_RAM], |f| step(f * 0.45))?;
     check_ram(port, IN_RAM, &data[..IN_RAM], page, "na chegada")?;
     when_ready_with(
@@ -214,7 +207,7 @@ fn write_page(
         )?;
         step(0.45 + 0.3 * f32::from(piece + 1) / 15.0);
     }
-    // Piece 15, from the start of RAM.
+    // Piece 15 is staged at the start of RAM.
     let last = &data[IN_RAM..];
     load_ram(port, last, |f| step(0.75 + f * 0.1))?;
     check_ram(port, PIECE, last, page, "on arrival (end)")?;
@@ -222,7 +215,6 @@ fn write_page(
         port,
         &[COMMAND, SYSTEM_WRITE, page, 15, 0, key[0], key[1], key[2]],
     )?;
-    // Read back from memory and verify.
     for (pos, part) in [
         (u16::from(page) * 16, &data[..IN_RAM]),
         (u16::from(page) * 16 + 15, last),
@@ -236,7 +228,7 @@ fn write_page(
     Ok(())
 }
 
-/// Puts `bytes` at the start of the frame RAM (the rest stays zero), raw, as pixels.
+/// Raw bytes at the start of the frame RAM, sent as pixels; the rest is zero.
 fn load_ram(port: &mut impl ViaPort, bytes: &[u8], step: impl FnMut(f32)) -> Result<()> {
     let mut frame = bytes.to_vec();
     frame.resize(FRAME_BYTES, 0);
@@ -268,7 +260,7 @@ fn command(port: &mut impl ViaPort, sub: u8, a: u8, b: u8) -> Result<[u8; VIA_PA
     accepted(send(port, &p)?)
 }
 
-/// Makes the request, waiting while the image memory is busy.
+/// Waits while the image memory is busy.
 fn when_ready(port: &mut impl ViaPort, sub: u8, a: u8, b: u8) -> Result<[u8; VIA_PACKET]> {
     when_ready_with(port, &[COMMAND, sub, a, b])
 }
@@ -305,8 +297,7 @@ fn accepted(r: [u8; VIA_PACKET]) -> Result<[u8; VIA_PACKET]> {
     }
 }
 
-/// Sends and waits for the response to the same request (first 4 bytes), repeating if it does
-/// not come.
+/// Repeats on timeout, up to [`ATTEMPTS`].
 fn send(port: &mut impl ViaPort, packet: &[u8; VIA_PACKET]) -> Result<[u8; VIA_PACKET]> {
     let mut attempt = 1;
     loop {
@@ -325,7 +316,7 @@ mod tests {
     use super::*;
     use crate::frame_codec::{decode_chunk, Pixel, CHUNK};
 
-    /// Fake project firmware v7: only the RAM part, the system memory and the requests.
+    /// Fake v7 firmware: frame RAM, system memory and the requests only.
     struct V7 {
         ram: Vec<u8>,
         memory: Vec<u8>,

@@ -1,7 +1,7 @@
 //! Translations: keyboard.
 
 pub const TABLE: &[(&str, &str, &str)] = &[
-    // ---- Lights: effects (the names come from `effects::NAMES`, translated where they appear) ----
+    // ---- Lights: effects (`effects::NAMES`) ----
     ("Off", "Apagado", "关闭"),
     ("Wave", "Onda", "波浪"),
     ("Sweep", "Varredura", "扫描"),
