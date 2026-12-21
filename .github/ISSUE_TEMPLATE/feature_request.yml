@@ -1,0 +1,38 @@
+name: Feature request
+description: Suggest an idea or an improvement
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you want to do?
+      description: Describe the problem or the goal, not only the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: How could it work? Sketches and screenshots help.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Lighting
+        - Remapping and macros
+        - Screens and clocks
+        - Hooks (Claude Code, Spotify, others)
+        - Extras and minigames
+        - Command-line tool
+        - Modified firmware
+        - Interface and translations
+        - Other
+    validations:
+      required: true
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Contribution
+      options:
+        - label: I would like to work on this myself

@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem privately
+    url: https://github.com/caiobasf/BetterGMK87/security/advisories/new
+    about: Use this instead of a public issue for anything that could harm a user or a keyboard.

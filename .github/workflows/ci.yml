@@ -1,0 +1,28 @@
+# Builds, lints and tests the workspace. No keyboard is needed: tests use the simulator and captures.
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["site/**", "README.md", "CONTRIBUTING.md", "LICENSE"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test

@@ -1,0 +1,68 @@
+name: Bug report
+description: Something does not work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        In the app, **Report a problem** gathers the versions and the connection state for you.
+        Do not attach keyboard backups: they contain pairing keys.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open the Lighting page
+        2. ...
+  - type: input
+    id: app-version
+    attributes:
+      label: BetterGMK87 version
+      description: Shown on the Report a problem page, or `gmk87 --version`.
+    validations:
+      required: true
+  - type: dropdown
+    id: connection
+    attributes:
+      label: Connection
+      options:
+        - USB cable
+        - 2.4G receiver
+        - Bluetooth
+        - Simulator (--sim)
+        - No keyboard connected
+    validations:
+      required: true
+  - type: dropdown
+    id: firmware
+    attributes:
+      label: Keyboard firmware
+      options:
+        - Stock firmware
+        - Project firmware (modified)
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: firmware-version
+    attributes:
+      label: Firmware revision
+      description: For example `V0111`, or the project version number.
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      placeholder: Windows 11 23H2
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log lines
+      description: From `%APPDATA%\gmk87-claude\logs\`. Remove anything private.
+      render: text

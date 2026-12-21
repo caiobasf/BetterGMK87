@@ -1,0 +1,29 @@
+name: Hardware finding
+description: A new keyboard revision, firmware version, or protocol observation
+labels: [hardware]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Findings are only useful with evidence. Do not paste manufacturer binaries or full keyboard backups.
+  - type: textarea
+    id: finding
+    attributes:
+      label: What you found
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: A capture, a short hex dump, a disassembly address, or the exact steps that reproduce it.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: Keyboard and firmware
+      description: Model, firmware revision (for example `V0111`) and connection used.
+    validations:
+      required: true
