@@ -1,7 +1,7 @@
 GMK87 FIRMWARE VERSIONS
 
-The binaries are the manufacturer's or derived from it: they are here only because the repository is private.
-Remove them from the history before making it public.
+Only the project images are in the repository. The official ones are listed to be checked against your own
+copies, which go in firmware/official/ (ignored by git).
 Always check the CRC32 (the last 4 bytes of the file) and the SHA-256 before using one.
 
 

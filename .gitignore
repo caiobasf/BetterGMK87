@@ -3,6 +3,8 @@
 target/
 # The user's keyboard state and images
 backup/
+# The manufacturer's firmware: bring your own copy
+firmware/official/
 # Local Claude Code settings
 .claude/settings.local.json
 __pycache__/
