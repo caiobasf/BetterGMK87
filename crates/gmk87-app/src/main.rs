@@ -49,6 +49,7 @@ mod settings_page;
 mod shortcuts;
 mod slot;
 mod sound;
+mod spectrum;
 mod status;
 mod statusline;
 mod theme;
@@ -147,6 +148,23 @@ fn main() -> eframe::Result {
             "--slot0" => preload[0] = args.next().map(PathBuf::from),
             "--slot1" => preload[1] = args.next().map(PathBuf::from),
             other => eprintln!("warning: ignored argument: {other}"),
+        }
+    }
+    if !simulated {
+        if ipc::old_version_running() {
+            if !background {
+                i18n::set(AppSettings::load().language);
+                rfd::MessageDialog::new()
+                    .set_level(rfd::MessageLevel::Warning)
+                    .set_title("BetterGMK87")
+                    .set_description(i18n::t("The previous version (gmk87-claude.exe) is still open. Quit it from its tray icon, then open BetterGMK87 again."))
+                    .show();
+            }
+            return Ok(());
+        }
+        // Before the log file is created in there.
+        if let Err(e) = gmk87_proto::data_dir::migrate() {
+            eprintln!("warning: still using the old data folder: {e}");
         }
     }
     let _guard = logging::init(verbose);
@@ -278,7 +296,7 @@ fn run_event(state: Option<String>) -> i32 {
             return 1;
         }
         None => {
-            eprintln!("usage: gmk87-claude event <working|waiting|idle>");
+            eprintln!("usage: BetterGMK87 event <working|waiting|idle>");
             return 1;
         }
     };
@@ -500,7 +518,7 @@ fn spawn_background() -> std::io::Result<()> {
 
 /// Window, taskbar and tray icon (the .exe's own icon comes from build.rs).
 fn window_icon() -> Option<egui::IconData> {
-    const PNG: &[u8] = include_bytes!("../../../assets/icon/gmk87-claude.png");
+    const PNG: &[u8] = include_bytes!("../../../assets/icon/BetterGMK87.png");
     match image::load_from_memory_with_format(PNG, image::ImageFormat::Png) {
         Ok(img) => {
             let img = img.into_rgba8();

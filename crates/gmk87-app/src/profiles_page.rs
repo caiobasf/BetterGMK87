@@ -16,6 +16,9 @@ pub struct Profile {
     /// Save time, already formatted for display.
     pub saved: String,
     pub keyboard: KeyboardSettings,
+    /// N of a "Profile N" the app named: it follows the interface language. `None`: the user's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number: Option<u32>,
 }
 
 impl Profile {
@@ -24,6 +27,14 @@ impl Profile {
             name,
             saved: stamp(),
             keyboard: keyboard.clone(),
+            number: None,
+        }
+    }
+
+    fn numbered(number: u32, keyboard: &KeyboardSettings) -> Self {
+        Self {
+            number: Some(number),
+            ..Self::new(default_name(number), keyboard)
         }
     }
 
@@ -39,14 +50,72 @@ fn stamp() -> String {
     chrono::Local::now().format("%d/%m/%Y %H:%M").to_string()
 }
 
-fn free_name(list: &[Profile]) -> String {
+fn default_name(number: u32) -> String {
+    tr!("Profile {n}", n = number)
+}
+
+/// The number of a default name written in any of the languages.
+fn default_number(name: &str) -> Option<u32> {
+    crate::i18n::in_all("Profile {n}").iter().find_map(|text| {
+        let (before, after) = text.split_once("{n}")?;
+        let digits = name.strip_prefix(before)?.strip_suffix(after)?;
+        let plain = digits.bytes().all(|b| b.is_ascii_digit()) && !digits.starts_with('0');
+        digits.parse().ok().filter(|_| plain)
+    })
+}
+
+fn free_number(list: &[Profile]) -> u32 {
     (1..)
-        .map(|n| tr!("Profile {n}", n = n))
-        .find(|name| list.iter().all(|p| &p.name != name))
-        .unwrap_or_default()
+        .find(|&n| {
+            let name = default_name(n);
+            list.iter().all(|p| p.number != Some(n) && p.name != name)
+        })
+        .unwrap_or(1)
 }
 
 impl AppSettings {
+    /// Files from before [`Profile::number`]: a default name in any language was given by the app.
+    pub fn mark_default_names(&mut self) {
+        if std::mem::replace(&mut self.profile_names_ready, true) {
+            return;
+        }
+        for p in &mut self.profiles {
+            p.number = default_number(&p.name);
+        }
+    }
+
+    /// Rewrites the names given by the app with `name`. Returns whether any changed.
+    fn rename_defaults(&mut self, name: impl Fn(u32) -> String) -> bool {
+        let mut changed = false;
+        for i in 0..self.profiles.len() {
+            let Some(own) = self.profiles[i].number else {
+                continue;
+            };
+            // Another profile may already have that name: the next free number is used.
+            let others = |n: u32, text: &str| {
+                self.profiles.iter().enumerate().any(|(k, p)| {
+                    k != i && (p.name == text || (n != own && p.number == Some(n)))
+                })
+            };
+            let Some((number, new)) = (own..)
+                .map(|n| (n, name(n)))
+                .find(|(n, text)| !others(*n, text))
+            else {
+                continue;
+            };
+            let p = &mut self.profiles[i];
+            p.number = Some(number);
+            if p.name != new {
+                let old = std::mem::replace(&mut p.name, new.clone());
+                if self.profile.as_ref() == Some(&old) {
+                    self.profile = Some(new);
+                }
+                changed = true;
+            }
+        }
+        changed
+    }
+
     /// With no profile yet, the first real edit (`may_create`) makes "Profile N": nothing is lost.
     pub fn sync_profile(&mut self, may_create: bool) {
         let active = self
@@ -62,10 +131,9 @@ impl AppSettings {
                 }
             }
             None if may_create => {
-                let name = free_name(&self.profiles);
-                self.profiles
-                    .push(Profile::new(name.clone(), &self.keyboard));
-                self.profile = Some(name);
+                let p = Profile::numbered(free_number(&self.profiles), &self.keyboard);
+                self.profile = Some(p.name.clone());
+                self.profiles.push(p);
             }
             None => {}
         }
@@ -81,9 +149,20 @@ enum Action {
 }
 
 impl GmkApp {
+    /// Called when the interface language changes.
+    pub fn translate_profile_names(&mut self) {
+        if default_number(&self.profile_name).is_some() {
+            // The page suggests it again, in the new language.
+            self.profile_name.clear();
+        }
+        if self.settings.rename_defaults(default_name) {
+            self.save_settings();
+        }
+    }
+
     pub fn profiles_page(&mut self, ui: &mut egui::Ui) {
         if self.profile_name.is_empty() {
-            self.profile_name = free_name(&self.settings.profiles);
+            self.profile_name = default_name(free_number(&self.settings.profiles));
         }
         theme::card().show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -104,7 +183,10 @@ impl GmkApp {
                     .on_disabled_hover_text(t("Pick a name that does not exist yet"))
                     .clicked()
                 {
-                    let profile = Profile::new(name.clone(), &self.settings.keyboard);
+                    let mut profile = Profile::new(name.clone(), &self.settings.keyboard);
+                    // The suggestion left as it was is not a name of the user's own.
+                    let suggested = free_number(&self.settings.profiles);
+                    profile.number = (name == default_name(suggested)).then_some(suggested);
                     self.settings.profiles.push(profile);
                     self.settings.profile = Some(name);
                     self.profile_name.clear();
@@ -204,10 +286,10 @@ impl GmkApp {
             }
         });
         if new {
-            let name = free_name(&self.settings.profiles);
-            let profile = Profile::new(name.clone(), &self.settings.keyboard);
+            let number = free_number(&self.settings.profiles);
+            let profile = Profile::numbered(number, &self.settings.keyboard);
+            self.settings.profile = Some(profile.name.clone());
             self.settings.profiles.push(profile);
-            self.settings.profile = Some(name);
             self.save_settings();
         } else if let Some(i) = apply {
             self.sync_active_profile();
@@ -340,7 +422,8 @@ impl GmkApp {
             Action::Overwrite(i) => {
                 let keyboard = self.settings.keyboard.clone();
                 if let Some(p) = self.settings.profiles.get_mut(i) {
-                    *p = Profile::new(p.name.clone(), &keyboard);
+                    p.keyboard = keyboard;
+                    p.saved = stamp();
                     self.settings.profile = Some(p.name.clone());
                 }
             }
@@ -353,11 +436,12 @@ impl GmkApp {
                     .enumerate()
                     .any(|(k, p)| k != i && p.name == name);
                 if let Some(p) = self.settings.profiles.get_mut(i) {
-                    if !name.is_empty() && free {
+                    if !name.is_empty() && free && name != p.name {
                         if self.settings.profile.as_deref() == Some(p.name.as_str()) {
                             self.settings.profile = Some(name.clone());
                         }
                         p.name = name;
+                        p.number = None;
                     }
                 }
                 self.profile_rename = None;
@@ -412,6 +496,8 @@ impl GmkApp {
         self.profile_note = Some(match result {
             Ok(mut p) => {
                 p.keyboard.migrate_layers();
+                // The number belongs to the list it came from.
+                p.number = None;
                 if self.settings.profiles.iter().any(|o| o.name == p.name) {
                     p.name = tr!("{name} (imported)", name = p.name);
                 }
@@ -448,6 +534,56 @@ mod tests {
         s.sync_profile(false);
         assert_eq!(s.profiles.len(), 1);
         assert_eq!(s.profiles[0].keyboard.brightness, 4);
+    }
+
+    fn named(name: &str) -> Profile {
+        Profile::new(name.into(), &KeyboardSettings::default())
+    }
+
+    #[test]
+    fn default_names_are_recognized_in_every_language() {
+        assert_eq!(default_number("Profile 1"), Some(1));
+        assert_eq!(default_number("Perfil 12"), Some(12));
+        assert_eq!(default_number("配置方案 3"), Some(3));
+        for own in ["Perfil", "Perfil dois", "Perfil 1 (imported)", "Perfil +1", "Games"] {
+            assert_eq!(default_number(own), None, "{own}");
+        }
+    }
+
+    #[test]
+    fn default_names_follow_the_language_and_own_names_stay() {
+        let mut s = AppSettings {
+            profiles: vec![named("Perfil 1"), named("Games"), named("Perfil 2")],
+            profile: Some("Perfil 2".into()),
+            ..AppSettings::default()
+        };
+        s.mark_default_names();
+        let names = |s: &AppSettings| -> Vec<String> {
+            s.profiles.iter().map(|p| p.name.clone()).collect()
+        };
+        assert!(s.rename_defaults(|n| format!("Profile {n}")));
+        assert_eq!(names(&s), ["Profile 1", "Games", "Profile 2"]);
+        assert_eq!(s.profile.as_deref(), Some("Profile 2"), "still the one in use");
+        assert!(!s.rename_defaults(|n| format!("Profile {n}")));
+
+        // Named by the user from now on, even if it looks like a default name.
+        s.profiles[0].number = None;
+        s.mark_default_names();
+        assert!(s.rename_defaults(|n| format!("Perfil {n}")));
+        assert_eq!(names(&s), ["Profile 1", "Games", "Perfil 2"]);
+    }
+
+    #[test]
+    fn a_translated_name_never_repeats_another_profile() {
+        let mut s = AppSettings {
+            profiles: vec![named("Perfil 1"), named("Profile 1"), named("Perfil 2")],
+            ..AppSettings::default()
+        };
+        s.profiles[0].number = Some(1);
+        s.profiles[2].number = Some(2);
+        s.rename_defaults(|n| format!("Profile {n}"));
+        let names: Vec<&str> = s.profiles.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["Profile 3", "Profile 1", "Profile 2"]);
     }
 
     #[test]

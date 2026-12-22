@@ -1,4 +1,4 @@
-//! Copy of the last upload in `%APPDATA%\gmk87-claude\sent`: the keyboard cannot be read back,
+//! Copy of the last upload in `%APPDATA%\BetterGMK87\sent`: the keyboard cannot be read back,
 //! so this is the only record of the frames and of where each screen starts.
 
 use std::io;

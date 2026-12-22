@@ -1,4 +1,4 @@
-//! `gmk87 backup`: saves everything readable (never images). Read-only.
+//! `BetterGMK87-cli backup`: saves everything readable (never images). Read-only.
 
 use std::fmt::Write as _;
 use std::path::Path;

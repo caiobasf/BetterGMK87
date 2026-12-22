@@ -15,11 +15,9 @@ before relying on them.)
   logs, errors, docs - is English (user decision, 2026-12-19). Portuguese exists only as a
   selectable interface translation (the Portuguese column of the i18n tables and the PT dictionary
   of the site). The interface default language is English.
-- This `CLAUDE.md` is **not committed** (user decision, 2026-12-19): it is in `.gitignore`. It
-  mentions the mascot and the firmware, so never `git add -f` it.
 - Documentation stays on the computer only, through `.gitignore`: `docs/` and any `.md`, except the
-  root `README.md`. Do not use `git add -f` to get around it. `README.md` is the only `.md` that
-  goes to git.
+  ones `.gitignore` lets through (`README.md`, `CLAUDE.md`, `CONTRIBUTING.md` and the pull request
+  template). Do not use `git add -f` to get around it.
 - All repository documentation is in English (user decision, 2026-12-19): `README.md` and any
   documentation file that goes to git (CONTRIBUTING, CHANGELOG, SECURITY, etc.). Do not create
   `README.pt-BR.md`. The local notes in `docs/` are English too.
@@ -27,9 +25,11 @@ before relying on them.)
   notice (Zuoya, BOYI, Anthropic; academic project) at the end. It must not link to ignored files.
   Changed a visible feature? Update the README together with the site.
 - Project name: **BetterGMK87** (user decision, 2026-12-19), on screens, on the site, in the README
-  and in the `.exe` metadata. The internal identifiers stay `gmk87-claude` (app binary, the
-  `%APPDATA%\gmk87-claude` folder, the pipe, the hooks marker), because changing them would break
-  the installed hooks and existing data; renaming needs a migration. The CLI stays `gmk87`.
+  and in the `.exe` metadata. Since 2026-12-21 (user decision) the binaries and internal names are
+  `BetterGMK87` too: app `BetterGMK87.exe`, CLI `BetterGMK87-cli.exe`, the `%APPDATA%\BetterGMK87`
+  folder and the pipe. The old name `gmk87-claude` stays only in the compatibility code:
+  `gmk87_proto::data_dir` renames the old folder, `hooks::runs_this_app` recognizes old hooks (shown
+  as outdated, reinstall) and `ipc::old_version_running` refuses to run next to the old app.
 - The project is treated as **academic**, with no affiliation with Zuoya, BOYI or Anthropic. Do not
   use "Claude" as a product name or the Anthropic logo. Mention Claude Code only to say what the
   app works with.
@@ -66,14 +66,13 @@ decision (2026-12-16), because it is private: do not make it public with them in
   the `Transport` trait; `mock.rs` has a simulated keyboard and a capture replay. `via.rs` reads
   keys and macros through `0xFF60` and only knows read commands. `project.rs` talks to the project
   firmware. Writing is refused on firmware above `MAX_WRITABLE_REVISION`.
-- `crates/gmk87-cli` - binary `gmk87` (`list`, `info`, `time`, `show`, `backup`, `upload`). `--sim`
+- `crates/gmk87-cli` - binary `BetterGMK87-cli` (`list`, `info`, `time`, `show`, `backup`, `upload`). `--sim`
   runs without a keyboard; `upload --preview FOLDER` saves the converted frames without sending.
 - `lighting.rs` (proto): lights and key swapping. `video.rs`: video on the screen over the cable
   (firmware v6, not flashed yet; the app uses it in the minigames, and `mock.rs` answers to it).
 - `project_upload.rs`/`frame_codec.rs` (proto) send compressed frames to project firmware v3; the
   app keeps the CRC of the 90 frames in `sent.frames.json` and sends only the different ones.
-- `crates/gmk87-app` - binary `gmk87-claude` (egui GUI; the window is called "BetterGMK87", but
-  the binary and the folders keep the old name because the installed hooks point to them).
+- `crates/gmk87-app` - binary `BetterGMK87` (egui GUI).
   `worker.rs` is the only thread that talks to the keyboard (the interface only sends `Request`
   and receives `Event`).
   Interface language: the i18n key is the English text, and the tables in
@@ -83,7 +82,7 @@ decision (2026-12-16), because it is private: do not make it public with them in
   the counts in the config (PROTOCOL.md §7.1). `screens.rs` has `Layout`/`Target` (where each
   screen starts, `apply`/`locate`), `sent.rs` the copy of the last upload (without it, or if it
   does not match the config read, there are only the two slots), `slot.rs` loads and shrinks
-  images, `library.rs` handles `%APPDATA%\gmk87-claude\library`.
+  images, `library.rs` handles `%APPDATA%\BetterGMK87\library`.
   Pages (menu names in parentheses; `--page` takes the English names `lights`, `keys`, `screens`,
   `hooks`, `extras`, `updates`, `settings`, and may still accept old aliases; English names,
   verify against `crates/gmk87-app/src/main.rs` and `app.rs`): `app.rs` (window, top bar, upload
@@ -95,8 +94,10 @@ decision (2026-12-16), because it is private: do not make it public with them in
   only what changed and reapplies on reconnect. `effects.rs` shows the colors of
   `assets/lights/effects.png`, taken from the firmware by the simulator. `keycodes.rs` has the
   function names.
-  "Sound" effect (`sound.rs`, number `0x60`, app only): reads the peak of the default audio output
-  (`IAudioMeterInformation`, records nothing) and the worker (`drive_frames`) sends one frame per
+  "Sound" effect (`sound.rs`, number `0x60`, app only): five styles (continuous, equalizer, volume
+  bar, pulse, circle) and a sensitivity per layer; silence is completely dark. Reads the peak of the
+  default audio output (`IAudioMeterInformation`) and, only for the equalizer, the samples being
+  played (`spectrum.rs`, WASAPI loopback, analyzed in memory, records nothing), and the worker (`drive_frames`) sends one frame per
   key every 40 ms (70 ms on 2.4G) in per-key color mode. Needs firmware v6 and the app open.
   Frames do not trigger saving to flash.
   Layers (user decision, 2026-12-19, replaced the "one effect at a time" rule): the effect list is
@@ -124,17 +125,19 @@ decision (2026-12-16), because it is private: do not make it public with them in
   Claude Code integration: `ipc.rs` is the named pipe (one instance only; receives
   `event`/`show`), `hooks.rs` installs/removes the hooks in `~/.claude/settings.json` (only ours,
   with backup), `autoswitch.rs` decides when to switch the screen (minimum interval, only the last
-  state counts), `claude.rs` has the states and `%APPDATA%\gmk87-claude\settings.json`, `tray.rs`
-  is the tray icon. The Hooks page is a store (`hooks_page.rs`, cards with the demo screen).
+  state counts), `claude.rs` has the states and `%APPDATA%\BetterGMK87\settings.json`, `tray.rs`
+  is the tray icon. Only one hook is in use at a time (user decision, 2026-12-21): `settings.hook`,
+  `use_hook` installs one and removes the others, `hook_rules` turns off the rules of the rest.
+  The Hooks page is a store (`hooks_page.rs`, cards with the demo screen).
   Spotify hook: `nowplaying.rs` reads the Windows media session (no login) in a thread and sends
   frames to the worker as live video (`Request::LiveFrame`, own palette; firmware v6, cable); the
   minigame has priority and a Claude Code event pauses it for 10 s. Discord: "Coming soon" (needs
-  Discord's local API, with the user's own app). `gmk87-claude event <state>` is what the hooks
+  Discord's local API, with the user's own app). `BetterGMK87 event <state>` is what the hooks
   call.
   Status screen: `statusline.rs` (status line command + installation, chaining the previous status
   line), `status.rs` (usage numbers and the 240×135 drawing), `font.rs` (5×7 font).
   Animations: `mascot.rs` draws the Claude Code pixel mascot in code. Changed the art? Run
-  `target/debug/gmk87-claude.exe export-anim assets/anim` and check
+  `target/debug/BetterGMK87.exe export-anim assets/anim` and check
   `assets/anim/claude-frames.png`.
   The interface font has no arrows (`←`, `→`, `◀`): use `<`, `>` or text.
 
@@ -154,17 +157,17 @@ cargo clippy --all-targets -- -D warnings
 cargo run -p gmk87-cli -- --sim info
 cargo run -p gmk87-cli -- --sim upload --slot0 a.gif --slot1 b.png
 cargo run -p gmk87-app -- --sim --slot0 assets/test/ball40.gif
-target/debug/gmk87-claude.exe event working   # sends a state to the open app
+target/debug/BetterGMK87.exe event working   # sends a state to the open app
 ```
 
 Installing hooks or the status line changes the user's `~/.claude/settings.json`: only with his OK.
-The hooks are already installed and point to `%LOCALAPPDATA%\Programs\gmk87-claude\`, so
-**every command in this session opens the real app** in the background. To test the simulator
+When the hooks are installed (they were not on 2026-12-21), **every command in this session opens the
+real app** in the background. To test the simulator
 without fighting it for the pipe, use `GMK87_PIPE` (applies to the app and to
 `event`/`statusline`):
 
 ```
-$env:GMK87_PIPE='gmk87-test'; target/debug/gmk87-claude.exe --sim
+$env:GMK87_PIPE='gmk87-test'; target/debug/BetterGMK87.exe --sim
 ```
 
 Live mode (`cargo-watch`, installed on 2026-12-18 at the user's request): rebuilds and reopens the
@@ -176,11 +179,11 @@ names in English, verify against `crates/gmk87-app/src/main.rs` and `app.rs`):
 $env:GMK87_PIPE='gmk87-test'; cargo watch -w crates -x 'run -p gmk87-app -- --sim --page lights'
 ```
 
-With it open, `target\debug\gmk87-claude.exe` is in use: tests and clippy run, but a `cargo build`
+With it open, `target\debug\BetterGMK87.exe` is in use: tests and clippy run, but a `cargo build`
 of the app may collide with it.
 
 The simulator writes the upload copy to `sent-sim` and the settings to `settings-sim.json`,
-separate from the real app. Close the `gmk87-claude.exe` in `target` before building (Windows
+separate from the real app. Close the `BetterGMK87.exe` in `target` before building (Windows
 locks an `.exe` in use).
 
 `upload` (and "Upload" in the app) on the real keyboard **erases all stored images**, which cannot
@@ -215,7 +218,7 @@ send commands through the receiver unless the user asks.
 - Rust 2021, stable toolchain, target `x86_64-pc-windows-msvc`.
 - Library errors with `thiserror` (`gmk87_proto::Error`); `anyhow` only in the binaries.
 - Logs with `tracing`. Packets in hex at the `trace` level. The CLI writes to
-  `%APPDATA%\gmk87-claude\logs\`.
+  `%APPDATA%\BetterGMK87\logs\`.
 - Everything is English (see the git rules): code, identifiers, comments, user-facing text, CLI
   `--help`, logs and docs. Portuguese (and Chinese) exist only as selectable interface
   translations in the i18n tables, whose key is the English text.

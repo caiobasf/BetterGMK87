@@ -79,7 +79,7 @@ pub fn colors(l: &Lighting, keys: &[Rgb; LEDS], t: f64) -> [Color32; LEDS] {
         return [scale(l.color); LEDS];
     }
     if l.effect == SOUND {
-        let frame = crate::sound::frame(l.color, l.rainbow);
+        let frame = crate::sound::frame(Default::default(), l.color, l.rainbow);
         return std::array::from_fn(|i| scale(frame[i]));
     }
     if l.effect == WAVE {

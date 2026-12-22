@@ -53,7 +53,7 @@ cargo run -p gmk87-cli -- --sim info
 cargo run -p gmk87-app -- --sim
 ```
 
-Close a running `gmk87-claude.exe` before building: Windows locks an executable that is in use.
+Close a running `BetterGMK87.exe` before building: Windows locks an executable that is in use.
 
 If you have installed the app's Claude Code hooks, your commands may open the installed app. Point your
 test runs to a different pipe so they do not compete with it:
@@ -69,7 +69,7 @@ The simulator keeps its own settings (`settings-sim.json`, `sent-sim`) apart fro
 | Path | What lives there |
 | --- | --- |
 | `crates/gmk87-proto` | Protocol library, no GUI. Every conversation with the keyboard goes through the `Transport` trait, which has a simulated keyboard and a capture replayer. |
-| `crates/gmk87-cli` | The `gmk87` command-line tool. |
+| `crates/gmk87-cli` | The `BetterGMK87-cli` command-line tool. |
 | `crates/gmk87-app` | The egui desktop app. One worker thread is the only code that talks to the keyboard. |
 | `firmware/` | The optional modified firmware: patches, build script, flasher and CPU simulator. |
 | `site/` | The project web page (plain HTML, CSS and JS), published with GitHub Pages. |

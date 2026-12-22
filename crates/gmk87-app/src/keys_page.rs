@@ -161,7 +161,13 @@ impl GmkApp {
                         if self.keys_macros {
                             self.macro_picker(ui, code, &mut choice);
                         } else {
-                            self.functions_list(ui, code, &mut choice);
+                            ui.vertical_centered(|ui| {
+                                let off = code == keycodes::NONE;
+                                let button = egui::Button::new(t("Disable this key"));
+                                if ui.add_enabled(!off, button).clicked() {
+                                    choice = Some(keycodes::NONE);
+                                }
+                            });
                         }
                     }
                 });
@@ -445,36 +451,6 @@ impl GmkApp {
                     self.worker.send(Request::WriteMacros(buffer));
                 }
                 Err(e) => self.keyboard_error = Some(e.to_string()),
-            }
-        }
-    }
-
-    /// The one picked goes to `choice`.
-    fn functions_list(&self, ui: &mut egui::Ui, code: u16, choice: &mut Option<u16>) {
-        ui.add_space(4.0);
-        {
-            for (group, codes) in keycodes::GROUPS {
-                ui.horizontal_top(|ui| {
-                    let layout = egui::Layout::left_to_right(egui::Align::Center);
-                    ui.allocate_ui_with_layout(vec2(150.0, 28.0), layout, |ui| {
-                        ui.set_min_width(150.0);
-                        ui.weak(t(group));
-                    });
-                    ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing = vec2(5.0, 5.0);
-                        ui.spacing_mut().button_padding = vec2(9.0, 4.0);
-                        for &c in codes {
-                            let name = keycodes::long(c);
-                            if ui.selectable_label(code == c, name).clicked() {
-                                *choice = Some(c);
-                            }
-                        }
-                    });
-                });
-            }
-            let off = code == keycodes::NONE;
-            if ui.selectable_label(off, t("Disable this key")).clicked() {
-                *choice = Some(keycodes::NONE);
             }
         }
     }

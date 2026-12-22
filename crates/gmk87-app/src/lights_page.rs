@@ -11,6 +11,7 @@ use crate::gradient::{Direction, MAX_STOPS, PRESETS, WAVE_PRESETS};
 use crate::i18n::t;
 use crate::keyboard_settings::{SavedLight, SideSettings};
 use crate::light_widgets::{self, rgb_to_hsv, Dot, DOT, DOT_GAP};
+use crate::sound::{Mode, SoundSettings};
 use crate::tr;
 use crate::worker::Conn;
 use crate::{board, effects, layers, theme};
@@ -191,7 +192,7 @@ impl GmkApp {
         let selected = self.settings.keyboard.active;
         let layer =
             selected.and_then(|i| Some((i, self.settings.keyboard.animations.get(i)?.clone())));
-        // Without a layer the columns stay, their controls grayed out (on a stand-in layer).
+        // Without a layer the columns stay, empty (the widths come from a stand-in layer).
         let live = layer.is_some();
         let (index, a) = layer.unwrap_or((
             0,
@@ -218,12 +219,6 @@ impl GmkApp {
                 return;
             }
             let h = ui.available_height();
-            let dim = |ui: &mut egui::Ui| {
-                if !live {
-                    ui.disable();
-                    ui.multiply_opacity(0.45);
-                }
-            };
             match spread_after(ui.available_width(), list_width, &rest) {
                 Some(w) => {
                     ui.horizontal_top(|ui| {
@@ -232,13 +227,15 @@ impl GmkApp {
                         });
                         vertical_line(ui, h);
                         column(ui, w[1], h, Some("levels"), |ui| {
-                            dim(ui);
-                            self.layer_levels(ui, &mut b);
+                            if live {
+                                self.layer_levels(ui, &mut b);
+                            }
                         });
                         vertical_line(ui, h);
                         column(ui, w[2], h, Some("color"), |ui| {
-                            dim(ui);
-                            self.layer_color(ui, support, &mut b);
+                            if live {
+                                self.layer_color(ui, support, &mut b);
+                            }
                         });
                         if wave {
                             vertical_line(ui, h);
@@ -252,23 +249,23 @@ impl GmkApp {
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
                             self.layer_list(ui, stackable, support, None);
-                            ui.scope(|ui| {
-                                dim(ui);
+                            ui.add_space(COL_GAP);
+                            hline(ui);
+                            if !live {
+                                return;
+                            }
+                            ui.add_space(COL_GAP);
+                            self.layer_levels(ui, &mut b);
+                            ui.add_space(COL_GAP);
+                            hline(ui);
+                            ui.add_space(COL_GAP);
+                            self.layer_color(ui, support, &mut b);
+                            if wave {
                                 ui.add_space(COL_GAP);
                                 hline(ui);
                                 ui.add_space(COL_GAP);
-                                self.layer_levels(ui, &mut b);
-                                ui.add_space(COL_GAP);
-                                hline(ui);
-                                ui.add_space(COL_GAP);
-                                self.layer_color(ui, support, &mut b);
-                                if wave {
-                                    ui.add_space(COL_GAP);
-                                    hline(ui);
-                                    ui.add_space(COL_GAP);
-                                    direction(ui, &mut b);
-                                }
-                            });
+                                direction(ui, &mut b);
+                            }
                         });
                 }
             }
@@ -600,6 +597,9 @@ impl GmkApp {
         if !matches!(a.effect, PER_KEY | effects::SOUND | effects::SOLID) {
             ui.add_space(10.0);
             theme::steps(ui, t("Speed"), &mut a.speed, 0..=MAX_SPEED);
+        }
+        if a.effect == effects::SOUND {
+            sound_settings(ui, &mut a.sound);
         }
     }
 
@@ -1372,6 +1372,47 @@ fn needs_full(effect: u8) -> bool {
 /// Whether the connection runs per-key mode (or will, once a keyboard connects).
 fn support_allows(support: Support) -> bool {
     !matches!(support, Support::Basic | Support::Config)
+}
+
+fn sound_settings(ui: &mut egui::Ui, s: &mut SoundSettings) {
+    ui.add_space(10.0);
+    theme::eyebrow(ui, t("Sensitivity"));
+    ui.add_space(2.0);
+    ui.scope(|ui| percent_slider(ui, &mut s.sensitivity, 100))
+        .response
+        .on_hover_text(t("Higher: quiet sounds light the keys too. Lower: only loud ones do."));
+    ui.add_space(10.0);
+    theme::eyebrow(ui, t("Style"));
+    ui.add_space(4.0);
+    // Side by side when they fit, so all of them show without scrolling.
+    let gap = ui.spacing().item_spacing.x;
+    let per_row = if ui.available_width() >= 250.0 { 2 } else { 1 };
+    let width = (ui.available_width() - gap * (per_row - 1) as f32) / per_row as f32;
+    for row in Mode::ALL.chunks(per_row) {
+        ui.horizontal(|ui| {
+            for &(mode, name) in row {
+                let tip = match mode {
+                    Mode::Flow => t("Bars start in the middle and run to the sides."),
+                    Mode::Equalizer => {
+                        t("One bar per frequency: bass on the left, treble on the right.")
+                    }
+                    Mode::Volume => {
+                        t("The whole keyboard rises with the volume, left and right apart.")
+                    }
+                    Mode::Pulse => t("Every key lights at once, brighter when it is louder."),
+                    Mode::Circle => t("A circle grows from the middle with the volume."),
+                };
+                let button = egui::Button::selectable(s.mode == mode, t(name));
+                if ui
+                    .add_sized(vec2(width, 28.0), button)
+                    .on_hover_text(tip)
+                    .clicked()
+                {
+                    s.mode = mode;
+                }
+            }
+        });
+    }
 }
 
 fn direction(ui: &mut egui::Ui, a: &mut SavedLight) {

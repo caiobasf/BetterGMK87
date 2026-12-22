@@ -1,4 +1,4 @@
-//! Logging to a file (`%APPDATA%\gmk87-claude\logs\gmk87-claude.log.YYYY-MM-DD`) + terminal.
+//! Logging to a file (`%APPDATA%\BetterGMK87\logs\BetterGMK87.log.YYYY-MM-DD`) + terminal.
 
 use std::path::PathBuf;
 
@@ -10,8 +10,8 @@ use tracing_subscriber::{fmt, Layer};
 
 /// Falls back to `./logs` without `APPDATA`.
 pub fn log_dir() -> PathBuf {
-    std::env::var_os("APPDATA")
-        .map(|d| PathBuf::from(d).join("gmk87-claude").join("logs"))
+    gmk87_proto::data_dir::data_dir()
+        .map(|d| d.join("logs"))
         .unwrap_or_else(|| PathBuf::from("logs"))
 }
 
@@ -30,9 +30,10 @@ pub fn init(verbose: u8) -> Option<WorkerGuard> {
     };
     let only_ours = |level| {
         Targets::new()
+            // The packets, logged by the protocol library.
             .with_target("gmk87", level)
             .with_target("gmk87_proto", level)
-            .with_target("gmk87_claude", level)
+            .with_target("BetterGMK87", level)
     };
 
     let console = fmt::layer()
@@ -45,7 +46,7 @@ pub fn init(verbose: u8) -> Option<WorkerGuard> {
     let dir = log_dir();
     let (file_layer, guard) = match std::fs::create_dir_all(&dir) {
         Ok(()) => {
-            let appender = tracing_appender::rolling::daily(&dir, "gmk87-claude.log");
+            let appender = tracing_appender::rolling::daily(&dir, "BetterGMK87.log");
             let (writer, guard) = tracing_appender::non_blocking(appender);
             let layer = fmt::layer()
                 .with_writer(writer)

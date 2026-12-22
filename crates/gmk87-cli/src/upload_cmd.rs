@@ -1,4 +1,4 @@
-//! `gmk87 upload`: prepares the images before opening the keyboard, then uploads.
+//! `BetterGMK87-cli upload`: prepares the images before opening the keyboard, then uploads.
 
 use std::io::{BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};

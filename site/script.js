@@ -34,11 +34,11 @@ const PT = {
   "feat.switch.t": "Troca na hora",
   "feat.switch.d": "O teclado só conhece dois slots. O BetterGMK87 move os dois pelos quadros gravados, então qualquer tela aparece em cerca de 0,1 s, sem enviar nada.",
   "feat.light.t": "Iluminação",
-  "feat.light.d": "Empilhe efeitos em camadas, cada uma com olho, opacidade e velocidade; a de cima prevalece. Os 18 efeitos com prévia animada, uma onda com degradê nas cores que você quiser e um efeito de som que segue o áudio do computador. Roda de cor com barra de claridade e RGB, cores prontas e guardadas, cor única e por tecla, e o LED lateral.",
+  "feat.light.d": "Empilhe efeitos em camadas, cada uma com olho, opacidade e velocidade; a de cima prevalece. Os 18 efeitos com prévia animada, uma onda com degradê nas cores que você quiser e um efeito de som que segue o áudio do computador, de barras contínuas a um equalizador por frequência. Roda de cor com barra de claridade e RGB, cores prontas e guardadas, cor única e por tecla, e o LED lateral.",
   "feat.keys.t": "Teclas e macros",
   "feat.keys.d": "Troque a função de qualquer tecla e do botão giratório, com e sem Fn, num teclado desenhado como o de verdade. Escreva as 16 macros de texto e salve perfis.",
   "feat.claude.t": "Integração com o Claude Code",
-  "feat.claude.d": "Um clique instala os hooks. Uma tela de status mostra o contexto usado e os limites de 5 horas e 7 dias em barras, no próprio teclado. Um hook do Spotify mostra a música tocando, com a capa e a linha de reprodução.",
+  "feat.claude.d": "Um clique instala os hooks. Uma tela de status mostra o contexto usado e os limites de 5 horas e 7 dias em barras, no próprio teclado. Um hook do Spotify mostra a música tocando, com a capa e a linha de reprodução. Um hook funciona por vez.",
   "feat.clock.t": "Relógios",
   "feat.clock.d": "Mude o visual do relógio do próprio teclado, com paletas e estilos de algarismo novos, e sincronize a hora com o PC.",
   "feat.hotkeys.t": "Atalhos e bandeja",
@@ -359,7 +359,7 @@ function esc(s) {
 }
 
 function hook(state) {
-  line(`<span class="dim">  hook → gmk87-claude event ${state}</span>`);
+  line(`<span class="dim">  hook → BetterGMK87 event ${state}</span>`);
 }
 
 function steps() {

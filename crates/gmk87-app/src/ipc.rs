@@ -1,4 +1,4 @@
-//! Named pipe `\\.\pipe\gmk87-claude-<user>` between the hooks and the running app: one JSON
+//! Named pipe `\\.\pipe\BetterGMK87-<user>` between the hooks and the running app: one JSON
 //! message per connection. It is also the single-instance lock.
 
 use std::io::{self, Write};
@@ -43,7 +43,20 @@ pub fn pipe_name() -> String {
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
         .collect();
-    format!(r"\\.\pipe\gmk87-claude-{user}")
+    format!(r"\\.\pipe\BetterGMK87-{user}")
+}
+
+/// Whether version 0.1.0 or earlier is running: it listens on another pipe, and two apps would
+/// fight for the keyboard.
+pub fn old_version_running() -> bool {
+    if std::env::var_os("GMK87_PIPE").is_some() {
+        return false;
+    }
+    let old = pipe_name().replace("BetterGMK87-", "gmk87-claude-");
+    match std::fs::OpenOptions::new().write(true).open(old) {
+        Ok(_) => true,
+        Err(e) => e.raw_os_error() == Some(231),
+    }
 }
 
 pub fn parse(bytes: &[u8]) -> Result<Message, String> {

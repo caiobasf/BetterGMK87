@@ -50,15 +50,25 @@ pub fn current() -> Language {
 
 /// Cheap; call every frame. Loads the CJK fonts for Chinese.
 pub fn sync(ctx: &eframe::egui::Context, language: Language) {
+    set(language);
+    if language == Language::Zh {
+        crate::theme::load_cjk(ctx);
+    }
+}
+
+/// Only the texts: for what shows outside the window.
+pub fn set(language: Language) {
     let code = match language {
         Language::En => 0,
         Language::Pt => 1,
         Language::Zh => 2,
     };
     CURRENT.store(code, Ordering::Relaxed);
-    if language == Language::Zh {
-        crate::theme::load_cjk(ctx);
-    }
+}
+
+/// [`t`] in every language, for texts saved to a file in the language of the moment.
+pub fn in_all(en: &'static str) -> [&'static str; 3] {
+    map().get(en).map_or([en; 3], |e| [en, e.0, e.1])
 }
 
 /// English → (Portuguese, Chinese).

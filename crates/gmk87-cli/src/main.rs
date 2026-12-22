@@ -1,4 +1,4 @@
-//! `gmk87`: CLI for the GMK87 screen.
+//! `BetterGMK87-cli`: CLI for the GMK87 screen.
 
 mod backup_cmd;
 mod logging;
@@ -18,7 +18,7 @@ use gmk87_proto::{
 
 #[derive(Parser)]
 #[command(
-    name = "gmk87",
+    name = "BetterGMK87-cli",
     version,
     about = "Controls the screen of the Zuoya GMK87 keyboard (USB cable)"
 )]
@@ -67,7 +67,7 @@ fn main() {
     let _log_guard = logging::init(cli.verbose);
 
     if let Err(e) = run(cli) {
-        tracing::error!(target: "gmk87::exit", "{e:#}");
+        tracing::error!(target: "BetterGMK87_cli::exit", "{e:#}");
         eprintln!("error: {e:#}");
         std::process::exit(1);
     }

@@ -4,6 +4,7 @@
 
 pub mod chip;
 pub mod config;
+pub mod data_dir;
 pub mod device;
 pub mod error;
 pub mod firmware_update;

@@ -1,4 +1,4 @@
-//! Local image library in `%APPDATA%\gmk87-claude\library`.
+//! Local image library in `%APPDATA%\BetterGMK87\library`.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -21,11 +21,7 @@ pub struct Library {
 
 impl Library {
     pub fn open() -> Self {
-        Self::at(
-            std::env::var_os("APPDATA")
-                .map(|d| PathBuf::from(d).join("gmk87-claude").join("library"))
-                .unwrap_or_else(|| PathBuf::from("library")),
-        )
+        Self::at(crate::claude::app_dir().join("library"))
     }
 
     pub fn at(dir: PathBuf) -> Self {

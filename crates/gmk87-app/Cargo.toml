@@ -8,7 +8,7 @@ repository.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "gmk87-claude"
+name = "BetterGMK87"
 path = "src/main.rs"
 
 [dependencies]

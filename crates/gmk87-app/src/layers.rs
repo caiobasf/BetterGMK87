@@ -18,7 +18,7 @@ pub fn clock() -> f64 {
 /// One layer alone, with its brightness applied.
 pub fn layer_frame(a: &SavedLight, t: f64) -> [Rgb; LEDS] {
     let full: [Rgb; LEDS] = match a.effect {
-        effects::SOUND => crate::sound::frame(a.color, a.rainbow),
+        effects::SOUND => crate::sound::frame(a.sound, a.color, a.rainbow),
         effects::WAVE => crate::wave::frame(&a.gradient, a.speed, t),
         _ => {
             let light = Lighting {

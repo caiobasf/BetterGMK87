@@ -1,5 +1,5 @@
 # Measures the app's CPU, memory, handles, network and disk use while idle (simulator, no keyboard needed).
-# Usage: tools\measure_usage.ps1 -Exe path\to\gmk87-claude.exe -Out results.json [-UserPid <running app pid>]
+# Usage: tools\measure_usage.ps1 -Exe path\to\BetterGMK87.exe -Out results.json [-UserPid <running app pid>]
 # Scenarios: tray idle, window open on Lighting, tray with Claude Code events, and (optional) a running app.
 param(
     [string]$Exe,

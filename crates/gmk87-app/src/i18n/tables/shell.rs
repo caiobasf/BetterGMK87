@@ -33,7 +33,7 @@ pub const TABLE: &[(&str, &str, &str)] = &[
     ("Keyboard", "Teclado", "键盘"),
     ("App", "App", "应用"),
     // ---- window title bar
-    ("SCREEN · SIMULATED", "SCREEN · SIMULADO", "SCREEN · 模拟"),
+    ("SIMULATED", "SIMULADO", "模拟"),
     ("Close", "Fechar", "关闭"),
     ("Maximize", "Maximizar", "最大化"),
     ("Minimize", "Minimizar", "最小化"),
@@ -172,7 +172,7 @@ pub const TABLE: &[(&str, &str, &str)] = &[
     ("factory (cable)", "de fábrica (cabo)", "出厂（数据线）"),
     ("simulated", "simulado", "模拟"),
     ("none", "nenhum", "无"),
-    ("App: gmk87-claude {version}", "App: gmk87-claude {version}", "应用：gmk87-claude {version}"),
+    ("App: BetterGMK87 {version}", "App: BetterGMK87 {version}", "应用：BetterGMK87 {version}"),
     ("System: {os} {arch}", "Sistema: {os} {arch}", "系统：{os} {arch}"),
     ("Connection: {conn}", "Conexão: {conn}", "连接：{conn}"),
     ("Firmware: {firmware}", "Firmware: {firmware}", "固件：{firmware}"),
@@ -194,6 +194,7 @@ pub const TABLE: &[(&str, &str, &str)] = &[
     // ---- profiles
     ("Per-key color", "Cor por tecla", "单键颜色"),
     ("Profile {n}", "Perfil {n}", "配置方案 {n}"),
+    ("The previous version (gmk87-claude.exe) is still open. Quit it from its tray icon, then open BetterGMK87 again.", "A versão anterior (gmk87-claude.exe) ainda está aberta. Feche-a pelo ícone perto do relógio e abra o BetterGMK87 de novo.", "旧版本（gmk87-claude.exe）仍在运行。请从托盘图标退出它，然后重新打开 BetterGMK87。"),
     ("New profile", "Novo perfil", "新建配置方案"),
     ("Profile name", "Nome do perfil", "配置方案名称"),
     ("New profile from the current settings", "Novo perfil a partir do atual", "用当前设置新建配置方案"),

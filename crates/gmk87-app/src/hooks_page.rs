@@ -1,8 +1,10 @@
-//! "Hooks" page: a store of automatic actions, in rows by kind.
+//! "Hooks" page: a store of automatic actions, in rows by kind. Only one is in use at a time:
+//! adding another replaces it.
 
 use std::path::PathBuf;
 
 use eframe::egui::{self, Color32, Vec2};
+use serde::{Deserialize, Serialize};
 
 use crate::app::{green, orange, red, texture, GmkApp, Message};
 use crate::claude::{
@@ -13,7 +15,8 @@ use crate::tr;
 use crate::worker::Request;
 use crate::{hooks, statusline};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum HookKind {
     /// Switches the screen as Claude Code works, via its hooks in `~/.claude/settings.json`.
     Claude,
@@ -44,9 +47,19 @@ impl HookKind {
         }
     }
 
+    /// The ones that exist. The first wins when an old version left several installed.
+    const AVAILABLE: [Self; 3] = [Self::Claude, Self::Status, Self::Spotify];
+
     fn coming(self) -> bool {
         self == Self::Discord
     }
+}
+
+/// The hook in use: the chosen one while it is installed, else any installed one.
+fn in_use(chosen: Option<HookKind>, installed: impl Fn(HookKind) -> bool) -> Option<HookKind> {
+    chosen
+        .filter(|&k| installed(k))
+        .or_else(|| HookKind::AVAILABLE.into_iter().find(|&k| installed(k)))
 }
 
 const STORE: [(&str, &[HookKind]); 5] = [
@@ -127,7 +140,7 @@ impl HookDemos {
 }
 
 impl GmkApp {
-    /// Installed hooks first; a card's settings slide up over the page.
+    /// The hook in use first; a card's settings slide up over the page.
     pub fn hooks_page(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let page = ui.available_rect_before_wrap();
         let open = ctx.animate_bool_with_time(
@@ -143,12 +156,8 @@ impl GmkApp {
                 .id_salt("hooks_store")
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    let installed: Vec<HookKind> = STORE
-                        .iter()
-                        .flat_map(|(_, kinds)| kinds.iter().copied())
-                        .filter(|&k| self.hook_installed(k))
-                        .collect();
-                    self.hook_row(ui, t("Installed hooks"), &installed, t("No hooks installed"));
+                    let used: Vec<HookKind> = self.settings.hook.into_iter().collect();
+                    self.hook_row(ui, t("Hook in use"), &used, t("No hook in use"));
                     for (title, kinds) in STORE {
                         self.hook_row(ui, t(title), kinds, t("Coming soon"));
                     }
@@ -196,17 +205,17 @@ impl GmkApp {
         ui.add_space(22.0);
     }
 
-    /// "Add" installs the hook and opens its settings; "Installed" opens them on click.
+    /// The button installs the hook and opens its settings; the card in use opens them on click.
     fn hook_card(&mut self, ui: &mut egui::Ui, kind: HookKind) {
-        let installed = self.hook_installed(kind);
+        let used = self.settings.hook == Some(kind);
         let coming = kind.coming();
-        let sense = if coming {
-            egui::Sense::hover()
-        } else {
+        let sense = if used {
             egui::Sense::click()
+        } else {
+            egui::Sense::hover()
         };
         let (rect, response) = ui.allocate_exact_size(CARD, sense);
-        let hovered = response.hovered() && !coming;
+        let hovered = response.hovered() && used;
         let time = self.clock.elapsed().as_secs_f64();
         let demo_tex = self.hook_demos.as_mut().map(|d| d.frame(kind, time).id());
         let p = ui.painter();
@@ -254,13 +263,13 @@ impl GmkApp {
                 egui::FontId::proportional(13.5),
                 crate::theme::muted(),
             );
-        } else if installed {
+        } else if used {
             let at = button.left_center();
             p.circle_filled(at + Vec2::new(5.0, 0.0), 3.5, green());
             p.text(
                 at + Vec2::new(14.0, 0.0),
                 egui::Align2::LEFT_CENTER,
-                t("Installed"),
+                t("In use"),
                 egui::FontId::proportional(13.5),
                 crate::theme::text(),
             );
@@ -271,38 +280,94 @@ impl GmkApp {
                 self.open_hook(kind);
             }
         } else {
-            if ui
-                .put(button, crate::theme::primary(t("Add")))
-                .clicked()
-            {
-                self.install_hook(kind);
-                self.open_hook(kind);
+            let other = self.settings.hook;
+            let text = if other.is_some() {
+                t("Use this one")
+            } else {
+                t("Add")
+            };
+            // `place` leaves the row's cursor alone; `put` would draw the next card over this one.
+            let mut add = ui.place(button, crate::theme::primary(text));
+            if let Some(other) = other {
+                add = add.on_hover_text(tr!(
+                    "Replaces {name}: only one hook runs at a time.",
+                    name = other.name()
+                ));
             }
-            if response
-                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .clicked()
-            {
+            if add.clicked() && self.use_hook(kind) {
                 self.open_hook(kind);
             }
         }
     }
 
-    fn install_hook(&mut self, kind: HookKind) {
+    /// Installs or removes one hook. Returns whether it worked (`message` tells why not).
+    fn change_hook(&mut self, kind: HookKind, install: bool) -> bool {
         match kind {
-            HookKind::Claude => self.change_hooks(true),
-            HookKind::Status => self.change_statusline(true),
-            HookKind::Spotify => self.set_spotify(true),
-            HookKind::Discord => {}
+            HookKind::Claude => self.change_hooks(install),
+            HookKind::Status => self.change_statusline(install),
+            HookKind::Spotify => {
+                self.set_spotify(install);
+                true
+            }
+            HookKind::Discord => false,
+        }
+    }
+
+    /// Installs `kind` and takes out the others. If it does not install, nothing else changes.
+    fn use_hook(&mut self, kind: HookKind) -> bool {
+        self.message = None;
+        if !self.change_hook(kind, true) {
+            return false;
+        }
+        let installed = self.message.take();
+        self.settings.hook = Some(kind);
+        let mut removed = true;
+        for other in HookKind::AVAILABLE {
+            if other != kind && self.hook_installed(other) {
+                removed &= self.change_hook(other, false);
+            }
+        }
+        if removed {
+            self.message = installed;
+        }
+        self.save_settings();
+        true
+    }
+
+    /// Takes out the hook in use, from its settings.
+    fn drop_hook(&mut self, kind: HookKind) {
+        if self.change_hook(kind, false) {
+            self.hook_open = None;
+        }
+    }
+
+    /// Keeps `settings.hook` in step with what is installed, and tells the worker.
+    fn settle_hook(&mut self) {
+        let used = in_use(self.settings.hook, |k| self.hook_installed(k));
+        if self.settings.spotify && used.is_some_and(|k| k != HookKind::Spotify) {
+            // Left on by a version that allowed several.
+            self.settings.spotify = false;
+            self.spotify
+                .enabled
+                .store(false, std::sync::atomic::Ordering::Relaxed);
+        }
+        if used != self.settings.hook {
+            self.settings.hook = used;
+            self.save_settings();
         }
     }
 
     /// Lives only in the app's settings, not in Claude Code's.
     fn set_spotify(&mut self, on: bool) {
         self.settings.spotify = on;
+        if on {
+            self.settings.hook = Some(HookKind::Spotify);
+        }
         self.spotify
             .enabled
             .store(on, std::sync::atomic::Ordering::Relaxed);
         self.save_settings();
+        self.settle_hook();
     }
 
     fn spotify_panel(&mut self, ui: &mut egui::Ui) {
@@ -336,13 +401,8 @@ impl GmkApp {
         }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            if self.settings.spotify {
-                if ui.button(t("Remove")).clicked() {
-                    self.set_spotify(false);
-                    self.hook_open = None;
-                }
-            } else if ui.add(crate::theme::primary(t("Add"))).clicked() {
-                self.set_spotify(true);
+            if ui.button(t("Remove")).clicked() {
+                self.drop_hook(HookKind::Spotify);
             }
         });
     }
@@ -509,7 +569,7 @@ impl GmkApp {
                 .add_enabled(present, egui::Button::new(t("Remove")))
                 .clicked()
             {
-                self.change_hooks(false);
+                self.drop_hook(HookKind::Claude);
             }
             if ui
                 .button(t("Check"))
@@ -570,7 +630,7 @@ impl GmkApp {
                 .add_enabled(ours, egui::Button::new(t("Remove")))
                 .clicked()
             {
-                self.change_statusline(false);
+                self.drop_hook(HookKind::Status);
             }
         });
 
@@ -580,7 +640,7 @@ impl GmkApp {
             t("Keep a status screen on the keyboard"),
         )
         .on_hover_text(t(
-            "When Claude finishes a task, the app generates the status image and sends everything again: the other screens as in the last send, plus the status one (1 frame). It only sends if the numbers changed and the interval has passed.",
+            "When the numbers change, the app generates the status image and sends everything again: the other screens as in the last send, plus the status one (1 frame). It only sends once the interval has passed.",
         ));
         ui.add_enabled_ui(s.status_enabled, |ui| {
             ui.horizontal(|ui| {
@@ -634,7 +694,7 @@ impl GmkApp {
         }
     }
 
-    fn change_statusline(&mut self, install: bool) {
+    fn change_statusline(&mut self, install: bool) -> bool {
         let result = (|| -> std::io::Result<()> {
             if install {
                 statusline::install_file(&std::env::current_exe()?)
@@ -642,6 +702,7 @@ impl GmkApp {
                 statusline::remove_file()
             }
         })();
+        let ok = result.is_ok();
         self.message = Some(match result {
             Ok(()) => {
                 tracing::info!(install, "Claude Code status line");
@@ -662,6 +723,7 @@ impl GmkApp {
             },
         });
         self.refresh_hooks_status();
+        ok
     }
 
     pub fn refresh_hooks_status(&mut self) {
@@ -674,9 +736,10 @@ impl GmkApp {
             let settings = hooks::read(&path).map_err(|e| e.to_string())?;
             Ok(hooks::status(&settings, &exe))
         })();
+        self.settle_hook();
     }
 
-    fn change_hooks(&mut self, install: bool) {
+    fn change_hooks(&mut self, install: bool) -> bool {
         let result = (|| -> Result<PathBuf, String> {
             let path = hooks::settings_path().ok_or(t("unknown user folder"))?;
             let exe = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -689,6 +752,7 @@ impl GmkApp {
             hooks::write(&path, &settings).map_err(|e| e.to_string())?;
             Ok(path)
         })();
+        let ok = result.is_ok();
         self.message = Some(match result {
             Ok(path) => {
                 tracing::info!(install, path = %path.display(), "Claude Code hooks");
@@ -713,6 +777,7 @@ impl GmkApp {
             },
         });
         self.refresh_hooks_status();
+        ok
     }
 
     fn add_mascot(&mut self, ctx: &egui::Context) {
@@ -801,4 +866,21 @@ fn discord_demo() -> image::RgbImage {
     }
     crate::font::draw_text(&mut img, 194, 60, "+2", 2, Rgb([200, 200, 200]));
     img
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_one_hook_is_in_use() {
+        use HookKind::{Claude, Spotify, Status};
+        assert_eq!(in_use(None, |_| false), None);
+        assert_eq!(in_use(Some(Status), |_| true), Some(Status));
+        // Several left by an old version, none chosen yet.
+        assert_eq!(in_use(None, |k| k != Claude), Some(Status));
+        // Removed outside the app.
+        assert_eq!(in_use(Some(Claude), |k| k == Spotify), Some(Spotify));
+        assert_eq!(in_use(Some(Claude), |_| false), None);
+    }
 }

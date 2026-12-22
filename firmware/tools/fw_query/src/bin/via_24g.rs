@@ -3,7 +3,7 @@
 //! Stops at the first missing response, without retrying.
 //!
 //! With no argument, it only lists the interfaces. `--send` measures the timing; `--keys` reads
-//! the 4 layers and prints them in hex, one per line (same format as `gmk87 backup`).
+//! the 4 layers and prints them in hex, one per line (same format as `BetterGMK87-cli backup`).
 
 use std::time::{Duration, Instant};
 

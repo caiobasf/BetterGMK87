@@ -1,4 +1,4 @@
-﻿//! `gmk87-claude export-board FOLDER`: renders the drawn keyboard to PNG, black and white.
+﻿//! `BetterGMK87 export-board FOLDER`: renders the drawn keyboard to PNG, black and white.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

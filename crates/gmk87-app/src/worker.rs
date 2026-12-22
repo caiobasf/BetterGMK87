@@ -228,7 +228,7 @@ pub fn spawn(
         Backend::Hid
     };
     let status_last = last_status_upload(&sent_dir);
-    let (claude, keyboard) = (settings.claude.clone(), settings.keyboard.clone());
+    let (claude, keyboard) = (settings.hook_rules(), settings.keyboard.clone());
     let device = settings.device.map(DeviceId::from);
     thread::Builder::new()
         .name("gmk87-keyboard".into())
@@ -917,8 +917,12 @@ impl Worker {
     }
 
     fn on_claude(&mut self, state: ClaudeState, hook: Option<String>) {
-        // The live screen steps aside for a while, so the screen for this state shows.
-        if self.video_owner == VideoOwner::Live && self.game_frame.is_some() {
+        // The live screen steps aside for a while, so the screen for this state shows. Not when
+        // these rules are off: then the live screen is the hook in use.
+        if self.auto.settings().enabled
+            && self.video_owner == VideoOwner::Live
+            && self.game_frame.is_some()
+        {
             self.end_game();
             self.live_hold = Some(Instant::now() + LIVE_HOLD);
         }
@@ -980,6 +984,11 @@ impl Worker {
         debug!(?usage, "status line numbers");
         self.usage = Some(usage.clone());
         self.emit(Event::Usage(usage));
+        // With the status screen as the hook in use, no "task finished" event arrives: the new
+        // numbers are the cue (the interval still holds).
+        if !self.auto.settings().enabled {
+            self.refresh_status(false);
+        }
     }
 
     /// Resends the last upload with the status screen; without `force`, only when due.

@@ -1,7 +1,7 @@
 <h1 align="center">BetterGMK87</h1>
 
 <p align="center">
-  <b>RGB, keys, macros and a 240×135 screen for the Zuoya GMK87, in one portable Rust app.</b>
+  <img alt="BetterGMK87: you choose how you personalize it. A black and a white GMK87 over a rainbow stripe." src="assets/banner.webp" width="830">
 </p>
 
 <p align="center">
@@ -59,7 +59,8 @@ before flashing anything.
   so any screen shows up in about 0.1 s without re-uploading anything.
 - **Lighting.** Effects stack as layers (each with its own visibility, opacity, brightness and speed;
   the top layer wins). Live animated previews of the effects, a gradient wave with colors of your
-  choice, a sound effect that follows your computer's audio output, per-key colors and the side LED.
+  choice, a sound effect that follows your computer's audio output (continuous bars, frequency equalizer,
+  volume bar, pulse or circle, with adjustable sensitivity), per-key colors and the side LED.
 - **Keys and macros.** Remap any key and the knob, with and without Fn, on a keyboard drawn like the real
   one. Write the 16 text macros and save profiles.
 - **Clocks.** Restyle the keyboard's clock with new palettes and digit styles, and sync its time with the PC.
@@ -81,7 +82,7 @@ sound effect and wireless screen switching). The app tells you when one is not a
 
 |  | Software (`crates/`) | Modified firmware (`firmware/`) |
 | --- | --- | --- |
-| What it is | Desktop app `gmk87-claude.exe` and CLI `gmk87.exe` | Patches and tools to build an image from the official firmware |
+| What it is | Desktop app `BetterGMK87.exe` and CLI `BetterGMK87-cli.exe` | Patches and tools to build an image from the official firmware |
 | Runs on | Your Windows PC | The keyboard's own chip |
 | Needs the other one? | No, it works with the stock firmware | Works with or without the app |
 | Risk | Low (see [Safety notes](#safety-notes)) | **High: a bad flash can brick the keyboard** |
@@ -116,7 +117,7 @@ cargo build --release
 Try it without a keyboard first:
 
 ```
-target\release\gmk87-claude.exe --sim
+target\release\BetterGMK87.exe --sim
 ```
 
 The C runtime is linked statically, so the `.exe` runs without installing anything else.
@@ -132,7 +133,8 @@ The window has these pages:
 - **Macros.** Write the 16 text macros.
 - **Profiles.** Save and switch complete keyboard setups.
 - **Screen.** Screens, clocks and shortcuts. Add your images, arrange them and press *Send*.
-- **Hooks.** A small store of integrations. Today: Claude Code and Spotify.
+- **Hooks.** A small store of integrations. Today: Claude Code and Spotify. One is in use at a time;
+  adding another replaces it.
 - **Extras.** Key tester, typing test and the GMblocK minigame.
 - **Updates.** The firmware on the keyboard, the project firmware wizard, and a notice when a newer
   app release exists.
@@ -142,7 +144,8 @@ The window has these pages:
 Important: **sending images erases every image stored on the keyboard**, and the keyboard cannot read
 them back. Keep your source files. Changing which screen is shown does not upload anything and is safe.
 
-Settings, the image library and logs live in `%APPDATA%\gmk87-claude\`. Everything else the app does
+Settings, the image library and logs live in `%APPDATA%\BetterGMK87\` (the folder of version 0.1.0,
+`gmk87-claude`, is renamed on the first start). Everything else the app does
 is read, modify, then write: bytes it does not know about are kept as they were.
 
 ## Updates and versions
@@ -190,20 +193,20 @@ How to read it:
 - Not measured: the sound-reactive lighting effect, the minigame and the Spotify screen. They send
   frames to the keyboard continuously and use more CPU while they run.
 
-To measure it yourself, run `tools\measure_usage.ps1 -Exe path\to\gmk87-claude.exe -Out results.json`.
+To measure it yourself, run `tools\measure_usage.ps1 -Exe path\to\BetterGMK87.exe -Out results.json`.
 
 ## Command-line tool
 
-`gmk87.exe` is a small tool for testing and scripting. Add `--sim` to any command to use the simulator.
+`BetterGMK87-cli.exe` is a small tool for testing and scripting. Add `--sim` to any command to use the simulator.
 
 ```
-gmk87 list                      list the manufacturer's HID interfaces (opens none)
-gmk87 info                      read and show the keyboard state (read-only)
-gmk87 time                      set the keyboard clock from the PC
-gmk87 show 0|1|2                0 = clock, 1 = slot 0, 2 = slot 1
-gmk87 backup FOLDER             save config, keys and macros to a new folder (read-only)
-gmk87 upload --slot0 a.gif --slot1 b.png    send images (erases what is stored)
-gmk87 upload --preview FOLDER ...           save the converted frames without sending
+BetterGMK87-cli list                      list the manufacturer's HID interfaces (opens none)
+BetterGMK87-cli info                      read and show the keyboard state (read-only)
+BetterGMK87-cli time                      set the keyboard clock from the PC
+BetterGMK87-cli show 0|1|2                0 = clock, 1 = slot 0, 2 = slot 1
+BetterGMK87-cli backup FOLDER             save config, keys and macros to a new folder (read-only)
+BetterGMK87-cli upload --slot0 a.gif --slot1 b.png    send images (erases what is stored)
+BetterGMK87-cli upload --preview FOLDER ...           save the converted frames without sending
 ```
 
 The app binary also has a few commands used by the integrations: `event`, `hooks` and `statusline`.
@@ -212,11 +215,15 @@ The app binary also has a few commands used by the integrations: `event`, `hooks
 
 On the **Hooks** page, one click installs hooks into your `~/.claude/settings.json`. Only the
 entries the app owns are touched, and a backup is made first. The hooks call
-`gmk87-claude event working|waiting|idle`, which sends the state to the running app over a local named
-pipe. A separate switch installs the status line that feeds the usage screen, chaining any status line
-you already have.
+`BetterGMK87 event working|waiting|idle`, which sends the state to the running app over a local named
+pipe. The status screen is a separate hook: it installs the status line that feeds the usage numbers,
+chaining any status line you already have. Only one hook is in use at a time, so adding one removes the
+other.
 
 Nothing is installed without you pressing the button, and you can remove it the same way.
+
+Coming from version 0.1.0? The executable was called `gmk87-claude.exe`: open the hook's settings and
+press *Reinstall* so the commands point to `BetterGMK87.exe`.
 
 ## Modified firmware
 
@@ -260,7 +267,7 @@ The header of `firmware/patches/build_image.py` explains how to build an image, 
 ```
 crates/gmk87-proto   keyboard protocol library, no GUI (everything goes through a Transport trait,
                      with a simulated keyboard and a capture replayer for tests)
-crates/gmk87-cli     the gmk87 command-line tool
+crates/gmk87-cli     the BetterGMK87-cli command-line tool
 crates/gmk87-app     the desktop app (egui): a single worker thread talks to the keyboard
 firmware/            the modified firmware: patches, flasher, simulator, version list
 assets/              icons and test images

@@ -1,8 +1,8 @@
 """Generates the app icon (original art: a keyboard with a small screen showing a hammer).
 
 Uses only the standard library. Output, in this folder:
-  gmk87-claude.ico  (16, 24, 32, 48, 64, 128, 256 px, PNG images inside the ICO)
-  gmk87-claude.png  (256 px, used as the window icon)
+  BetterGMK87.ico  (16, 24, 32, 48, 64, 128, 256 px, PNG images inside the ICO)
+  BetterGMK87.png  (256 px, used as the window icon)
 
 Usage: python make_icon.py
 """
@@ -132,8 +132,8 @@ def ico_bytes(pngs):
 
 def main():
     pngs = [(s, png_bytes(at_size(s))) for s in SIZES]
-    (HERE / "gmk87-claude.ico").write_bytes(ico_bytes(pngs))
-    (HERE / "gmk87-claude.png").write_bytes(dict(pngs)[256])
+    (HERE / "BetterGMK87.ico").write_bytes(ico_bytes(pngs))
+    (HERE / "BetterGMK87.png").write_bytes(dict(pngs)[256])
     for s, data in pngs:
         print(f"{s:>3} px: {len(data)} bytes")
 

@@ -64,5 +64,5 @@ body:
     id: logs
     attributes:
       label: Log lines
-      description: From `%APPDATA%\gmk87-claude\logs\`. Remove anything private.
+      description: From `%APPDATA%\BetterGMK87\logs\`. Remove anything private.
       render: text

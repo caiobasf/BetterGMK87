@@ -6,9 +6,10 @@ backup/
 # Local Claude Code settings
 .claude/settings.local.json
 __pycache__/
-# Local docs: only the community files below go into git (CLAUDE.md stays on this computer)
+# Local docs: only the files below go into git
 docs/
 *.md
 !/README.md
+!/CLAUDE.md
 !/CONTRIBUTING.md
 !/.github/PULL_REQUEST_TEMPLATE.md

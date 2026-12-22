@@ -1,5 +1,5 @@
 //! Installs and removes the Claude Code hooks in `~/.claude/settings.json`, touching only our
-//! own entries (commands calling `gmk87-claude ... event`).
+//! own entries (commands calling `BetterGMK87.exe event`).
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -8,8 +8,12 @@ use serde_json::{json, Map, Value};
 
 use crate::claude::ClaudeState;
 
-/// What identifies one of our hooks inside the command.
-const MARKER: &str = "gmk87-claude";
+/// Whether a command runs this app, under its current or its old name (`gmk87-claude.exe`, up to
+/// 0.1.0). The extension keeps a folder called BetterGMK87 from matching.
+pub fn runs_this_app(command: &str) -> bool {
+    let command = command.to_ascii_lowercase();
+    command.contains("bettergmk87.exe") || command.contains("gmk87-claude")
+}
 
 /// (Claude Code event, matcher, state sent).
 pub const HOOKS: &[(&str, Option<&str>, ClaudeState)] = &[
@@ -52,7 +56,7 @@ fn is_ours(handler: &Value) -> bool {
     handler
         .get("command")
         .and_then(Value::as_str)
-        .is_some_and(|c| c.contains(MARKER) && c.contains(" event "))
+        .is_some_and(|c| runs_this_app(c) && c.contains(" event "))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -195,21 +199,21 @@ mod tests {
     use super::*;
 
     fn exe() -> PathBuf {
-        PathBuf::from(r"C:\Apps\gmk87\gmk87-claude.exe")
+        PathBuf::from(r"C:\Apps\gmk87\BetterGMK87.exe")
     }
 
     #[test]
     fn command_uses_forward_slashes_and_quotes_only_with_spaces() {
         assert_eq!(
             command_for(&exe(), ClaudeState::Waiting),
-            "C:/Apps/gmk87/gmk87-claude.exe event waiting"
+            "C:/Apps/gmk87/BetterGMK87.exe event waiting"
         );
         assert_eq!(
             command_for(
-                Path::new(r"C:\Program Files\gmk87-claude.exe"),
+                Path::new(r"C:\Program Files\BetterGMK87.exe"),
                 ClaudeState::Idle
             ),
-            "\"C:/Program Files/gmk87-claude.exe\" event idle"
+            "\"C:/Program Files/BetterGMK87.exe\" event idle"
         );
     }
 
@@ -238,7 +242,7 @@ mod tests {
         assert_eq!(notif[0]["matcher"], "permission_prompt");
         assert_eq!(
             notif[0]["hooks"][0]["command"],
-            "C:/Apps/gmk87/gmk87-claude.exe event waiting"
+            "C:/Apps/gmk87/BetterGMK87.exe event waiting"
         );
 
         // Installing again does not duplicate.
@@ -247,7 +251,7 @@ mod tests {
 
         // Different path: outdated until reinstalled.
         assert_eq!(
-            status(&s, Path::new(r"D:\other\gmk87-claude.exe")),
+            status(&s, Path::new(r"D:\other\BetterGMK87.exe")),
             Status::Outdated
         );
 
@@ -261,6 +265,19 @@ mod tests {
                 "statusLine": {"type": "command", "command": "x"}
             })
         );
+    }
+
+    #[test]
+    fn hooks_from_the_old_executable_are_recognized_and_replaced() {
+        let old = Path::new(r"C:\Apps\gmk87\gmk87-claude.exe");
+        let mut s = json!({});
+        install(&mut s, old).unwrap();
+        assert_eq!(status(&s, &exe()), Status::Outdated);
+        install(&mut s, &exe()).unwrap();
+        assert_eq!(status(&s, &exe()), Status::Installed);
+        assert!(!s.to_string().contains("gmk87-claude"));
+        // Another program that only lives in a folder with the app's name.
+        assert!(!runs_this_app("C:/src/BetterGMK87/notify.exe event done"));
     }
 
     #[test]

@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::hooks_page::HookKind;
 use crate::i18n::t;
 use crate::keyboard_settings::KeyboardSettings;
 use crate::screens::{Layout, Target};
@@ -198,6 +199,10 @@ pub struct AppSettings {
     /// `profile` is the last one applied or saved.
     pub profiles: Vec<crate::profiles_page::Profile>,
     pub profile: Option<String>,
+    /// Old files did not tell the names given by the app from the user's own.
+    pub profile_names_ready: bool,
+    /// The hook in use: only one drives the keyboard at a time.
+    pub hook: Option<HookKind>,
     pub typing: crate::typing::TypingSettings,
     pub board_color: crate::board::BoardColor,
     pub sidebar_collapsed: bool,
@@ -242,6 +247,8 @@ impl Default for AppSettings {
             language: crate::i18n::Language::default(),
             profiles: Vec::new(),
             profile: None,
+            profile_names_ready: false,
+            hook: None,
             claude: ClaudeSettings::default(),
             shortcuts: vec![Shortcut::default()],
             sidebar_collapsed: false,
@@ -258,9 +265,7 @@ impl Default for AppSettings {
 }
 
 pub fn app_dir() -> PathBuf {
-    std::env::var_os("APPDATA")
-        .map(|d| PathBuf::from(d).join("gmk87-claude"))
-        .unwrap_or_else(|| PathBuf::from("."))
+    gmk87_proto::data_dir::data_dir().unwrap_or_else(|| PathBuf::from("."))
 }
 
 impl AppSettings {
@@ -292,8 +297,17 @@ impl AppSettings {
         for p in &mut self.profiles {
             p.keyboard.migrate_layers();
         }
+        self.mark_default_names();
         self.keyboard.ensure_animations();
         self
+    }
+
+    /// The Claude Code rules in force: the ones of a hook that is not in use are off.
+    pub fn hook_rules(&self) -> ClaudeSettings {
+        let mut rules = self.claude.clone();
+        rules.enabled &= self.hook.is_none_or(|h| h == HookKind::Claude);
+        rules.status_enabled &= self.hook.is_none_or(|h| h == HookKind::Status);
+        rules
     }
 
     pub fn save(&self) -> std::io::Result<()> {
@@ -345,6 +359,21 @@ mod tests {
         let old = old.settled();
         let visible: Vec<bool> = old.keyboard.animations.iter().map(|a| a.visible).collect();
         assert_eq!(visible, [false, true]);
+    }
+
+    #[test]
+    fn only_the_rules_of_the_hook_in_use_apply() {
+        let mut s = AppSettings::default();
+        s.claude.status_enabled = true;
+        let on = |s: &AppSettings| (s.hook_rules().enabled, s.hook_rules().status_enabled);
+        assert_eq!(on(&s), (true, true), "no hook chosen: nothing is blocked");
+        s.hook = Some(HookKind::Claude);
+        assert_eq!(on(&s), (true, false));
+        s.hook = Some(HookKind::Status);
+        assert_eq!(on(&s), (false, true));
+        s.hook = Some(HookKind::Spotify);
+        assert_eq!(on(&s), (false, false));
+        assert!(s.claude.enabled, "the user's choices are kept");
     }
 
     #[test]

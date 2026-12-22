@@ -39,10 +39,14 @@ impl Port for Cable {
 /// The app talks to the keyboard over another interface and could interfere.
 fn app_open() -> Result<bool, String> {
     let s = std::process::Command::new("tasklist")
-        .args(["/fi", "imagename eq gmk87-claude.exe", "/fo", "csv", "/nh"])
+        .args(["/fo", "csv", "/nh"])
         .output()
         .map_err(|e| format!("could not check whether the app is open: {e}"))?;
-    Ok(String::from_utf8_lossy(&s.stdout).contains("gmk87-claude"))
+    let running = String::from_utf8_lossy(&s.stdout).to_lowercase();
+    // The second name is the app up to 0.1.0.
+    Ok(["bettergmk87.exe", "gmk87-claude.exe"]
+        .iter()
+        .any(|name| running.contains(name)))
 }
 
 fn run() -> Result<(), String> {

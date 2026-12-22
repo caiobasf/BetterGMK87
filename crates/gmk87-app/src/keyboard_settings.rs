@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::effects;
 use crate::gradient::Gradient;
+use crate::sound::SoundSettings;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Remap {
@@ -74,6 +75,8 @@ pub struct SavedLight {
     /// 0-100, how much of the layers below shows through (a firmware-run layer is dimmed).
     pub opacity: u8,
     pub gradient: Gradient,
+    /// Sound effect only.
+    pub sound: SoundSettings,
 }
 
 impl Default for SavedLight {
@@ -89,6 +92,7 @@ impl Default for SavedLight {
             visible: true,
             opacity: 100,
             gradient: Gradient::wave_default(),
+            sound: SoundSettings::default(),
         }
     }
 }

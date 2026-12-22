@@ -1,5 +1,5 @@
 //! Status screen: Claude Code context and usage limits as a 240×135 image. The numbers come from
-//! the status line (`gmk87-claude statusline`) through the pipe.
+//! the status line (`BetterGMK87 statusline`) through the pipe.
 
 use chrono::{DateTime, Local, TimeZone};
 use image::{Rgb, RgbImage};

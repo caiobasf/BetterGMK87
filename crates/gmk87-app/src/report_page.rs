@@ -30,7 +30,7 @@ impl GmkApp {
         );
         [
             tr!(
-                "App: gmk87-claude {version}",
+                "App: BetterGMK87 {version}",
                 version = env!("CARGO_PKG_VERSION")
             ),
             tr!(

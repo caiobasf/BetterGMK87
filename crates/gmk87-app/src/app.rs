@@ -207,6 +207,8 @@ pub struct GmkApp {
     pub report_text: String,
     /// "Profiles" page: name of the new one, which one is being renamed and the last notice.
     pub profile_name: String,
+    /// Language the default profile names are written in.
+    named_in: Option<crate::i18n::Language>,
     pub profile_rename: Option<usize>,
     pub profile_rename_text: String,
     pub profile_note: Option<Message>,
@@ -347,6 +349,7 @@ impl GmkApp {
             edge: None,
             report_text: String::new(),
             profile_name: String::new(),
+            named_in: None,
             profile_rename: None,
             profile_rename_text: String::new(),
             profile_note: None,
@@ -487,7 +490,7 @@ impl GmkApp {
             });
         }
         self.worker
-            .send(Request::ClaudeSettings(self.settings.claude.clone()));
+            .send(Request::ClaudeSettings(self.settings.hook_rules()));
     }
 
     pub fn keyboard_ready(&self) -> bool {
@@ -834,14 +837,14 @@ impl GmkApp {
         let name = p.text(
             egui::pos2(rect.left() + 52.0, rect.center().y),
             egui::Align2::LEFT_CENTER,
-            "GMK87",
+            "BetterGMK87",
             theme::legend(17.0),
             theme::text(),
         );
         let tag = if self.conn == Conn::Simulated {
-            t("SCREEN · SIMULATED")
+            t("SIMULATED")
         } else {
-            "SCREEN"
+            ""
         };
         p.text(
             egui::pos2(name.right() + 7.0, rect.center().y + 1.0),
@@ -1805,6 +1808,10 @@ impl eframe::App for GmkApp {
         let ctx = ui.ctx().clone();
         theme::sync(&ctx, self.settings.appearance);
         crate::i18n::sync(&ctx, self.settings.language);
+        if self.named_in != Some(self.settings.language) {
+            self.named_in = Some(self.settings.language);
+            self.translate_profile_names();
+        }
         if let Some(tray) = &mut self.tray {
             tray.sync_language();
         }

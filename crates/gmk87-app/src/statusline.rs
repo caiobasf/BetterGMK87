@@ -1,4 +1,4 @@
-//! `gmk87-claude statusline`: the Claude Code status line command. Forwards the usage numbers
+//! `BetterGMK87 statusline`: the Claude Code status line command. Forwards the usage numbers
 //! to the app and chains the user's previous status line.
 
 use std::io::{self, Read, Write};
@@ -34,7 +34,7 @@ fn is_ours(status_line: &Value) -> bool {
     status_line
         .get("command")
         .and_then(Value::as_str)
-        .is_some_and(|c| c.contains("gmk87-claude") && c.trim_end().ends_with(" statusline"))
+        .is_some_and(|c| hooks::runs_this_app(c) && c.trim_end().ends_with(" statusline"))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -222,7 +222,7 @@ mod tests {
     use super::*;
 
     fn exe() -> PathBuf {
-        PathBuf::from(r"C:\Apps\gmk87\gmk87-claude.exe")
+        PathBuf::from(r"C:\Apps\gmk87\BetterGMK87.exe")
     }
 
     #[test]
@@ -236,12 +236,12 @@ mod tests {
         assert_eq!(status(&s, &exe()), Status::Installed);
         assert_eq!(
             s["statusLine"]["command"],
-            "C:/Apps/gmk87/gmk87-claude.exe statusline"
+            "C:/Apps/gmk87/BetterGMK87.exe statusline"
         );
         // Reinstalling does not lose the previous one (does not return ours as "previous").
         assert_eq!(install(&mut s, &exe()).unwrap(), None);
         assert_eq!(
-            status(&s, Path::new(r"D:\x\gmk87-claude.exe")),
+            status(&s, Path::new(r"D:\x\BetterGMK87.exe")),
             Status::Outdated
         );
 
