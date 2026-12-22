@@ -46,6 +46,7 @@ mod mascot;
 mod minigame;
 mod nowplaying;
 mod other_pages;
+mod profile_icons;
 mod profiles_page;
 mod report_page;
 mod screens;

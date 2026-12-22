@@ -8,6 +8,7 @@ use crate::app::{green, red, GmkApp, Message};
 use crate::claude::AppSettings;
 use crate::i18n::t;
 use crate::keyboard_settings::KeyboardSettings;
+use crate::profile_icons::{self, ProfileIcon};
 use crate::{theme, tr};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -19,6 +20,16 @@ pub struct Profile {
     /// N of a "Profile N" the app named: it follows the interface language. `None`: the user's own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub number: Option<u32>,
+    #[serde(default)]
+    pub icon: ProfileIcon,
+}
+
+/// The "New profile" and "Edit profile" dialog.
+pub struct ProfileEditor {
+    /// Which profile is being edited; `None` makes a new one.
+    index: Option<usize>,
+    name: String,
+    icon: ProfileIcon,
 }
 
 impl Profile {
@@ -28,6 +39,7 @@ impl Profile {
             saved: stamp(),
             keyboard: keyboard.clone(),
             number: None,
+            icon: ProfileIcon::default(),
         }
     }
 
@@ -143,17 +155,22 @@ impl AppSettings {
 enum Action {
     Apply(usize),
     Overwrite(usize),
-    Rename(usize),
+    Edit(usize),
     Export(usize),
     Delete(usize),
 }
 
+const CARD: egui::Vec2 = vec2(270.0, 172.0);
+const GAP: f32 = 12.0;
+
 impl GmkApp {
     /// Called when the interface language changes.
     pub fn translate_profile_names(&mut self) {
-        if default_number(&self.profile_name).is_some() {
-            // The page suggests it again, in the new language.
-            self.profile_name.clear();
+        if let Some(e) = self.profile_editor.as_mut().filter(|e| e.index.is_none()) {
+            // Still the suggestion: it is made again in the new language.
+            if default_number(&e.name).is_some() {
+                e.name = default_name(free_number(&self.settings.profiles));
+            }
         }
         if self.settings.rename_defaults(default_name) {
             self.save_settings();
@@ -161,49 +178,21 @@ impl GmkApp {
     }
 
     pub fn profiles_page(&mut self, ui: &mut egui::Ui) {
-        if self.profile_name.is_empty() {
-            self.profile_name = default_name(free_number(&self.settings.profiles));
-        }
-        theme::card().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            theme::eyebrow(ui, t("New profile"));
-            ui.horizontal(|ui| {
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.profile_name)
-                        .desired_width(260.0)
-                        .hint_text(t("Profile name")),
-                );
-                let name = self.profile_name.trim().to_string();
-                let taken = self.settings.profiles.iter().any(|p| p.name == name);
-                if ui
-                    .add_enabled(
-                        !name.is_empty() && !taken,
-                        theme::primary(t("New profile from the current settings")),
-                    )
-                    .on_disabled_hover_text(t("Pick a name that does not exist yet"))
-                    .clicked()
-                {
-                    let mut profile = Profile::new(name.clone(), &self.settings.keyboard);
-                    // The suggestion left as it was is not a name of the user's own.
-                    let suggested = free_number(&self.settings.profiles);
-                    profile.number = (name == default_name(suggested)).then_some(suggested);
-                    self.settings.profiles.push(profile);
-                    self.settings.profile = Some(name);
-                    self.profile_name.clear();
-                    self.commit_keyboard(false);
-                }
-                if ui.button(t("Import…")).clicked() {
-                    self.import_profile();
-                }
-            });
-            ui.label(
-                RichText::new(t(
-                    "A profile stores the lights, the side LED and the remapped keys. The screens and macros stay on the keyboard and do not change when you switch profiles.",
-                ))
-                .small()
-                .color(theme::muted()),
-            );
+        ui.horizontal(|ui| {
+            if ui.add(theme::primary(t("New profile"))).clicked() {
+                self.new_profile();
+            }
+            if ui.button(t("Import…")).clicked() {
+                self.import_profile();
+            }
         });
+        ui.label(
+            RichText::new(t(
+                "A profile stores the lights, the side LED and the remapped keys. The screens and macros stay on the keyboard and do not change when you switch profiles.",
+            ))
+            .small()
+            .color(theme::muted()),
+        );
         if let Some(note) = &self.profile_note {
             ui.colored_label(if note.ok { green() } else { red() }, &note.text);
         }
@@ -224,22 +213,20 @@ impl GmkApp {
         }
 
         let mut action = None;
-        let width = 300.0;
-        let columns = ((ui.available_width() + 12.0) / (width + 12.0))
-            .floor()
-            .max(1.0) as usize;
+        let room = ui.available_width();
+        let columns = ((room + GAP) / (CARD.x + GAP)).floor().max(1.0) as usize;
+        let size = vec2(((room + GAP) / columns as f32 - GAP).min(CARD.x * 1.4), CARD.y);
         let profiles = self.settings.profiles.clone();
         for (row, chunk) in profiles.chunks(columns).enumerate() {
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = 12.0;
-                for (k, profile) in chunk.iter().enumerate() {
-                    let i = row * columns + k;
-                    if let Some(a) = self.profile_card(ui, i, profile, width) {
-                        action = Some(a);
-                    }
+            let (line, _) = ui.allocate_exact_size(vec2(room, size.y), egui::Sense::hover());
+            for (k, profile) in chunk.iter().enumerate() {
+                let at = line.min + vec2(k as f32 * (size.x + GAP), 0.0);
+                let rect = egui::Rect::from_min_size(at, size);
+                if let Some(a) = self.profile_card(ui, row * columns + k, profile, rect) {
+                    action = Some(a);
                 }
-            });
-            ui.add_space(12.0);
+            }
+            ui.add_space(GAP - ui.spacing().item_spacing.y);
         }
         if let Some(a) = action {
             self.profile_action(a);
@@ -256,9 +243,17 @@ impl GmkApp {
             ui.set_min_width(190.0);
             for (i, p) in self.settings.profiles.iter().enumerate() {
                 let on = self.settings.profile.as_deref() == Some(p.name.as_str());
-                let item = egui::Button::selectable(on, p.name.as_str());
-                if ui
-                    .add_enabled(clean || on, item)
+                let item = egui::Button::selectable(on, format!("          {}", p.name));
+                let item = ui.add_enabled(clean || on, item);
+                let at = item.rect.left_center() + vec2(16.0, 0.0);
+                let ink = match (on, clean) {
+                    (true, _) => ui.visuals().selection.stroke.color,
+                    (_, true) => theme::text(),
+                    _ => theme::muted(),
+                };
+                let mark = egui::Rect::from_center_size(at, vec2(15.0, 15.0));
+                profile_icons::paint(ui.painter(), mark, p.icon, ink);
+                if item
                     .on_disabled_hover_text(t("Save or discard the changes first"))
                     .clicked()
                     && !on
@@ -277,13 +272,119 @@ impl GmkApp {
                 .clicked();
         });
         if new {
-            let number = free_number(&self.settings.profiles);
-            let profile = Profile::numbered(number, &self.settings.keyboard);
-            self.settings.profile = Some(profile.name.clone());
-            self.settings.profiles.push(profile);
-            self.commit_keyboard(false);
+            self.new_profile();
         } else if let Some(i) = apply {
             self.profile_action(Action::Apply(i));
+        }
+    }
+
+    fn new_profile(&mut self) {
+        self.profile_editor = Some(ProfileEditor {
+            index: None,
+            name: default_name(free_number(&self.settings.profiles)),
+            icon: ProfileIcon::default(),
+        });
+    }
+
+    pub fn profile_dialog(&mut self, ctx: &egui::Context) {
+        let Some(editor) = &mut self.profile_editor else {
+            return;
+        };
+        let new = editor.index.is_none();
+        let name = editor.name.trim().to_string();
+        let taken = self
+            .settings
+            .profiles
+            .iter()
+            .enumerate()
+            .any(|(k, p)| Some(k) != editor.index && p.name == name);
+        let modal = theme::modal("profile_editor").show(ctx, |ui| {
+            ui.set_width(440.0);
+            ui.horizontal(|ui| {
+                let (rect, _) = ui.allocate_exact_size(vec2(52.0, 52.0), egui::Sense::hover());
+                profile_icons::badge(ui.painter(), rect.center(), 52.0, editor.icon, true);
+                ui.add_space(6.0);
+                ui.vertical(|ui| {
+                    ui.heading(if new { t("New profile") } else { t("Edit profile") });
+                    let edit = ui.add(
+                        egui::TextEdit::singleline(&mut editor.name)
+                            .desired_width(f32::INFINITY)
+                            .char_limit(40)
+                            .hint_text(t("Profile name")),
+                    );
+                    let id = egui::Id::unique("profile_editor_open");
+                    // Only when it opens: afterwards the arrows and Tab reach the icons.
+                    if !ui.data(|d| d.get_temp::<bool>(id).unwrap_or(false)) {
+                        ui.data_mut(|d| d.insert_temp(id, true));
+                        edit.request_focus();
+                    }
+                });
+            });
+            ui.add_space(10.0);
+            egui::ScrollArea::vertical()
+                .max_height((ctx.content_rect().height() - 260.0).max(120.0))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    profile_icons::picker(ui, &mut editor.icon);
+                });
+            if new {
+                ui.label(
+                    RichText::new(t("It starts with the lights and keys in use now."))
+                        .small()
+                        .color(theme::muted()),
+                );
+            }
+            ui.add_space(8.0);
+            let mut choice = None;
+            ui.horizontal(|ui| {
+                let text = if new { t("Create profile") } else { t("Save") };
+                let ok = !name.is_empty() && !taken;
+                let button = ui
+                    .add_enabled(ok, theme::primary(text))
+                    .on_disabled_hover_text(t("Pick a name that does not exist yet"));
+                let enter = ui.input(|i| i.key_pressed(egui::Key::Enter)) && ok;
+                if button.clicked() || (enter && ui.memory(|m| m.focused().is_none())) {
+                    choice = Some(true);
+                }
+                if ui.button(t("Cancel")).clicked() {
+                    choice = Some(false);
+                }
+            });
+            choice
+        });
+        let choice = modal
+            .inner
+            .or_else(|| modal.should_close().then_some(false));
+        if let Some(save) = choice {
+            ctx.data_mut(|d| d.remove_temp::<bool>(egui::Id::unique("profile_editor_open")));
+            if let Some(e) = self.profile_editor.take().filter(|_| save) {
+                self.save_profile(e.index, name, e.icon);
+            }
+        }
+    }
+
+    fn save_profile(&mut self, index: Option<usize>, name: String, icon: ProfileIcon) {
+        let Some(i) = index else {
+            let mut profile = Profile::new(name.clone(), &self.settings.keyboard);
+            // The suggestion left as it was is not a name of the user's own.
+            let suggested = free_number(&self.settings.profiles);
+            profile.number = (name == default_name(suggested)).then_some(suggested);
+            profile.icon = icon;
+            self.settings.profiles.push(profile);
+            self.settings.profile = Some(name);
+            self.commit_keyboard(false);
+            return;
+        };
+        if let Some(p) = self.settings.profiles.get_mut(i) {
+            p.icon = icon;
+            if p.name != name {
+                if self.settings.profile.as_deref() == Some(p.name.as_str()) {
+                    self.settings.profile = Some(name.clone());
+                }
+                p.name = name;
+                p.number = None;
+            }
+            self.save_settings();
         }
     }
 
@@ -292,104 +393,110 @@ impl GmkApp {
         ui: &mut egui::Ui,
         i: usize,
         profile: &Profile,
-        width: f32,
+        rect: egui::Rect,
     ) -> Option<Action> {
         let active = self.settings.profile.as_deref() == Some(profile.name.as_str());
         let mut action = None;
-        let frame = egui::Frame::new()
-            .fill(theme::panel())
-            .stroke(if active {
+        ui.painter().rect(
+            rect,
+            12.0,
+            theme::panel(),
+            if active {
                 egui::Stroke::new(1.5, theme::accent())
             } else {
                 egui::Stroke::new(1.0, theme::line())
-            })
-            .corner_radius(6)
-            .inner_margin(egui::Margin::symmetric(18, 16));
-        frame.show(ui, |ui| {
-            ui.set_width(width - 36.0);
-            ui.horizontal(|ui| {
-                theme::eyebrow(ui, t("Profile"));
-                if active {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        theme::chip(ui, t("in use"), theme::accent());
-                    });
-                }
-            });
-            if self.profile_rename == Some(i) {
-                let edit = ui.add(
-                    egui::TextEdit::singleline(&mut self.profile_rename_text)
-                        .desired_width(f32::INFINITY),
-                );
-                if edit.lost_focus() || ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                    action = Some(Action::Rename(i));
-                } else {
-                    edit.request_focus();
-                }
-            } else {
-                let name = ui.add(
-                    egui::Label::new(RichText::new(&profile.name).font(theme::legend(22.0)))
-                        .truncate()
-                        .sense(egui::Sense::click()),
-                );
-                if name
-                    .on_hover_text(t("Double-click to rename"))
-                    .double_clicked()
-                {
-                    self.profile_rename = Some(i);
-                    self.profile_rename_text = profile.name.clone();
-                }
+            },
+            egui::StrokeKind::Inside,
+        );
+        let inner = rect.shrink(16.0);
+
+        let round = egui::Rect::from_min_size(inner.min, vec2(44.0, 44.0));
+        let icon = ui.interact(round, ui.scope_id().with(("icon", i)), egui::Sense::click());
+        profile_icons::badge(ui.painter(), round.center(), 44.0, profile.icon, active);
+        icon.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, true, t("Change the name or the icon"))
+        });
+        if icon.hovered() || icon.has_focus() {
+            let ring = egui::Stroke::new(1.5, theme::muted());
+            ui.painter().circle_stroke(round.center(), 24.0, ring);
+        }
+        if icon
+            .on_hover_text(t("Change the name or the icon"))
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked()
+        {
+            action = Some(Action::Edit(i));
+        }
+
+        // Each part has its own place: a long name cannot push the others away.
+        let part = |ui: &mut egui::Ui, area: egui::Rect, layout: egui::Layout| {
+            let mut child =
+                ui.new_child(egui::UiBuilder::new().id_salt((i, "card")).max_rect(area).layout(layout));
+            child.set_clip_rect(area.expand(4.0).intersect(ui.clip_rect()));
+            child
+        };
+        let down = egui::Layout::top_down(egui::Align::Min);
+        let across = egui::Layout::left_to_right(egui::Align::Center);
+        let head = egui::Rect::from_min_max(
+            egui::pos2(round.right() + 12.0, inner.top()),
+            egui::pos2(inner.right(), round.bottom() + 2.0),
+        );
+        let mut head = part(ui, head, down);
+        head.spacing_mut().item_spacing.y = 2.0;
+        head.add(egui::Label::new(RichText::new(&profile.name).font(theme::legend(19.0))).truncate());
+        let when = if active {
+            RichText::new(t("in use")).color(green())
+        } else {
+            RichText::new(tr!("saved on {data}", data = profile.saved)).color(theme::muted())
+        };
+        head.add(egui::Label::new(when.small()).truncate());
+
+        let y = round.bottom() + 12.0;
+        let chips = egui::Rect::from_min_max(
+            egui::pos2(inner.left(), y),
+            egui::pos2(inner.right(), y + 26.0),
+        );
+        let mut chips = part(ui, chips, across);
+        chips.spacing_mut().item_spacing.x = 6.0;
+        theme::chip(&mut chips, profile.effect(), theme::muted());
+        let n = profile.keyboard.remaps.len();
+        let keys = match n {
+            0 => t("original keys").to_string(),
+            1 => t("1 key changed").to_string(),
+            _ => tr!("{n} keys changed", n = n),
+        };
+        theme::chip(&mut chips, &keys, theme::muted());
+
+        let foot = inner.with_min_y(inner.bottom() - 32.0);
+        let mut foot = part(ui, foot, across);
+        let clean = !self.unsaved_changes();
+        let mut apply = foot.add_enabled(!active && clean, theme::primary(t("Apply")));
+        if !clean {
+            apply = apply.on_disabled_hover_text(t("Save or discard the changes first"));
+        }
+        if apply.clicked() {
+            action = Some(Action::Apply(i));
+        }
+        if foot
+            .button(t("Refresh"))
+            .on_hover_text(t("Replaces what is saved with the current settings"))
+            .clicked()
+        {
+            action = Some(Action::Overwrite(i));
+        }
+        foot.menu_button("···", |ui| {
+            if ui.button(t("Edit profile")).clicked() {
+                action = Some(Action::Edit(i));
             }
-            ui.label(
-                RichText::new(tr!("saved on {data}", data = profile.saved))
-                    .small()
-                    .color(theme::muted()),
-            );
-            ui.add_space(6.0);
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-                theme::chip(ui, profile.effect(), theme::muted());
-                let n = profile.keyboard.remaps.len();
-                let keys = match n {
-                    0 => t("original keys").to_string(),
-                    1 => t("1 key changed").to_string(),
-                    _ => tr!("{n} keys changed", n = n),
-                };
-                theme::chip(ui, &keys, theme::muted());
-            });
-            ui.add_space(10.0);
-            ui.horizontal(|ui| {
-                let clean = !self.unsaved_changes();
-                let mut apply = ui.add_enabled(!active && clean, theme::primary(t("Apply")));
-                if !clean {
-                    apply = apply.on_disabled_hover_text(t("Save or discard the changes first"));
-                }
-                if apply.clicked()
-                {
-                    action = Some(Action::Apply(i));
-                }
-                if ui
-                    .button(t("Refresh"))
-                    .on_hover_text(t("Replaces what is saved with the current settings"))
-                    .clicked()
-                {
-                    action = Some(Action::Overwrite(i));
-                }
-                ui.menu_button("···", |ui| {
-                    if ui.button(t("Rename")).clicked() {
-                        self.profile_rename = Some(i);
-                        self.profile_rename_text = profile.name.clone();
-                    }
-                    if ui.button(t("Export…")).clicked() {
-                        action = Some(Action::Export(i));
-                    }
-                    if ui
-                        .button(RichText::new(t("Delete")).color(red()))
-                        .clicked()
-                    {
-                        action = Some(Action::Delete(i));
-                    }
-                });
-            });
+            if ui.button(t("Export…")).clicked() {
+                action = Some(Action::Export(i));
+            }
+            if ui
+                .button(RichText::new(t("Delete")).color(red()))
+                .clicked()
+            {
+                action = Some(Action::Delete(i));
+            }
         });
         action
     }
@@ -421,24 +528,15 @@ impl GmkApp {
                     self.commit_keyboard(false);
                 }
             }
-            Action::Rename(i) => {
-                let name = self.profile_rename_text.trim().to_string();
-                let free = !self
-                    .settings
-                    .profiles
-                    .iter()
-                    .enumerate()
-                    .any(|(k, p)| k != i && p.name == name);
-                if let Some(p) = self.settings.profiles.get_mut(i) {
-                    if !name.is_empty() && free && name != p.name {
-                        if self.settings.profile.as_deref() == Some(p.name.as_str()) {
-                            self.settings.profile = Some(name.clone());
-                        }
-                        p.name = name;
-                        p.number = None;
-                    }
+            Action::Edit(i) => {
+                if let Some(p) = self.settings.profiles.get(i) {
+                    self.profile_editor = Some(ProfileEditor {
+                        index: Some(i),
+                        name: p.name.clone(),
+                        icon: p.icon,
+                    });
                 }
-                self.profile_rename = None;
+                return;
             }
             Action::Export(i) => {
                 let Some(p) = self.settings.profiles.get(i) else {
@@ -532,6 +630,14 @@ mod tests {
 
     fn named(name: &str) -> Profile {
         Profile::new(name.into(), &KeyboardSettings::default())
+    }
+
+    #[test]
+    fn profiles_from_before_the_icons_still_open() {
+        let mut json = serde_json::to_value(named("Games")).unwrap();
+        json.as_object_mut().unwrap().remove("icon");
+        let old: Profile = serde_json::from_value(json).unwrap();
+        assert_eq!(old.icon, ProfileIcon::Person);
     }
 
     #[test]

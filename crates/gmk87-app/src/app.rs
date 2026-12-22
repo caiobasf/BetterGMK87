@@ -220,11 +220,9 @@ pub struct GmkApp {
     edge: Option<(egui::viewport::ResizeDirection, egui::CursorIcon)>,
     pub report_text: String,
     /// "Profiles" page: name of the new one, which one is being renamed and the last notice.
-    pub profile_name: String,
+    pub profile_editor: Option<crate::profiles_page::ProfileEditor>,
     /// Language the default profile names are written in.
     named_in: Option<crate::i18n::Language>,
-    pub profile_rename: Option<usize>,
-    pub profile_rename_text: String,
     pub profile_note: Option<Message>,
     /// Last version check and the previous frame's page (to act when entering one).
     pub updates_checked: Option<chrono::DateTime<chrono::Local>>,
@@ -365,10 +363,8 @@ impl GmkApp {
             keyboard_override: None,
             edge: None,
             report_text: String::new(),
-            profile_name: String::new(),
+            profile_editor: None,
             named_in: None,
-            profile_rename: None,
-            profile_rename_text: String::new(),
             profile_note: None,
             updates_checked: None,
             last_page: None,
@@ -1195,9 +1191,15 @@ impl GmkApp {
             .profile
             .clone()
             .unwrap_or_else(|| t("New profile").to_string());
-        let response = nav_block(ui, &name, fold, |p, at, _| {
-            let ball = egui::Rect::from_center_size(at, Vec2::splat(18.0));
-            crate::light_widgets::dot(p, ball, crate::light_widgets::Dot::Rainbow, false, false);
+        let icon = self
+            .settings
+            .profiles
+            .iter()
+            .find(|p| p.name == name)
+            .map_or_else(Default::default, |p| p.icon);
+        let response = nav_block(ui, &name, fold, |p, at, ink| {
+            let rect = egui::Rect::from_center_size(at, Vec2::splat(18.0));
+            crate::profile_icons::paint(p, rect, icon, ink);
         });
         self.profile_menu(&response);
         response.on_hover_text(if self.settings.profile.is_some() {
@@ -2076,6 +2078,7 @@ impl eframe::App for GmkApp {
 
         self.device_dialog(&ctx);
         self.clock_confirm_dialog(&ctx);
+        self.profile_dialog(&ctx);
         self.flash_confirm_dialog(&ctx);
         self.reset_dialog(&ctx);
         self.update_notes_dialog(&ctx);
