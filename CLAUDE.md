@@ -34,12 +34,12 @@ before relying on them.)
   use "Claude" as a product name or the Anthropic logo. Mention Claude Code only to say what the
   app works with.
 - Project site in `site/` (plain HTML/CSS/JS), published to GitHub Pages by
-  `.github/workflows/pages.yml`. No mascot (it is public). Changed a visible feature? Update the
+  `.github/workflows/pages.yml`. Changed a visible feature? Update the
   site (English text in the HTML, Portuguese in the `PT` dictionary of `site/script.js`).
-- Commit and push only when the user asks. The user will create a new repository and delete this
-  one (2026-12-19), to open the code without the current history (which has BOYI binaries and the
-  mascot). The new repository must not include `firmware/official/`, `backup/` or the mascot
-  without his decision. Current remote: `https://github.com/caiobasf/BetterGMK87.git` (private).
+- Commit and push only when the user asks. The repository is public:
+  `https://github.com/caiobasf/BetterGMK87.git`. `firmware/official/` and `backup/` stay on the
+  computer only (user decision, 2026-12-22). Releases: bump `Cargo.toml`, give the changelog entries
+  their version and push the tag `vX.Y.Z` (`.github/workflows/release.yml` builds and publishes).
 
 ## Two fronts
 
@@ -54,11 +54,10 @@ before relying on them.)
 over the cable.
 
 Versions: `firmware/official/` (BOYI, per version) and `firmware/project/` (ours), listed with CRC
-and SHA-256 in `firmware/VERSIONS.txt` (that one goes to git). Do not mix the two folders.
+and SHA-256 in `firmware/VERSIONS.txt`. Do not mix the two folders.
 
-One git repository for both fronts. `firmware/official/` and `firmware/project/` go into it by user
-decision (2026-12-16), because it is private: do not make it public with them in the history.
-`backup/` stays out: it has the keyboard's state and pairing keys.
+One git repository for both fronts. Only `firmware/project/` goes to git; `firmware/official/` is
+ignored. `backup/` stays out too: it has the keyboard's state and pairing keys.
 
 ## Structure
 
@@ -248,6 +247,5 @@ send commands through the receiver unless the user asks.
 - Everything is English (see the git rules): code, identifiers, comments, user-facing text, CLI
   `--help`, logs and docs. Portuguese (and Chinese) exist only as selectable interface
   translations in the i18n tables, whose key is the English text.
-- The animations use the Claude Code mascot, by user decision (personal use on his keyboard; do not
-  invent characters). It is an Anthropic trademark: do not distribute the app publicly with it
-  without revisiting this.
+- The animations use the Claude Code mascot, by user decision: it is part of the app. Do not invent
+  characters.
