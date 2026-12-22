@@ -221,7 +221,7 @@ impl GmkApp {
         ui.add_space(6.0);
         let wide = ui.available_width() >= 900.0;
         let screen_w = if wide {
-            (ui.available_width() - 340.0).clamp(360.0, 720.0)
+            (ui.available_width() - 540.0).clamp(360.0, 720.0)
         } else {
             ui.available_width().min(720.0)
         };

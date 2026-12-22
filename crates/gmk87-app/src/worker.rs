@@ -58,8 +58,11 @@ pub enum Request {
     Usage(Usage),
     StatusNow,
     Shortcut(Action),
-    /// Only what changed goes to the keyboard.
-    Keyboard(Box<KeyboardSettings>),
+    /// Only what changed goes to the keyboard. Not `saved`: shown, but kept out of its memory (v8).
+    Keyboard {
+        settings: Box<KeyboardSettings>,
+        saved: bool,
+    },
     ReadKeys,
     ListDevices,
     /// `None`: go back to finding the GMK87 on its own.
@@ -181,7 +184,10 @@ pub enum Event {
         protocol: u16,
         macros: Vec<u8>,
     },
-    SavedOnKeyboard(Result<String, String>),
+    /// Lights and keys did not reach the keyboard's own memory (v8).
+    NotSavedOnKeyboard(String),
+    /// The macro buffer now on the keyboard.
+    MacrosWritten(Vec<u8>),
     /// `None` when the connection does not report it (v9).
     Battery(Option<gmk87_proto::project_store::Battery>),
     Banks(Result<Banks, String>),
@@ -250,6 +256,7 @@ pub fn spawn(
                 identified_at: None,
                 project_io: None,
                 keyboard,
+                keyboard_saved: true,
                 device,
                 sim_absent: absent,
                 applied: Applied::default(),
@@ -309,6 +316,8 @@ struct Worker {
     /// Last successful exchange with the project firmware.
     project_io: Option<Instant>,
     keyboard: KeyboardSettings,
+    /// `keyboard` is what the user saved, not a preview.
+    keyboard_saved: bool,
     /// Device picked by hand, when the GMK87 is not recognized on its own.
     device: Option<DeviceId>,
     /// Simulator with no keyboard until the user picks a device (to test the UI).
@@ -730,8 +739,13 @@ impl Worker {
             Request::Usage(usage) => return self.on_usage(usage),
             Request::StatusNow => return self.refresh_status(true),
             Request::Shortcut(action) => return self.on_shortcut(action),
-            Request::Keyboard(settings) => {
+            Request::Keyboard { settings, saved } => {
                 self.keyboard = *settings;
+                self.keyboard_saved = saved;
+                if saved {
+                    // What is showing may already be applied, from before it was saved.
+                    self.schedule_save();
+                }
                 // Stock firmware writes every setting to flash: wait until the user stops.
                 let wait = if self.conn == Conn::Connected { 700 } else { 0 };
                 self.keyboard_due = Some(Instant::now() + Duration::from_millis(wait));
@@ -1231,7 +1245,7 @@ impl Worker {
             _ => Ok(()),
         };
         if result.is_ok() {
-            if !frame_only {
+            if !frame_only && self.keyboard_saved {
                 self.schedule_save();
             }
             if new_light {
@@ -1535,11 +1549,9 @@ impl Worker {
             Ok(s) => info!(sequence = s.sequence, "settings saved on the keyboard"),
             Err(e) => warn!(error = %e, "settings not saved on the keyboard"),
         }
-        // Only the time: the page builds the sentence in the current language.
-        let text = result
-            .map(|_| Local::now().format("%H:%M:%S").to_string())
-            .map_err(|e| e.to_string());
-        self.emit(Event::SavedOnKeyboard(text));
+        if let Err(e) = result {
+            self.emit(Event::NotSavedOnKeyboard(e.to_string()));
+        }
     }
 
     fn write_macros(&mut self, buffer: &[u8]) {
@@ -1561,6 +1573,7 @@ impl Worker {
         match result {
             Ok(()) => {
                 info!("macros written");
+                self.emit(Event::MacrosWritten(buffer.to_vec()));
                 self.schedule_save();
                 self.read_keyboard(false);
             }
@@ -1896,7 +1909,9 @@ impl Worker {
         };
         match &result {
             Ok(()) => {
-                self.schedule_save();
+                if self.keyboard_saved {
+                    self.schedule_save();
+                }
                 info!(?side, "side LED applied");
                 if let Some(l) = light {
                     self.applied.lighting = Some(l);

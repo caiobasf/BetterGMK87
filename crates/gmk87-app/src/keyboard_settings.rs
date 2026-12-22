@@ -216,6 +216,15 @@ impl KeyboardSettings {
         changed
     }
 
+    /// What "Save changes" compares: the selection and the fields that mirror it do not count.
+    pub fn same_setup(&self, other: &Self) -> bool {
+        self.animations == other.animations
+            && self.remaps == other.remaps
+            && self.side.light() == other.side.light()
+            && self.gradient == other.gradient
+            && self.custom_colors == other.custom_colors
+    }
+
     pub fn selected(&self) -> Option<&SavedLight> {
         self.active.and_then(|i| self.animations.get(i))
     }
@@ -460,6 +469,23 @@ mod tests {
         assert_eq!(s.remap(0, 45).unwrap().original, 0x39);
         s.set_key(0, 45, 0x39, 0xE0);
         assert!(s.remaps.is_empty());
+    }
+
+    #[test]
+    fn selecting_a_layer_is_not_a_change_but_editing_one_is() {
+        let mut s = fresh();
+        s.add_animation(1);
+        s.add_animation(4);
+        let saved = s.clone();
+        s.select(1);
+        assert!(s.same_setup(&saved));
+        s.animations[1].speed ^= 1;
+        assert!(!s.same_setup(&saved));
+        let mut s = saved.clone();
+        s.set_key(0, 45, 0x29, 0x39);
+        assert!(!s.same_setup(&saved));
+        s.set_key(0, 45, 0x39, 0x29);
+        assert!(s.same_setup(&saved), "restoring the key undoes the change");
     }
 
     #[test]

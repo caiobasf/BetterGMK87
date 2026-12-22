@@ -190,7 +190,7 @@ impl GmkApp {
                     self.settings.profiles.push(profile);
                     self.settings.profile = Some(name);
                     self.profile_name.clear();
-                    self.save_settings();
+                    self.commit_keyboard(false);
                 }
                 if ui.button(t("Import…")).clicked() {
                     self.import_profile();
@@ -246,53 +246,43 @@ impl GmkApp {
         }
     }
 
-    /// See [`AppSettings::sync_profile`]; skipped while the key test lights the keyboard itself.
-    pub fn sync_active_profile(&mut self) {
-        if self.keyboard_override.is_some() {
-            return;
-        }
-        let editing = matches!(self.page, crate::app::Page::Lights | crate::app::Page::Keys);
-        self.settings.sync_profile(editing);
-    }
-
-    pub fn profile_footer(&mut self, ui: &mut egui::Ui) {
+    /// List that opens from the profile in use, in the sidebar.
+    pub fn profile_menu(&mut self, response: &egui::Response) {
         let mut apply = None;
         let mut new = false;
-        ui.horizontal(|ui| {
-            theme::eyebrow(ui, t("Profile"));
-            let current = self.settings.profile.clone();
-            let text = current
-                .clone()
-                .unwrap_or_else(|| t("New (created on the first edit)").to_string());
-            egui::ComboBox::from_id_salt("profile_footer")
-                .selected_text(text)
-                .width(220.0)
-                .show_ui(ui, |ui| {
-                    for (i, p) in self.settings.profiles.iter().enumerate() {
-                        let on = current.as_deref() == Some(p.name.as_str());
-                        if ui.selectable_label(on, &p.name).clicked() && !on {
-                            apply = Some(i);
-                        }
-                    }
-                });
-            if ui
+        // Switching would throw the unsaved changes away.
+        let clean = !self.unsaved_changes();
+        egui::Popup::menu(response).show(|ui| {
+            ui.set_min_width(190.0);
+            for (i, p) in self.settings.profiles.iter().enumerate() {
+                let on = self.settings.profile.as_deref() == Some(p.name.as_str());
+                let item = egui::Button::selectable(on, p.name.as_str());
+                if ui
+                    .add_enabled(clean || on, item)
+                    .on_disabled_hover_text(t("Save or discard the changes first"))
+                    .clicked()
+                    && !on
+                {
+                    apply = Some(i);
+                }
+            }
+            if !self.settings.profiles.is_empty() {
+                ui.separator();
+            }
+            new = ui
                 .button(t("+ New"))
                 .on_hover_text(t(
-                    "Creates a profile from the current settings and edits it from now on",
+                    "Saves the current settings as a new profile and uses it from now on",
                 ))
-                .clicked()
-            {
-                new = true;
-            }
+                .clicked();
         });
         if new {
             let number = free_number(&self.settings.profiles);
             let profile = Profile::numbered(number, &self.settings.keyboard);
             self.settings.profile = Some(profile.name.clone());
             self.settings.profiles.push(profile);
-            self.save_settings();
+            self.commit_keyboard(false);
         } else if let Some(i) = apply {
-            self.sync_active_profile();
             self.profile_action(Action::Apply(i));
         }
     }
@@ -311,9 +301,9 @@ impl GmkApp {
             .stroke(if active {
                 egui::Stroke::new(1.5, theme::accent())
             } else {
-                egui::Stroke::NONE
+                egui::Stroke::new(1.0, theme::line())
             })
-            .corner_radius(12)
+            .corner_radius(6)
             .inner_margin(egui::Margin::symmetric(18, 16));
         frame.show(ui, |ui| {
             ui.set_width(width - 36.0);
@@ -368,9 +358,12 @@ impl GmkApp {
             });
             ui.add_space(10.0);
             ui.horizontal(|ui| {
-                if ui
-                    .add_enabled(!active, theme::primary(t("Apply")))
-                    .clicked()
+                let clean = !self.unsaved_changes();
+                let mut apply = ui.add_enabled(!active && clean, theme::primary(t("Apply")));
+                if !clean {
+                    apply = apply.on_disabled_hover_text(t("Save or discard the changes first"));
+                }
+                if apply.clicked()
                 {
                     action = Some(Action::Apply(i));
                 }
@@ -413,7 +406,7 @@ impl GmkApp {
                 keyboard.side.set = true;
                 self.settings.keyboard = keyboard;
                 self.settings.profile = Some(p.name.clone());
-                self.keyboard_dirty = true;
+                self.commit_keyboard(false);
                 self.profile_note = Some(Message {
                     ok: true,
                     text: tr!("Profile \"{name}\" applied.", name = p.name),
@@ -425,6 +418,7 @@ impl GmkApp {
                     p.keyboard = keyboard;
                     p.saved = stamp();
                     self.settings.profile = Some(p.name.clone());
+                    self.commit_keyboard(false);
                 }
             }
             Action::Rename(i) => {

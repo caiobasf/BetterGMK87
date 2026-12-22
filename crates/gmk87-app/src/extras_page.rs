@@ -21,8 +21,8 @@ pub enum ExtrasTab {
 const CELEBRATION: Duration = Duration::from_secs(5);
 /// Firmware "Wave" effect, used for the end-of-test rainbow.
 const WAVE: u8 = 1;
-/// Color of untested and tested keys, on the keyboard.
-const UNTESTED: [u8; 3] = [40, 40, 40];
+/// Color of untested and tested keys, on the keyboard: only the tested ones light up.
+const UNTESTED: [u8; 3] = [0; 3];
 const TESTED: [u8; 3] = [0, 255, 40];
 
 /// A key reached the focused window and the hook saw nothing for this long: the hook died.
@@ -186,11 +186,8 @@ impl GmkApp {
         let layout = egui::Layout::right_to_left(egui::Align::Center);
         ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 26.0), layout, |ui| {
             let mut color = self.settings.board_color;
-            for (c, name) in [
-                (BoardColor::White, t("White")),
-                (BoardColor::Black, t("Black")),
-            ] {
-                ui.selectable_value(&mut color, c, name);
+            for c in BoardColor::ALL.into_iter().rev() {
+                ui.selectable_value(&mut color, c, c.label());
             }
             ui.weak(t("Keyboard color"));
             if color != self.settings.board_color {
@@ -396,10 +393,10 @@ impl GmkApp {
                     if done {
                         Color32::from_rgb(0, 230, 60)
                     } else {
-                        Color32::from_gray(26)
+                        Color32::BLACK
                     }
                 } else {
-                    Color32::from_gray(18)
+                    Color32::BLACK
                 };
                 l[usize::from(led)] = color;
             }
@@ -423,7 +420,8 @@ impl GmkApp {
             screen: None,
             clock: chrono::Local::now().format("%H:%M").to_string(),
             side: celebrating.then(|| rainbow(board::WIDTH_KEYS, now)),
-            color: self.settings.board_color,
+            white: self.settings.board_color.is_white(),
+            still: false,
             knob_turn: self.key_test.knob_angle,
         };
         ui.vertical_centered(|ui| board::show(ui, width, &view));

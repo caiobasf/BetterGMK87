@@ -139,7 +139,7 @@ impl GmkApp {
         };
         editor.poll();
         let mut choice = None;
-        let modal = egui::Modal::new(egui::Id::unique("editor")).show(ctx, |ui| {
+        let modal = theme::modal("editor").show(ctx, |ui| {
             ui.set_width(240.0 * SCALE + 40.0);
             ui.heading(tr!("Adjust \"{name}\"", name = editor.name));
             ui.add_space(6.0);

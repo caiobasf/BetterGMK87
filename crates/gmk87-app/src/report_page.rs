@@ -1,4 +1,4 @@
-//! "Report a problem" page.
+//! "Help" page: answers to common questions and the form that reports a problem.
 
 use eframe::egui::{self, RichText};
 
@@ -45,7 +45,45 @@ impl GmkApp {
         .join("\n")
     }
 
-    pub fn report_page(&mut self, ui: &mut egui::Ui) {
+    pub fn help_page(&mut self, ui: &mut egui::Ui) {
+        crate::settings_page::columns(
+            self,
+            ui,
+            0.44,
+            |_, ui| {
+                for (question, answer) in [
+                    (
+                        t("The app does not find the keyboard"),
+                        t("Connect the GMK87 with the USB cable or the 2.4 GHz receiver. If it is connected and still does not show up, pick the device from the list."),
+                    ),
+                    (
+                        t("When are my changes saved?"),
+                        t("Lights and keys show on the keyboard right away, but they are only kept when you click \"Save changes\"."),
+                    ),
+                    (
+                        t("What happens when I send screens?"),
+                        t("The images already on the keyboard are erased and replaced by the ones in the list. The keyboard holds 90 frames in total."),
+                    ),
+                    (
+                        t("An effect stops when I close the app"),
+                        t("Stacked effects, Sound and the gradient wave are drawn by the app: they need it open and project firmware v6 or later."),
+                    ),
+                ] {
+                    crate::settings_page::sheet().show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(RichText::new(question).font(theme::legend(16.0)));
+                        ui.label(RichText::new(answer).color(theme::muted()));
+                    });
+                    ui.add_space(4.0);
+                }
+            },
+            |app, ui| app.report_form(ui),
+        );
+    }
+
+    fn report_form(&mut self, ui: &mut egui::Ui) {
+        theme::eyebrow(ui, t("Report a problem"));
+        ui.add_space(4.0);
         theme::section(
             ui,
             t("What happened?"),
@@ -81,7 +119,7 @@ impl GmkApp {
             self.report_text.trim(),
             t("(attach today's log, from the app's logs folder)")
         );
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let title = self
                 .report_text
                 .lines()

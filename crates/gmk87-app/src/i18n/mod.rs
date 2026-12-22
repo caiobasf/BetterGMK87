@@ -28,14 +28,6 @@ impl Language {
             Self::Zh => "中文",
         }
     }
-
-    pub const fn code(self) -> &'static str {
-        match self {
-            Self::Pt => "PT",
-            Self::En => "EN",
-            Self::Zh => "中",
-        }
-    }
 }
 
 static CURRENT: AtomicU8 = AtomicU8::new(0);

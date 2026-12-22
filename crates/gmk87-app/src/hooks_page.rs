@@ -433,7 +433,7 @@ impl GmkApp {
         sheet.set_clip_rect(page.intersect(ui.clip_rect()));
         sheet
             .painter()
-            .rect_filled(rect, 10.0, crate::theme::panel());
+            .rect_filled(rect, 8.0, crate::theme::popup());
         let mut content = sheet.new_child(
             egui::UiBuilder::new()
                 .max_rect(rect.shrink(18.0))

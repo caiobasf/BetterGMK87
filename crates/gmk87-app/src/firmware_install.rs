@@ -54,7 +54,7 @@ fn step(
             match state {
                 Step::Done => {
                     p.circle_filled(c, 11.0, green());
-                    let mark = Stroke::new(2.0, theme::panel());
+                    let mark = Stroke::new(2.0, theme::popup());
                     p.line_segment([c + vec2(-4.5, 0.5), c + vec2(-1.2, 3.8)], mark);
                     p.line_segment([c + vec2(-1.2, 3.8), c + vec2(5.0, -3.5)], mark);
                 }

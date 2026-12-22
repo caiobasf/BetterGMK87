@@ -1,4 +1,4 @@
-//! Colors, fonts and custom controls: dark and light themes plus the accent. Colors are read
+//! Colors, fonts and custom controls: a black and a cream theme plus the accent. Colors are read
 //! through functions so the theme can change without reopening the app.
 
 use std::ops::RangeInclusive;
@@ -34,7 +34,9 @@ impl ThemeMode {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum Accent {
+    /// Black on the cream theme, cream on the black one.
     #[default]
+    Ink,
     Orange,
     Blue,
     Green,
@@ -43,7 +45,8 @@ pub enum Accent {
 }
 
 impl Accent {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
+        Self::Ink,
         Self::Orange,
         Self::Blue,
         Self::Green,
@@ -53,6 +56,7 @@ impl Accent {
 
     pub fn label(self) -> &'static str {
         match self {
+            Self::Ink => crate::i18n::t("Ink"),
             Self::Orange => crate::i18n::t("Orange"),
             Self::Blue => crate::i18n::t("Blue"),
             Self::Green => crate::i18n::t("Green"),
@@ -61,8 +65,10 @@ impl Accent {
         }
     }
 
-    pub const fn color(self) -> Color32 {
+    pub fn color(self) -> Color32 {
         match self {
+            Self::Ink if is_light() => INK,
+            Self::Ink => CREAM,
             Self::Orange => Color32::from_rgb(255, 122, 26),
             Self::Blue => Color32::from_rgb(58, 134, 255),
             Self::Green => Color32::from_rgb(34, 182, 110),
@@ -72,20 +78,68 @@ impl Accent {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Appearance {
     pub mode: ThemeMode,
     pub accent: Accent,
+    /// False in files from before the glass design, whose default accent was orange.
+    #[serde(default)]
+    glass: bool,
+    /// False in files from before the livery, whose default accent was blue (orange before that).
+    #[serde(default)]
+    livery: bool,
 }
 
+impl Default for Appearance {
+    fn default() -> Self {
+        Self {
+            mode: ThemeMode::default(),
+            accent: Accent::default(),
+            glass: true,
+            livery: true,
+        }
+    }
+}
+
+impl Appearance {
+    /// Old files get the new default accent; an accent the user picked stays. Returns whether the
+    /// file was old.
+    pub fn migrate(&mut self) -> bool {
+        let glass = std::mem::replace(&mut self.glass, true);
+        let old = !std::mem::replace(&mut self.livery, true);
+        let default = if glass { Accent::Blue } else { Accent::Orange };
+        if old && self.accent == default {
+            self.accent = Accent::default();
+        }
+        old
+    }
+}
+
+pub const CREAM: Color32 = Color32::from_rgb(255, 255, 240);
+const INK: Color32 = Color32::from_rgb(27, 27, 29);
+
+/// The six stripes, top to bottom.
+pub const STRIPES: [Color32; 6] = [
+    Color32::from_rgb(98, 187, 71),
+    Color32::from_rgb(253, 184, 39),
+    Color32::from_rgb(246, 130, 31),
+    Color32::from_rgb(224, 58, 62),
+    Color32::from_rgb(150, 61, 151),
+    Color32::from_rgb(0, 157, 220),
+];
+
 struct Palette {
-    /// Content background.
-    bg: Color32,
-    /// Sidebar and window title bar.
-    sidebar: Color32,
-    /// Cards and list rows.
+    /// Behind everything.
+    back: Color32,
+    /// Floating panels over the stripes.
+    glass: Color32,
+    /// Boxes inside a floating panel.
     panel: Color32,
+    /// Recessed areas inside a panel.
+    inset: Color32,
+    /// Opaque: dialogs, menus and whatever slides over other content.
+    popup: Color32,
     /// Buttons, selected item, card under the cursor.
     raised: Color32,
     line: Color32,
@@ -99,59 +153,65 @@ struct Palette {
     /// Control under the cursor and pressed.
     widget_hover: Color32,
     widget_active: Color32,
+    /// Opaque parts of controls (slider handle, checkbox).
+    solid: Color32,
     /// Text field background.
     field: Color32,
-    /// Primary button and its text.
-    primary: Color32,
-    on_primary: Color32,
     green: Color32,
     orange: Color32,
     red: Color32,
     blue: Color32,
 }
 
+const fn tint(c: u8, alpha: u8) -> Color32 {
+    let v = (c as u16 * alpha as u16 / 255) as u8;
+    Color32::from_rgba_premultiplied(v, v, v, alpha)
+}
+
 const DARK: Palette = Palette {
-    bg: Color32::from_rgb(25, 25, 27),
-    sidebar: Color32::from_rgb(17, 17, 19),
-    panel: Color32::from_rgb(38, 38, 41),
-    raised: Color32::from_rgb(50, 50, 54),
-    line: Color32::from_rgb(62, 62, 67),
-    text: Color32::from_rgb(237, 237, 239),
-    muted: Color32::from_rgb(145, 145, 151),
-    hover: Color32::from_rgb(30, 30, 33),
-    nav_text: Color32::from_rgb(196, 196, 202),
-    disabled: Color32::from_rgb(78, 78, 84),
-    widget_hover: Color32::from_rgb(62, 62, 67),
-    widget_active: Color32::from_rgb(74, 74, 80),
-    field: Color32::from_rgb(19, 19, 21),
-    primary: Color32::from_rgb(244, 244, 245),
-    on_primary: Color32::from_rgb(20, 20, 22),
-    green: Color32::from_rgb(110, 205, 135),
-    orange: Color32::from_rgb(240, 186, 84),
-    red: Color32::from_rgb(235, 104, 92),
-    blue: Color32::from_rgb(120, 172, 236),
+    back: Color32::from_rgb(15, 15, 17),
+    glass: Color32::from_rgb(26, 26, 29),
+    panel: tint(255, 9),
+    inset: tint(0, 70),
+    popup: Color32::from_rgb(34, 34, 38),
+    raised: tint(255, 26),
+    line: tint(255, 24),
+    text: Color32::from_rgb(250, 249, 238),
+    muted: Color32::from_rgb(164, 163, 158),
+    hover: tint(255, 14),
+    nav_text: Color32::from_rgb(218, 217, 208),
+    disabled: Color32::from_rgb(100, 100, 100),
+    widget_hover: tint(255, 40),
+    widget_active: tint(255, 54),
+    solid: Color32::from_rgb(72, 72, 78),
+    field: tint(0, 100),
+    green: Color32::from_rgb(120, 206, 96),
+    orange: Color32::from_rgb(253, 184, 39),
+    red: Color32::from_rgb(242, 104, 104),
+    blue: Color32::from_rgb(84, 186, 236),
 };
 
 const LIGHT: Palette = Palette {
-    bg: Color32::from_rgb(246, 244, 240),
-    sidebar: Color32::from_rgb(236, 233, 227),
-    panel: Color32::from_rgb(255, 255, 255),
-    raised: Color32::from_rgb(229, 226, 220),
-    line: Color32::from_rgb(216, 212, 205),
-    text: Color32::from_rgb(28, 27, 25),
-    muted: Color32::from_rgb(112, 108, 102),
-    hover: Color32::from_rgb(228, 224, 217),
-    nav_text: Color32::from_rgb(70, 67, 63),
-    disabled: Color32::from_rgb(170, 166, 160),
-    widget_hover: Color32::from_rgb(218, 214, 207),
-    widget_active: Color32::from_rgb(205, 200, 192),
-    field: Color32::from_rgb(250, 249, 246),
-    primary: Color32::from_rgb(28, 27, 25),
-    on_primary: Color32::from_rgb(250, 249, 246),
-    green: Color32::from_rgb(30, 135, 70),
-    orange: Color32::from_rgb(176, 100, 8),
-    red: Color32::from_rgb(196, 50, 40),
-    blue: Color32::from_rgb(36, 96, 196),
+    back: CREAM,
+    glass: Color32::from_rgb(255, 255, 248),
+    panel: tint(0, 7),
+    inset: tint(0, 12),
+    popup: Color32::from_rgb(255, 255, 248),
+    raised: tint(0, 20),
+    line: tint(0, 26),
+    text: INK,
+    muted: Color32::from_rgb(98, 96, 88),
+    hover: tint(0, 11),
+    nav_text: Color32::from_rgb(54, 53, 49),
+    disabled: Color32::from_rgb(158, 156, 146),
+    widget_hover: tint(0, 32),
+    widget_active: tint(0, 46),
+    solid: Color32::from_rgb(210, 208, 196),
+    field: tint(255, 220),
+    green: Color32::from_rgb(38, 122, 30),
+    orange: Color32::from_rgb(158, 88, 4),
+    red: Color32::from_rgb(190, 44, 44),
+    blue: Color32::from_rgb(0, 102, 160),
 };
 
 static IS_LIGHT: AtomicBool = AtomicBool::new(false);
@@ -160,28 +220,102 @@ static ACCENT_INDEX: AtomicU8 = AtomicU8::new(0);
 static APPLIED: AtomicU8 = AtomicU8::new(u8::MAX);
 
 fn palette() -> &'static Palette {
-    if IS_LIGHT.load(Ordering::Relaxed) {
+    if is_light() {
         &LIGHT
     } else {
         &DARK
     }
 }
 
-/// Picker-card colors: background, bar, card and a dot.
-pub fn sample(light: bool) -> [Color32; 4] {
+/// Eases a value kept between frames toward `target`; higher `speed` arrives sooner.
+pub fn glide(ctx: &egui::Context, id: egui::Id, target: f32, speed: f32) -> f32 {
+    let from = ctx.data(|d| d.get_temp::<f32>(id)).unwrap_or(target);
+    let dt = ctx.input(|i| i.stable_dt).min(0.05);
+    let mut value = from + (target - from) * (1.0 - (-speed * dt).exp());
+    // Close enough: positions are pixels, the rest goes from 0 to 1.
+    let near = if target.abs() > 2.0 || from.abs() > 2.0 { 0.2 } else { 0.004 };
+    if (target - value).abs() < near {
+        value = target;
+    } else {
+        ctx.request_repaint();
+    }
+    ctx.data_mut(|d| d.insert_temp(id, value));
+    value
+}
+
+/// Where the stripes run: level from the left edge, then a bend down to the right.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Livery {
+    pub top: f32,
+    /// Height of one stripe.
+    pub stripe: f32,
+    pub bend: f32,
+    /// How far they turn, in radians.
+    pub angle: f32,
+}
+
+impl Livery {
+    pub fn glide(self, ctx: &egui::Context, id: egui::Id) -> Self {
+        let to = |name: &str, v: f32, scale: f32| glide(ctx, id.with(name), v * scale, 7.0) / scale;
+        Self {
+            top: to("top", self.top, 1.0),
+            stripe: to("stripe", self.stripe, 10.0),
+            bend: to("bend", self.bend, 1.0),
+            angle: to("angle", self.angle, 100.0),
+        }
+    }
+}
+
+/// `drawn` goes from 0 to 1 as the stripes run in from the left, the top one ahead.
+pub fn stripes(painter: &egui::Painter, rect: Rect, l: Livery, drawn: f32) {
+    let band = l.stripe * STRIPES.len() as f32;
+    let inner = l.stripe * 3.0;
+    let center = pos2(l.bend, l.top + band + inner);
+    for (i, color) in STRIPES.into_iter().enumerate() {
+        let lead = (drawn * 1.5 - i as f32 * 0.1).clamp(0.0, 1.0);
+        if lead <= 0.0 {
+            continue;
+        }
+        let d = (i as f32 + 0.5) * l.stripe;
+        let r = band + inner - d;
+        let mut path = vec![pos2(rect.left() - 4.0, l.top + d)];
+        for k in 0..=24 {
+            let a = l.angle * k as f32 / 24.0;
+            path.push(center + vec2(a.sin(), -a.cos()) * r);
+        }
+        let (sin, cos) = l.angle.sin_cos();
+        let far = (rect.right() - l.bend).max(0.0) / cos.max(0.2) + band * 2.0;
+        path.push(center + vec2(sin, -cos) * r + vec2(cos, sin) * far);
+        let shown = rect.with_max_x(rect.left() + rect.width() * lead);
+        painter
+            .with_clip_rect(shown.intersect(painter.clip_rect()))
+            // A bit thicker, so no line shows between two stripes.
+            .add(egui::Shape::line(path, Stroke::new(l.stripe + 0.8, color)));
+    }
+}
+
+pub fn back() -> Color32 {
+    palette().back
+}
+
+/// Picker-card colors of a theme: background, floating panel and the marks on it.
+pub fn sample(light: bool) -> [Color32; 3] {
     let p = if light { &LIGHT } else { &DARK };
-    [p.bg, p.sidebar, p.panel, p.muted]
+    [p.back, p.glass, p.text]
 }
 
 pub fn is_light() -> bool {
     IS_LIGHT.load(Ordering::Relaxed)
 }
 
-pub fn bg() -> Color32 {
-    palette().bg
+pub fn glass() -> Color32 {
+    palette().glass
 }
-pub fn sidebar() -> Color32 {
-    palette().sidebar
+pub fn inset() -> Color32 {
+    palette().inset
+}
+pub fn popup() -> Color32 {
+    palette().popup
 }
 pub fn panel() -> Color32 {
     palette().panel
@@ -216,12 +350,6 @@ fn widget_active() -> Color32 {
 fn field() -> Color32 {
     palette().field
 }
-pub fn primary_fill() -> Color32 {
-    palette().primary
-}
-pub fn on_primary() -> Color32 {
-    palette().on_primary
-}
 pub fn green() -> Color32 {
     palette().green
 }
@@ -239,10 +367,15 @@ pub fn accent() -> Color32 {
     Accent::ALL[i.min(Accent::ALL.len() - 1)].color()
 }
 pub fn on_accent() -> Color32 {
-    Color32::from_rgb(255, 255, 255)
+    match (ACCENT_INDEX.load(Ordering::Relaxed), is_light()) {
+        (0, true) => CREAM,
+        (0, false) => INK,
+        _ => Color32::WHITE,
+    }
 }
 
 /// Follows the system in "Windows" mode. Rebuilds the style only on change: call every frame.
+/// Between black and cream it first takes a picture of the window, for [`sweep`].
 pub fn sync(ctx: &egui::Context, look: Appearance) {
     let light = match look.mode {
         ThemeMode::Dark => false,
@@ -253,6 +386,12 @@ pub fn sync(ctx: &egui::Context, look: Appearance) {
         .iter()
         .position(|a| *a == look.accent)
         .unwrap_or(0) as u8;
+    let first = APPLIED.load(Ordering::Relaxed) == u8::MAX;
+    let light = if first || light == is_light() || pictured(ctx) {
+        light
+    } else {
+        is_light()
+    };
     let key = u8::from(light) << 4 | accent;
     if APPLIED.swap(key, Ordering::Relaxed) == key {
         return;
@@ -262,7 +401,112 @@ pub fn sync(ctx: &egui::Context, look: Appearance) {
     style(ctx);
 }
 
-/// Captions and titles (Bahnschrift).
+/// The window as it was before the theme changed, and when it did.
+#[derive(Clone)]
+struct Before {
+    picture: egui::TextureHandle,
+    since: f64,
+}
+
+fn before_id() -> egui::Id {
+    egui::Id::unique("theme_before")
+}
+
+/// Asks for the picture; true once it came, or did not come in time (hidden window).
+fn pictured(ctx: &egui::Context) -> bool {
+    const WAIT: f64 = 0.4;
+    let asked = egui::Id::unique("theme_asked");
+    let now = ctx.input(|i| i.time);
+    let taken = egui::Id::unique("theme_picture");
+    let picture = ctx.data_mut(|d| d.remove_temp::<Arc<egui::ColorImage>>(taken));
+    let since = ctx.data(|d| d.get_temp::<f64>(asked));
+    ctx.request_repaint();
+    match (since, picture) {
+        (Some(_), Some(image)) => {
+            let picture = ctx.load_texture("theme_before", image, egui::TextureOptions::LINEAR);
+            let before = Before {
+                picture,
+                since: now,
+            };
+            ctx.data_mut(|d| {
+                d.insert_temp(before_id(), before);
+                d.remove::<f64>(asked);
+            });
+            true
+        }
+        (Some(at), None) => {
+            let late = now - at > WAIT;
+            if late {
+                ctx.data_mut(|d| d.remove::<f64>(asked));
+            }
+            late
+        }
+        (None, _) => {
+            ctx.data_mut(|d| d.insert_temp(asked, now));
+            let keep = ctx.clone();
+            ctx.request_screenshot(move |image| {
+                keep.data_mut(|d| d.insert_temp(taken, image));
+                keep.request_repaint();
+            });
+            false
+        }
+    }
+}
+
+/// The six stripes cross the window, wiping the old theme off. Call last in the frame.
+pub fn sweep(ctx: &egui::Context) {
+    const TIME: f64 = 0.75;
+    let Some(before) = ctx.data(|d| d.get_temp::<Before>(before_id())) else {
+        return;
+    };
+    let x = ((ctx.input(|i| i.time) - before.since) / TIME) as f32;
+    if x >= 1.0 {
+        ctx.data_mut(|d| d.remove::<Before>(before_id()));
+        return;
+    }
+    ctx.request_repaint();
+    let x = x * x * (3.0 - 2.0 * x);
+    let window = ctx.content_rect();
+    let layer = egui::LayerId::new(egui::Order::Debug, before_id());
+    let p = ctx.layer_painter(layer);
+    // Slanted edge: the top runs ahead of the bottom.
+    let slant = window.height() * 0.45;
+    let stripe = window.width() * 0.028;
+    let band = stripe * STRIPES.len() as f32;
+    let front = window.left() + (window.width() + slant + band) * x;
+    let quad = |from: f32, to: f32| {
+        [
+            pos2(from, window.top()),
+            pos2(to, window.top()),
+            pos2(to - slant, window.bottom()),
+            pos2(from - slant, window.bottom()),
+        ]
+    };
+    let mut old = egui::Mesh::with_texture(before.picture.id());
+    for at in quad(front, front + slant + window.width() * 2.0) {
+        let uv = ((at - window.min) / window.size()).to_pos2();
+        old.vertices.push(egui::epaint::Vertex {
+            pos: at,
+            uv,
+            color: Color32::WHITE,
+        });
+    }
+    old.add_triangle(0, 1, 2);
+    old.add_triangle(0, 2, 3);
+    p.add(old);
+    for (i, color) in STRIPES.into_iter().enumerate() {
+        let to = front - stripe * i as f32;
+        let corners = quad(to - stripe - 0.8, to).to_vec();
+        p.add(egui::Shape::convex_polygon(corners, color, Stroke::NONE));
+    }
+}
+
+/// The time on the drawn keyboard's screen (Bahnschrift).
+pub fn digits(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("digits".into()))
+}
+
+/// Captions and titles (Montserrat SemiBold).
 pub fn legend(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("legend".into()))
 }
@@ -281,7 +525,7 @@ pub fn keycap_bold(size: f32) -> FontId {
 const MONTSERRAT_MEDIUM: &[u8] = include_bytes!("../../../assets/fonts/Montserrat-Medium.ttf");
 const MONTSERRAT_SEMIBOLD: &[u8] = include_bytes!("../../../assets/fonts/Montserrat-SemiBold.ttf");
 
-/// Windows fonts when present; otherwise egui's default stays.
+/// Montserrat, with the Windows fonts for what it lacks.
 fn fonts(cjk: bool) -> FontDefinitions {
     let mut fonts = FontDefinitions::default();
     let dir = std::env::var_os("WINDIR")
@@ -308,6 +552,19 @@ fn fonts(cjk: bool) -> FontDefinitions {
             text.insert(1, "yahei".into());
             legend.insert(1, "yahei".into());
         }
+    }
+    fonts
+        .families
+        .insert(FontFamily::Name("digits".into()), legend.clone());
+    // Montserrat is wide: a bit smaller than the size asked for.
+    for (name, bytes, list) in [
+        ("ui", MONTSERRAT_MEDIUM, &mut text),
+        ("ui-bold", MONTSERRAT_SEMIBOLD, &mut legend),
+    ] {
+        let mut data = FontData::from_static(bytes);
+        data.tweak.scale = 0.92;
+        fonts.font_data.insert(name.into(), Arc::new(data));
+        list.insert(0, name.into());
     }
     fonts.families.insert(FontFamily::Proportional, text);
     fonts
@@ -362,10 +619,10 @@ fn style(ctx: &egui::Context) {
         s.spacing.slider_width = 160.0;
         let v = &mut s.visuals;
         v.dark_mode = !light;
-        v.panel_fill = bg();
-        v.window_fill = panel();
+        v.panel_fill = Color32::TRANSPARENT;
+        v.window_fill = popup();
         v.window_stroke = Stroke::new(1.0, line());
-        v.window_corner_radius = CornerRadius::same(10);
+        v.window_corner_radius = CornerRadius::same(12);
         v.extreme_bg_color = field();
         v.faint_bg_color = panel();
         v.weak_text_color = Some(muted());
@@ -374,6 +631,7 @@ fn style(ctx: &egui::Context) {
         v.error_fg_color = red();
         v.selection.bg_fill = accent();
         v.selection.stroke = Stroke::new(1.0, on_accent());
+        v.slider_trailing_fill = true;
         let w = &mut v.widgets;
         let none = Color32::TRANSPARENT;
         for (w, fill, line) in [
@@ -383,32 +641,65 @@ fn style(ctx: &egui::Context) {
             (&mut w.active, widget_active(), accent()),
             (&mut w.open, raised(), accent()),
         ] {
-            w.bg_fill = fill;
+            w.bg_fill = palette().solid;
             w.weak_bg_fill = fill;
             w.bg_stroke = Stroke::new(1.0, line);
             w.fg_stroke = Stroke::new(1.0, text());
-            w.corner_radius = CornerRadius::same(6);
+            w.corner_radius = CornerRadius::same(8);
             w.expansion = 0.0;
         }
     });
 }
 
+/// A box inside a floating panel.
 pub fn card() -> egui::Frame {
     egui::Frame::new()
         .fill(panel())
-        .corner_radius(CornerRadius::same(8))
+        .stroke(Stroke::new(1.0, line()))
+        .corner_radius(CornerRadius::same(12))
         .inner_margin(16.0)
 }
 
 pub fn row() -> egui::Frame {
     egui::Frame::new()
         .fill(panel())
-        .corner_radius(CornerRadius::same(6))
+        .corner_radius(CornerRadius::same(10))
         .inner_margin(egui::Margin::symmetric(14, 10))
 }
 
+/// A dialog over the whole window.
+pub fn modal(id: &'static str) -> egui::Modal {
+    egui::Modal::new(egui::Id::unique(id)).frame(
+        egui::Frame::new()
+            .fill(popup())
+            .stroke(Stroke::new(1.0, line()))
+            .corner_radius(CornerRadius::same(16))
+            .shadow(egui::Shadow {
+                offset: [0, 6],
+                blur: 24,
+                spread: 0,
+                color: Color32::from_black_alpha(90),
+            })
+            .inner_margin(20.0),
+    )
+}
+
+/// A floating panel over the stripes.
+pub fn floating(painter: &egui::Painter, rect: Rect) {
+    let round = CornerRadius::same(16);
+    let shadow = egui::Shadow {
+        offset: [0, 5],
+        blur: 20,
+        spread: 0,
+        color: Color32::from_black_alpha(if is_light() { 40 } else { 110 }),
+    };
+    painter.add(shadow.as_shape(rect, round));
+    painter.rect_filled(rect, round, glass());
+    painter.rect_stroke(rect, round, Stroke::new(1.0, line()), StrokeKind::Inside);
+}
+
 pub fn primary(text: &str) -> egui::Button<'static> {
-    egui::Button::new(egui::RichText::new(text).color(on_primary()).strong()).fill(primary_fill())
+    egui::Button::new(egui::RichText::new(text).color(on_accent()).strong()).fill(accent())
 }
 
 pub fn section(ui: &mut egui::Ui, title: &str, note: &str) {
@@ -429,16 +720,13 @@ pub enum Icon {
     Chevron,
     Plug,
     Menu,
-    Bug,
+    Help,
     Gear,
-    Update,
     Macro,
     Profiles,
     Hook,
     Eye,
     EyeOff,
-    Globe,
-    Moon,
     Usb,
     Radio,
     Bluetooth,
@@ -498,14 +786,9 @@ pub fn icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             painter.rect_stroke(body, r * 0.2, s, StrokeKind::Middle);
             painter.line_segment([p(0.0, 0.25), p(0.0, 0.9)], s);
         }
-        Icon::Bug => {
-            painter.circle_stroke(p(0.0, 0.2), r * 0.5, s);
-            painter.circle_filled(p(0.0, -0.5), r * 0.24, color);
-            painter.line_segment([p(0.0, -0.1), p(0.0, 0.65)], s);
-            for y in [-0.05, 0.25, 0.55] {
-                painter.line_segment([p(-0.5, y), p(-0.9, y - 0.15)], s);
-                painter.line_segment([p(0.5, y), p(0.9, y - 0.15)], s);
-            }
+        Icon::Help => {
+            painter.circle_stroke(c, r * 0.88, s);
+            painter.text(c, Align2::CENTER_CENTER, "?", legend(r * 1.35), color);
         }
         Icon::Gear => {
             let tooth = Stroke::new(s.width * 2.2, color);
@@ -516,23 +799,6 @@ pub fn icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             }
             painter.circle_stroke(c, r * 0.56, s);
             painter.circle_stroke(c, r * 0.2, s);
-        }
-        Icon::Update => {
-            for half in [0.0, std::f32::consts::PI] {
-                let pts: Vec<Pos2> = (0..=10)
-                    .map(|k| {
-                        let a = half + 0.35 + 2.3 * k as f32 / 10.0;
-                        c + vec2(a.cos(), a.sin()) * r * 0.72
-                    })
-                    .collect();
-                let tip = pts[pts.len() - 1];
-                let a = half + 0.35 + 2.3;
-                let back = vec2(a.cos(), a.sin());
-                let along = vec2(-a.sin(), a.cos());
-                painter.add(egui::Shape::line(pts, s));
-                painter.line_segment([tip, tip - along * r * 0.32 + back * r * 0.18], s);
-                painter.line_segment([tip, tip - along * r * 0.32 - back * r * 0.18], s);
-            }
         }
         Icon::Macro => {
             for (y, w) in [(-0.6, 1.5), (-0.15, 1.1), (0.3, 0.7)] {
@@ -580,44 +846,6 @@ pub fn icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             painter.add(egui::Shape::line(arc, s));
             painter.line_segment([p(-0.5, 0.3), p(-0.5, -0.05)], s);
             painter.circle_stroke(p(0.2, -0.9), r * 0.12, s);
-        }
-        Icon::Globe => {
-            painter.circle_stroke(c, r * 0.85, s);
-            painter.line_segment([p(-0.85, 0.0), p(0.85, 0.0)], s);
-            let meridian: Vec<Pos2> = (0..=16)
-                .map(|k| {
-                    let a = std::f32::consts::PI * (k as f32 / 16.0 - 0.5);
-                    c + vec2(a.cos() * 0.38, a.sin() * 0.85) * r
-                })
-                .collect();
-            let mirror: Vec<Pos2> = meridian
-                .iter()
-                .map(|q| pos2(2.0 * c.x - q.x, q.y))
-                .collect();
-            painter.add(egui::Shape::line(meridian, s));
-            painter.add(egui::Shape::line(mirror, s));
-        }
-        Icon::Moon => {
-            let outer = r * 0.82;
-            let inner_c = c + vec2(0.42, -0.3) * r;
-            let mut pts: Vec<Pos2> = (0..=24)
-                .map(|k| {
-                    let a = 0.35 + (std::f32::consts::TAU - 1.6) * k as f32 / 24.0;
-                    c + vec2(a.cos(), a.sin()) * outer
-                })
-                .collect();
-            let (first, last) = (pts[0], pts[pts.len() - 1]);
-            let start = (last - inner_c).angle();
-            let mut end = (first - inner_c).angle();
-            if end > start {
-                end -= std::f32::consts::TAU;
-            }
-            let ri = (last - inner_c).length();
-            pts.extend((1..24).map(|k| {
-                let a = start + (end - start) * k as f32 / 24.0;
-                inner_c + vec2(a.cos(), a.sin()) * ri
-            }));
-            painter.add(egui::Shape::closed_line(pts, s));
         }
         Icon::Usb => {
             painter.line_segment([p(0.0, 0.85), p(0.0, -0.6)], s);
@@ -693,186 +921,235 @@ pub fn icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
     }
 }
 
-/// `fold` goes from 0 (expanded) to 1 (collapsed: only the icon; the name shows on hover).
+/// `fold` goes from 0 (expanded) to 1 (collapsed: only the icon; the name shows on hover). `pill`
+/// is where the mark of the selected item is now: the text changes color as it passes.
 pub fn nav_item(
     ui: &mut egui::Ui,
     selected: bool,
-    enabled: bool,
     icon_kind: Icon,
     text: &str,
+    indent: f32,
     fold: f32,
+    pill: Option<Rect>,
 ) -> egui::Response {
-    let size = vec2(ui.available_width(), 36.0);
-    let sense = if enabled {
-        Sense::click()
-    } else {
-        Sense::hover()
-    };
-    let (rect, response) = ui.allocate_exact_size(size, sense);
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, enabled, selected, text));
+    let size = vec2(ui.available_width(), 34.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, selected, text));
+    let indent = indent * (1.0 - fold);
+    let body = Rect::from_min_max(pos2(rect.left() + indent, rect.top()), rect.max);
+    // The filled pill behind the selected item slides, so the sidebar draws it.
+    let ctx = ui.ctx();
+    let on = pill.map_or(f32::from(u8::from(selected)), |r| {
+        1.0 - ((r.top() - rect.top()).abs() / rect.height()).min(1.0)
+    });
+    let over = ctx.animate_bool_with_time(response.id.with("over"), response.hovered(), 0.12);
     let p = ui.painter();
-    if selected {
-        p.rect_filled(rect, 7.0, raised());
-    } else if enabled && response.hovered() {
-        p.rect_filled(rect, 7.0, hover());
+    if !selected {
+        p.rect_filled(body, 10.0, hover().gamma_multiply(over));
     }
-    let color = match (enabled, selected) {
-        (false, _) => disabled(),
-        (true, true) => self::text(),
-        _ => nav_text(),
-    };
-    let ic = Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), Vec2::splat(16.0));
-    icon(p, ic, icon_kind, color);
-    // The name fades out in the first half of the fold, before the panel narrows over it.
-    let ink = (1.0 - fold * 2.0).clamp(0.0, 1.0);
-    if ink > 0.0 {
-        p.text(
-            pos2(rect.left() + 38.0, rect.center().y),
-            Align2::LEFT_CENTER,
-            text,
-            FontId::proportional(14.0),
-            color.gamma_multiply(ink),
-        );
-    }
+    let color = nav_text().lerp_to_gamma(on_accent(), on);
+    let body = body.translate(vec2(2.0 * over * (1.0 - on) * (1.0 - fold), 0.0));
+    let at = pos2(body.left() + 20.0, body.center().y);
+    icon(p, Rect::from_center_size(at, Vec2::splat(16.0)), icon_kind, color);
+    nav_label(p, body, text, color, fold);
     if response.has_focus() {
-        p.rect_stroke(rect, 7.0, Stroke::new(1.0, muted()), StrokeKind::Inside);
+        p.rect_stroke(body, 10.0, Stroke::new(1.0, muted()), StrokeKind::Inside);
     }
     let response = if fold > 0.5 {
         response.on_hover_text(text)
     } else {
         response
     };
-    if enabled {
-        response.on_hover_cursor(egui::CursorIcon::PointingHand)
-    } else {
-        response
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// The name fades out in the first half of the fold, before the panel narrows over it.
+pub fn nav_label(p: &egui::Painter, row: Rect, text: &str, color: Color32, fold: f32) {
+    let ink = (1.0 - fold * 2.0).clamp(0.0, 1.0);
+    if ink > 0.0 {
+        p.text(
+            pos2(row.left() + 38.0, row.center().y),
+            Align2::LEFT_CENTER,
+            text,
+            FontId::proportional(14.0),
+            color.gamma_multiply(ink),
+        );
     }
 }
 
-pub fn tabs<T: PartialEq + Copy>(ui: &mut egui::Ui, current: &mut T, items: &[(T, &str)]) {
+/// The rounded bar at the top of the window; `add` puts the buttons in it.
+pub fn toolbar(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::new()
-        .fill(sidebar())
-        .corner_radius(CornerRadius::same(9))
-        .inner_margin(3.0)
+        .fill(popup())
+        .stroke(Stroke::new(1.0, line()))
+        .corner_radius(CornerRadius::same(16))
+        .shadow(egui::Shadow {
+            offset: [0, 2],
+            blur: 16,
+            spread: 0,
+            color: Color32::from_black_alpha(if is_light() { 50 } else { 120 }),
+        })
+        .inner_margin(egui::Margin::symmetric(3, 2))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
-                for &(value, text) in items {
-                    let selected = *current == value;
-                    let font = FontId::proportional(14.0);
-                    let width = ui
-                        .painter()
-                        .layout_no_wrap(text.to_string(), font.clone(), self::text())
-                        .size()
-                        .x;
-                    let (rect, response) =
-                        ui.allocate_exact_size(vec2(width + 30.0, 30.0), Sense::click());
-                    response.widget_info(|| {
-                        egui::WidgetInfo::selected(egui::Role::Tab, true, selected, text)
-                    });
-                    let p = ui.painter();
-                    if selected {
-                        p.rect_filled(rect, 7.0, raised());
-                    } else if response.hovered() {
-                        p.rect_filled(rect, 7.0, hover());
-                    }
-                    let color = if selected { self::text() } else { muted() };
-                    p.text(rect.center(), Align2::CENTER_CENTER, text, font, color);
-                    if response.has_focus() {
-                        p.rect_stroke(rect, 7.0, Stroke::new(1.0, muted()), StrokeKind::Inside);
-                    }
-                    if response
-                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                        .clicked()
-                    {
-                        *current = value;
-                    }
-                }
+                add(ui);
             });
         });
 }
 
-pub fn tabs_centered<T: PartialEq + Copy>(ui: &mut egui::Ui, current: &mut T, items: &[(T, &str)]) {
-    let font = FontId::proportional(14.0);
-    let widths: f32 = items
-        .iter()
-        .map(|(_, text)| {
-            ui.painter()
-                .layout_no_wrap(text.to_string(), font.clone(), self::text())
-                .size()
-                .x
-                + 30.0
-        })
-        .sum();
-    // Strip padding (2 x 3) and the gap between tabs.
-    let total = widths + 6.0 + 2.0 * items.len().saturating_sub(1) as f32;
-    ui.horizontal(|ui| {
-        ui.add_space(((ui.available_width() - total) / 2.0).max(0.0));
-        tabs(ui, current, items);
+pub fn toolbar_button(ui: &mut egui::Ui, role: egui::Role, selected: bool, text: &str) -> bool {
+    toolbar_item(ui, role, selected, text, None).clicked()
+}
+
+fn toolbar_item(
+    ui: &mut egui::Ui,
+    role: egui::Role,
+    selected: bool,
+    text: &str,
+    pill: Option<egui::Rangef>,
+) -> egui::Response {
+    let font = FontId::proportional(13.5);
+    let width = ui
+        .painter()
+        .layout_no_wrap(text.to_string(), font.clone(), self::text())
+        .size()
+        .x;
+    let (rect, response) = ui.allocate_exact_size(vec2(width + 24.0, 26.0), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::selected(role, true, selected, text));
+    let ctx = ui.ctx();
+    let on = pill.map_or(f32::from(u8::from(selected)), |r| {
+        let shared = r.max.min(rect.right()) - r.min.max(rect.left());
+        (shared / rect.width()).clamp(0.0, 1.0)
     });
+    let over = ctx.animate_bool_with_time(response.id.with("over"), response.hovered(), 0.12);
+    let p = ui.painter();
+    if !selected {
+        p.rect_filled(rect, 13.0, hover().gamma_multiply(over));
+    }
+    let color = muted()
+        .lerp_to_gamma(self::text(), over)
+        .lerp_to_gamma(on_accent(), on);
+    p.text(rect.center(), Align2::CENTER_CENTER, text, font, color);
+    if response.has_focus() {
+        p.rect_stroke(rect, 13.0, Stroke::new(1.0, muted()), StrokeKind::Inside);
+    }
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// Goes inside a [`toolbar`]. The pill slides to the chosen tab.
+pub fn tabs<T: PartialEq + Copy>(ui: &mut egui::Ui, current: &mut T, items: &[(T, &str)]) {
+    tabs_with_news(ui, current, items, None);
+}
+
+/// `news` puts a dot on one tab, with the text shown on hover.
+pub fn tabs_with_news<T: PartialEq + Copy>(
+    ui: &mut egui::Ui,
+    current: &mut T,
+    items: &[(T, &str)],
+    news: Option<(T, &str)>,
+) {
+    let pill = ui.painter().add(egui::Shape::Noop);
+    let left = ui.min_rect().left();
+    let id = egui::Id::unique("tab_pill").with(items[0].1);
+    let (x_id, width_id) = (id.with("x"), id.with("width"));
+    // Where it was in the last frame.
+    let was = ui.ctx().data(|d| {
+        let x = left + d.get_temp::<f32>(x_id)?;
+        Some(egui::Rangef::new(x, x + d.get_temp::<f32>(width_id)?))
+    });
+    let mut at = None;
+    for &(value, text) in items {
+        let mut item = toolbar_item(ui, egui::Role::Tab, *current == value, text, was);
+        if let Some((_, hint)) = news.filter(|n| n.0 == value) {
+            news_dot(ui.painter(), item.rect.right_top() + vec2(-9.0, 7.0));
+            item = item.on_hover_text(hint);
+        }
+        if item.clicked() {
+            *current = value;
+        }
+        if *current == value {
+            at = Some(item.rect);
+        }
+    }
+    if let Some(r) = at {
+        let x = left + glide(ui.ctx(), x_id, r.left() - left, 16.0);
+        let width = glide(ui.ctx(), width_id, r.width(), 16.0);
+        let rect = Rect::from_min_size(pos2(x, r.top()), vec2(width, r.height()));
+        ui.painter()
+            .set(pill, egui::Shape::rect_filled(rect, 13.0, accent()));
+    }
+}
+
+/// Something new is waiting here.
+pub fn news_dot(painter: &egui::Painter, at: Pos2) {
+    painter.circle_filled(at, 5.5, glass());
+    painter.circle_filled(at, 4.0, STRIPES[3]);
 }
 
 pub fn dot(painter: &egui::Painter, at: Pos2, color: Color32) {
     painter.circle_filled(at, 4.0, color);
 }
 
-pub fn steps(ui: &mut egui::Ui, label: &str, value: &mut u8, range: RangeInclusive<u8>) {
+/// Name and value over a thin track that fills with the accent color.
+pub fn slider(
+    ui: &mut egui::Ui,
+    label: &str,
+    value: &mut u8,
+    range: RangeInclusive<u8>,
+    show: impl Fn(u8) -> String,
+) -> egui::Response {
     let (first, last) = (*range.start(), *range.end());
-    let n = f32::from(last - first + 1);
-    ui.horizontal(|ui| {
-        let layout = egui::Layout::left_to_right(egui::Align::Center);
-        ui.allocate_ui_with_layout(Vec2::new(80.0, 30.0), layout, |ui| {
-            ui.set_min_width(80.0);
-            ui.label(label);
+    let span = f32::from(last - first).max(1.0);
+    let width = ui.available_width().min(320.0);
+    let (rect, response) = ui.allocate_exact_size(vec2(width, 42.0), Sense::click_and_drag());
+    let track = Rect::from_min_max(
+        pos2(rect.left() + 7.0, rect.bottom() - 13.0),
+        pos2(rect.right() - 7.0, rect.bottom() - 9.0),
+    );
+    if let Some(p) = response.interact_pointer_pos() {
+        let f = ((p.x - track.left()) / track.width()).clamp(0.0, 1.0);
+        *value = first + (f * span).round() as u8;
+    }
+    if response.has_focus() {
+        let (more, less) = ui.input(|i| {
+            (
+                i.key_pressed(egui::Key::ArrowRight),
+                i.key_pressed(egui::Key::ArrowLeft),
+            )
         });
-        let width = (ui.available_width() - 30.0).clamp(110.0, 250.0);
-        let (rect, response) =
-            ui.allocate_exact_size(Vec2::new(width, 30.0), Sense::click_and_drag());
-        if let Some(p) = response.interact_pointer_pos() {
-            let i = ((p.x - rect.left()) / width * n)
-                .floor()
-                .clamp(0.0, n - 1.0);
-            *value = first + i as u8;
+        if more {
+            *value = value.saturating_add(1).min(last);
         }
-        if response.has_focus() {
-            let (more, less) = ui.input(|i| {
-                (
-                    i.key_pressed(egui::Key::ArrowRight),
-                    i.key_pressed(egui::Key::ArrowLeft),
-                )
-            });
-            if more {
-                *value = (*value + 1).min(last);
-            }
-            if less {
-                *value = value.saturating_sub(1).max(first);
-            }
-            let stroke = Stroke::new(1.0, muted());
-            ui.painter()
-                .rect_stroke(rect.expand(3.0), 4.0, stroke, StrokeKind::Outside);
+        if less {
+            *value = value.saturating_sub(1).max(first);
         }
-        let cell = width / n;
-        for k in 0..=last - first {
-            let x = rect.left() + cell * f32::from(k);
-            let h = 8.0 + 16.0 * (f32::from(k) + 1.0) / n;
-            let bar = Rect::from_min_max(
-                pos2(x + 1.5, rect.bottom() - 3.0 - h),
-                pos2(x + cell - 1.5, rect.bottom() - 3.0),
-            );
-            let on = first + k <= *value;
-            ui.painter()
-                .rect_filled(bar, 2.0, if on { accent() } else { raised() });
-        }
-        response.widget_info(|| egui::WidgetInfo::slider(true, f64::from(*value), label));
-        response.on_hover_cursor(egui::CursorIcon::PointingHand);
-        ui.painter().text(
-            pos2(rect.right() + 10.0, rect.center().y),
-            Align2::LEFT_CENTER,
-            value.to_string(),
-            legend(15.0),
-            muted(),
-        );
-    });
+    }
+    response.widget_info(|| egui::WidgetInfo::slider(true, f64::from(*value), label));
+    let p = ui.painter();
+    let y = rect.top() + 9.0;
+    let name = label.to_uppercase();
+    p.text(pos2(rect.left(), y), Align2::LEFT_CENTER, name, legend(12.0), text());
+    p.text(
+        pos2(rect.right(), y),
+        Align2::RIGHT_CENTER,
+        show(*value),
+        legend(13.0),
+        muted(),
+    );
+    let at = pos2(
+        track.left() + track.width() * f32::from(value.saturating_sub(first)) / span,
+        track.center().y,
+    );
+    p.rect_filled(track, 2.0, raised());
+    p.rect_filled(Rect::from_min_max(track.min, pos2(at.x, track.bottom())), 2.0, accent());
+    p.circle_filled(at, 7.0, Color32::WHITE);
+    p.circle_stroke(at, 7.0, Stroke::new(1.0, line()));
+    p.circle_filled(at, 4.5, accent());
+    if response.has_focus() {
+        p.circle_stroke(at, 10.0, Stroke::new(1.0, muted()));
+    }
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 pub fn eyebrow(ui: &mut egui::Ui, text: &str) {

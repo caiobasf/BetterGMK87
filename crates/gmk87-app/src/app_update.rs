@@ -12,7 +12,7 @@ const INTERVAL_SECS: i64 = 24 * 60 * 60;
 const TIMEOUT: Duration = Duration::from_secs(8);
 const MAX_NOTES: usize = 2000;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Release {
     pub version: Version,
     pub url: String,
@@ -37,14 +37,6 @@ pub struct Shared {
 impl Shared {
     pub fn state(&self) -> State {
         self.state.lock().map(|s| s.clone()).unwrap_or_default()
-    }
-
-    /// The newer release, if one was found and the user has not dismissed it.
-    pub fn available(&self, dismissed: Option<&str>) -> Option<Release> {
-        match self.state() {
-            State::Available(r) if dismissed != Some(r.version.to_string().as_str()) => Some(r),
-            _ => None,
-        }
     }
 
     /// Starts a check on its own thread; does nothing while one is running.
@@ -88,6 +80,11 @@ pub fn current() -> Version {
 
 pub fn is_newer(current: &Version, latest: &Version) -> bool {
     latest > current
+}
+
+/// Whether a release found earlier is still worth showing: newer, and not dismissed.
+pub fn worth_showing(found: &Release, current: &Version, dismissed: Option<&str>) -> bool {
+    is_newer(current, &found.version) && dismissed != Some(found.version.to_string().as_str())
 }
 
 pub fn due(last_check: Option<i64>, now: i64) -> bool {
@@ -274,16 +271,18 @@ mod tests {
     }
 
     #[test]
-    fn dismissing_hides_only_that_version() {
-        let shared = Shared::default();
+    fn a_found_release_shows_until_dismissed_or_installed() {
         let r = Release {
             version: v("0.2.0"),
-            url: "https://github.com/o/r".into(),
+            url: "https://github.com/x".into(),
             notes: String::new(),
         };
-        *shared.state.lock().unwrap() = State::Available(r.clone());
-        assert_eq!(shared.available(None), Some(r.clone()));
-        assert_eq!(shared.available(Some("0.2.0")), None);
-        assert_eq!(shared.available(Some("0.1.9")), Some(r));
+        let now = v("0.1.0");
+        assert!(worth_showing(&r, &now, None));
+        assert!(worth_showing(&r, &now, Some("0.1.9")));
+        assert!(!worth_showing(&r, &now, Some("0.2.0")));
+        assert!(!worth_showing(&r, &v("0.2.0"), None), "already installed");
+        let kept: Release = serde_json::from_str(&serde_json::to_string(&r).unwrap()).unwrap();
+        assert_eq!(kept, r);
     }
 }

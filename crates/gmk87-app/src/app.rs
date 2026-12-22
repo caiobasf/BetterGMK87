@@ -1,4 +1,5 @@
-//! Main window: app-drawn title bar, sidebar, the drawn keyboard, bottom bar (upload) and status.
+//! Main window: floating panels over the stripes (sidebar, top toolbar, the drawn keyboard and the
+//! page's panel, with its save buttons).
 //! Each page lives in its own `*_page.rs` module.
 
 use std::path::PathBuf;
@@ -7,7 +8,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Color32, RichText, Sense, Vec2};
-use gmk87_proto::lighting::{Lighting, Rgb};
+use gmk87_proto::lighting::{Lighting, Rgb, LEDS};
 use gmk87_proto::upload::Progress;
 use gmk87_proto::{DeviceId, DeviceState, DeviceSummary, Fit, MAX_TOTAL_FRAMES};
 
@@ -16,6 +17,7 @@ use crate::extras_page::{ExtrasTab, KeyTest};
 use crate::hooks;
 use crate::hotkey::{Hotkeys, Registered};
 use crate::i18n::t;
+use crate::keyboard_settings::KeyboardSettings;
 use crate::library::Library;
 use crate::lights_page::LightsTab;
 use crate::screens::{Layout, ScreenKind, Target};
@@ -54,8 +56,7 @@ pub enum Page {
     Screens,
     Hooks,
     Extras,
-    Updates,
-    Report,
+    Help,
     Settings,
 }
 
@@ -63,10 +64,10 @@ impl Page {
     const MAIN: [Self; 7] = [
         Self::Lights,
         Self::Keys,
-        Self::Macros,
         Self::Screens,
-        Self::Hooks,
+        Self::Macros,
         Self::Profiles,
+        Self::Hooks,
         Self::Extras,
     ];
 
@@ -79,8 +80,7 @@ impl Page {
             Self::Screens => t("Screen"),
             Self::Hooks => t("Hooks"),
             Self::Extras => t("Extras"),
-            Self::Updates => t("Updates"),
-            Self::Report => t("Report a problem"),
+            Self::Help => t("Help"),
             Self::Settings => t("Settings"),
         }
     }
@@ -94,20 +94,19 @@ impl Page {
             Self::Screens => Icon::Screen,
             Self::Hooks => Icon::Hook,
             Self::Extras => Icon::Extras,
-            Self::Updates => Icon::Update,
-            Self::Report => Icon::Bug,
+            Self::Help => Icon::Help,
             Self::Settings => Icon::Gear,
         }
     }
 
     /// Hidden without a recognized keyboard; Settings always opens (theme and about need none).
     pub const fn needs_keyboard(self) -> bool {
-        !matches!(self, Self::Report | Self::Settings | Self::Updates)
+        !matches!(self, Self::Help | Self::Settings)
     }
 
-    /// Fits in the window, no scrolling.
-    const fn fixed(self) -> bool {
-        matches!(self, Self::Updates | Self::Report | Self::Settings)
+    /// Pages without tabs show their name at the top of the panel.
+    const fn has_tabs(self) -> bool {
+        !matches!(self, Self::Macros | Self::Profiles | Self::Hooks | Self::Help)
     }
 }
 
@@ -119,8 +118,10 @@ pub enum ScreenTab {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingsTab {
-    Keyboard,
-    App,
+    General,
+    Interface,
+    Updates,
+    Changelog,
 }
 
 type Route = (Page, Option<ScreenTab>, Option<SettingsTab>);
@@ -138,20 +139,31 @@ fn route(name: &str) -> Option<Route> {
         "hooks" | "claude" | "claude code" => (Page::Hooks, None, None),
         "shortcuts" => (Page::Screens, Some(ScreenTab::List), None),
         "extras" | "test" | "typing" | "minigames" => (Page::Extras, None, None),
-        "updates" | "firmware" => (Page::Updates, None, None),
-        "keyboard" | "device" => (Page::Settings, None, Some(SettingsTab::Keyboard)),
-        "app" | "theme" | "about" => (Page::Settings, None, Some(SettingsTab::App)),
+        "updates" | "firmware" => (Page::Settings, None, Some(SettingsTab::Updates)),
+        "changelog" => (Page::Settings, None, Some(SettingsTab::Changelog)),
+        "app" | "theme" | "interface" => (Page::Settings, None, Some(SettingsTab::Interface)),
+        "keyboard" | "device" | "general" | "about" => {
+            (Page::Settings, None, Some(SettingsTab::General))
+        }
         "settings" => (Page::Settings, None, None),
-        "report a problem" | "problem" | "bug" => (Page::Report, None, None),
+        "help" | "report a problem" | "problem" | "bug" => (Page::Help, None, None),
         _ => return None,
     })
 }
 
-const SIDEBAR_WIDTH: f32 = 224.0;
-const SIDEBAR_FOLDED: f32 = 64.0;
+/// With the margin around the panel.
+const SIDEBAR_WIDTH: f32 = 240.0;
+const SIDEBAR_FOLDED: f32 = 76.0;
 /// Below this window width the sidebar collapses on its own.
 const NARROW_WINDOW: f32 = 1000.0;
-const TITLE_HEIGHT: f32 = 38.0;
+const TITLE_HEIGHT: f32 = 46.0;
+/// The band with the page's name, only in windows at least this tall.
+const HEADER_HEIGHT: f32 = 104.0;
+const HEADER_WINDOW: f32 = 760.0;
+/// Widest the panel under the keyboard gets.
+const EDITOR_WIDTH: f32 = 920.0;
+/// Below this title bar width the key groups go in the editor instead of the toolbar.
+const GROUPS_WIDTH: f32 = 900.0;
 /// Width of the border strip used for resizing.
 const RESIZE_EDGE: f32 = 5.0;
 const TOAST_TIME: Duration = Duration::from_secs(6);
@@ -194,6 +206,8 @@ pub struct GmkApp {
     pub settings_tab: SettingsTab,
     pub extras_tab: ExtrasTab,
     pub lights_tab: LightsTab,
+    /// The key groups to paint are in the top toolbar (it is wide enough).
+    pub groups_on_top: bool,
     /// The effect list (Lighting > Add effect) is open.
     pub adding_animation: bool,
     /// Sidebar opened by hand while the window is narrow (it collapses on its own then).
@@ -202,7 +216,7 @@ pub struct GmkApp {
     pub typing: Option<crate::typing::Test>,
     pub arcade: crate::games_page::Arcade,
     /// Lights sent in place of the user's own (key test).
-    pub keyboard_override: Option<crate::keyboard_settings::KeyboardSettings>,
+    pub keyboard_override: Option<KeyboardSettings>,
     edge: Option<(egui::viewport::ResizeDirection, egui::CursorIcon)>,
     pub report_text: String,
     /// "Profiles" page: name of the new one, which one is being renamed and the last notice.
@@ -214,8 +228,10 @@ pub struct GmkApp {
     pub profile_note: Option<Message>,
     /// Last version check and the previous frame's page (to act when entering one).
     pub updates_checked: Option<chrono::DateTime<chrono::Local>>,
-    last_page: Option<Page>,
+    last_page: Option<(Page, SettingsTab)>,
     pub reset_confirm: bool,
+    pub changelog: crate::changelog::View,
+    scene: Scene,
     pub claude_status: Option<String>,
     pub hooks_status: Result<hooks::Status, String>,
     pub statusline_status: Result<statusline::Status, String>,
@@ -269,10 +285,14 @@ pub struct GmkApp {
     pub keys_macros: bool,
     pub keymap: Option<Vec<Vec<u16>>>,
     pub keyboard_error: Option<String>,
-    /// Lights or keys changed and have not yet been sent or saved.
+    /// Lights or keys changed and have not yet been sent to the keyboard.
     pub keyboard_dirty: bool,
     keyboard_sent: Instant,
-    keyboard_unsaved: bool,
+    /// Lights and keys as last saved; `settings.keyboard` is the live edit shown on the keyboard.
+    stored_keyboard: KeyboardSettings,
+    /// Closing with unsaved changes: the question is open, or was already answered.
+    close_confirm: bool,
+    close_now: bool,
     /// "Select device" window open, the list received and whether it shows all devices.
     device_picker: bool,
     pub devices: Option<Result<Vec<DeviceSummary>, String>>,
@@ -294,10 +314,7 @@ pub struct GmkApp {
     /// The keyboard's VIA protocol and the macro buffer read; the text being edited for each macro.
     pub via_protocol: u16,
     pub macro_buffer: Option<Vec<u8>>,
-    /// Text of each macro and whether it can be edited (those with actions beyond text stay as
-    /// they are).
-    pub macro_drafts: Option<Vec<(String, bool)>>,
-    pub keyboard_saved: Option<Result<String, String>>,
+    pub macro_drafts: Option<Vec<crate::keys_page::MacroDraft>>,
     /// Firmware banks (v8) and the firmware write waiting for confirmation (image and name).
     pub banks: Option<Result<gmk87_proto::project_store::Banks, String>>,
     pub flash_confirm: Option<(Vec<u8>, String)>,
@@ -328,6 +345,7 @@ impl GmkApp {
         } = startup;
         theme::apply(&cc.egui_ctx, settings.appearance);
         let spotify = crate::nowplaying::spawn(worker.sender(), settings.spotify);
+        let stored_keyboard = settings.keyboard.clone();
         let mut app = Self {
             worker,
             settings,
@@ -337,9 +355,10 @@ impl GmkApp {
             hide_frames: if background { 2 } else { 0 },
             page: Page::Lights,
             screen_tab: ScreenTab::List,
-            settings_tab: SettingsTab::Keyboard,
+            settings_tab: SettingsTab::General,
             extras_tab: ExtrasTab::KeyTest,
             lights_tab: LightsTab::Animations,
+            groups_on_top: false,
             adding_animation: false,
             sidebar_peek: false,
             key_test: KeyTest::default(),
@@ -356,6 +375,8 @@ impl GmkApp {
             updates_checked: None,
             last_page: None,
             reset_confirm: false,
+            changelog: Default::default(),
+            scene: Scene::default(),
             claude_status: None,
             hooks_status: Err(String::new()),
             statusline_status: Err(String::new()),
@@ -403,7 +424,9 @@ impl GmkApp {
             keyboard_error: None,
             keyboard_dirty: false,
             keyboard_sent: Instant::now(),
-            keyboard_unsaved: false,
+            stored_keyboard,
+            close_confirm: false,
+            close_now: false,
             device_picker: false,
             devices: None,
             all_devices: false,
@@ -417,7 +440,6 @@ impl GmkApp {
             via_protocol: 9,
             macro_buffer: None,
             macro_drafts: None,
-            keyboard_saved: None,
             banks: None,
             flash_confirm: None,
             flash_typed: String::new(),
@@ -468,8 +490,24 @@ impl GmkApp {
         if !self.settings.check_app_updates {
             return None;
         }
+        let found = self.settings.pending_app_release.as_ref()?;
         let dismissed = self.settings.dismissed_app_version.as_deref();
-        self.app_update.available(dismissed)
+        let current = crate::app_update::current();
+        crate::app_update::worth_showing(found, &current, dismissed).then(|| found.clone())
+    }
+
+    /// Keeps what the check found: the next one may only run tomorrow.
+    fn keep_app_release(&mut self) {
+        use crate::app_update::State;
+        let found = match self.app_update.state() {
+            State::Available(release) => Some(release),
+            State::UpToDate => None,
+            _ => return,
+        };
+        if self.settings.pending_app_release != found {
+            self.settings.pending_app_release = found;
+            self.save_settings();
+        }
     }
 
     pub fn register_shortcuts(&mut self) {
@@ -482,8 +520,19 @@ impl GmkApp {
         }
     }
 
-    pub fn save_settings(&mut self) {
-        if let Err(e) = self.settings.save() {
+    /// Unsaved lights and keys stay out of the file. Returns whether it was written.
+    pub fn save_settings(&mut self) -> bool {
+        let result = if self.unsaved_changes() {
+            let stored = self.stored_keyboard.clone();
+            let live = std::mem::replace(&mut self.settings.keyboard, stored);
+            let result = self.settings.save();
+            self.settings.keyboard = live;
+            result
+        } else {
+            self.settings.save()
+        };
+        let ok = result.is_ok();
+        if let Err(e) = result {
             self.message = Some(Message {
                 ok: false,
                 text: tr!("Could not save the settings: {error}", error = e),
@@ -491,6 +540,41 @@ impl GmkApp {
         }
         self.worker
             .send(Request::ClaudeSettings(self.settings.hook_rules()));
+        ok
+    }
+
+    pub fn unsaved_changes(&self) -> bool {
+        !self.settings.keyboard.same_setup(&self.stored_keyboard)
+    }
+
+    /// Changes that are not the user's own (read from the keyboard, defaults) are not "unsaved".
+    pub fn adopt_keyboard(&mut self, change: impl FnOnce(&mut KeyboardSettings)) {
+        let clean = !self.unsaved_changes();
+        change(&mut self.settings.keyboard);
+        if clean {
+            self.stored_keyboard = self.settings.keyboard.clone();
+        }
+    }
+
+    /// Saves lights and keys: settings file, profile in use and the keyboard's own memory (v8).
+    pub fn commit_keyboard(&mut self, may_create_profile: bool) -> bool {
+        self.stored_keyboard = self.settings.keyboard.clone();
+        self.settings.sync_profile(may_create_profile);
+        self.keyboard_dirty = true;
+        self.save_settings()
+    }
+
+    fn discard_keyboard(&mut self) {
+        self.settings.keyboard = self.stored_keyboard.clone();
+        self.remap_target = None;
+        self.keyboard_dirty = true;
+    }
+
+    pub fn note_saved(&mut self) {
+        self.message = Some(Message {
+            ok: true,
+            text: t("Changes saved.").into(),
+        });
     }
 
     pub fn keyboard_ready(&self) -> bool {
@@ -584,7 +668,7 @@ impl GmkApp {
                 Event::State(state) => {
                     if !self.settings.keyboard.side.set {
                         let side = gmk87_proto::lighting::SideLight::from_config(&state.config);
-                        self.settings.keyboard.side.set_light(&side);
+                        self.adopt_keyboard(|k| k.side.set_light(&side));
                     }
                     if !self.settings.keyboard.lights_set {
                         let lights = Lighting::from_config(&state.config);
@@ -603,16 +687,25 @@ impl GmkApp {
                 } => {
                     self.keymap = Some(layers);
                     self.via_protocol = protocol;
-                    self.macro_drafts = None;
-                    self.macro_buffer = Some(macros);
+                    self.set_macros(macros);
+                }
+                Event::MacrosWritten(macros) => {
+                    self.set_macros(macros);
+                    self.keyboard_error = None;
+                    self.note_saved();
                 }
                 Event::Battery(b) => self.battery = b,
-                Event::SavedOnKeyboard(result) => self.keyboard_saved = Some(result),
+                Event::NotSavedOnKeyboard(e) => {
+                    self.message = Some(Message {
+                        ok: false,
+                        text: tr!("Not saved in the keyboard's memory: {error}", error = e),
+                    });
+                }
                 Event::Banks(result) => self.banks = Some(result),
                 Event::Keyboard(result) => self.keyboard_error = result.err(),
                 Event::Side(result) => self.side_error = result.err(),
                 Event::SideLight(side) if !self.settings.keyboard.side.set => {
-                    self.settings.keyboard.side.set_light(&side);
+                    self.adopt_keyboard(|k| k.side.set_light(&side));
                 }
                 Event::SideLight(_) => {}
                 Event::BackupDone(result) => {
@@ -751,18 +844,19 @@ impl GmkApp {
         firmware || self.app_update_offer().is_some()
     }
 
-    /// On entering a page: Updates checks the versions; Settings reads the devices.
+    /// On entering a page: the updates tab checks the versions; Settings reads the devices.
     fn entered(&mut self, ctx: &egui::Context) {
-        if self.last_page == Some(self.page) {
+        let now = (self.page, self.settings_tab);
+        if self.last_page == Some(now) {
             return;
         }
-        self.last_page = Some(self.page);
-        match self.page {
-            Page::Updates => {
+        self.last_page = Some(now);
+        match now {
+            (Page::Settings, SettingsTab::Updates) => {
                 self.check_updates();
                 self.check_app_update(ctx, false);
             }
-            Page::Settings => self.worker.send(Request::ListDevices),
+            (Page::Settings, SettingsTab::General) => self.worker.send(Request::ListDevices),
             _ => {}
         }
     }
@@ -772,88 +866,109 @@ impl GmkApp {
         self.screen_tab = ScreenTab::List;
     }
 
-    /// With no recognized keyboard, only the device and the problem report show.
+    /// With no recognized keyboard, only the device, the settings and the help show.
     fn sidebar(&mut self, ui: &mut egui::Ui, fold: f32) {
-        ui.add_space(10.0);
-        self.device_block(ui, fold);
-        ui.add_space(14.0);
+        ui.spacing_mut().item_spacing.y = 2.0;
+        let pill = ui.painter().add(egui::Shape::Noop);
+        self.scene.nav = None;
+        self.logo(ui, fold);
+        ui.add_space(12.0);
         let ready = self.keyboard_ready();
-        ui.spacing_mut().item_spacing.y = 3.0;
+        if ready {
+            nav_section(ui, t("Profile"), fold);
+            self.profile_block(ui, fold);
+            ui.add_space(12.0);
+        }
+        nav_section(ui, t("Device"), fold);
+        self.device_block(ui, fold);
         if ready {
             for page in Page::MAIN {
-                let selected = self.page == page;
-                if theme::nav_item(ui, selected, true, page.icon(), page.label(), fold).clicked() {
-                    self.page = page;
-                }
+                self.nav_page(ui, page, 14.0, fold);
             }
         }
         ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
-            ui.add_space(12.0);
-            let footer: &[Page] = if ready || self.app_update_offer().is_some() {
-                &[Page::Report, Page::Updates]
-            } else {
-                &[Page::Report]
-            };
+            self.nav_page(ui, Page::Help, 0.0, fold);
             let badge = self.update_available();
-            for &page in footer {
-                let selected = self.page == page;
-                let item = theme::nav_item(ui, selected, true, page.icon(), page.label(), fold);
-                if page == Page::Updates && badge {
-                    let open = egui::pos2(item.rect.right() - 16.0, item.rect.center().y);
-                    let folded = egui::pos2(item.rect.left() + 29.0, item.rect.top() + 10.0);
-                    let at = open.lerp(folded, fold);
-                    ui.painter().circle_filled(at, 4.0, theme::accent());
-                }
-                if item.clicked() {
-                    self.page = page;
-                }
+            let item = self.nav_page(ui, Page::Settings, 0.0, fold);
+            if badge {
+                let open = egui::pos2(item.right() - 16.0, item.center().y);
+                let folded = egui::pos2(item.left() + 29.0, item.top() + 10.0);
+                theme::news_dot(ui.painter(), open.lerp(folded, fold));
             }
-            ui.add_space(4.0);
-            let line = Vec2::new(ui.available_width(), 1.0);
-            let (rect, _) = ui.allocate_exact_size(line, Sense::hover());
-            ui.painter()
-                .rect_filled(rect.shrink2(Vec2::new(6.0, 0.0)), 0.0, theme::raised());
         });
+        if let Some(r) = self.scene.nav {
+            let id = egui::Id::unique("nav_pill");
+            let y = theme::glide(ui.ctx(), id.with("y"), r.top(), 16.0);
+            let x = theme::glide(ui.ctx(), id.with("x"), r.left(), 16.0);
+            let end = egui::pos2(r.right(), y + r.height());
+            let rect = egui::Rect::from_min_max(egui::pos2(x, y), end);
+            self.scene.pill = Some(rect);
+            ui.painter()
+                .set(pill, egui::Shape::rect_filled(rect, 10.0, theme::accent()));
+        }
     }
 
-    fn title_bar(&mut self, ui: &mut egui::Ui) {
-        let ctx = ui.ctx().clone();
-        let rect = ui.max_rect();
-        let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
-
-        let drag = ui.interact(
-            rect,
-            egui::Id::unique("window_drag"),
-            Sense::click_and_drag(),
+    fn nav_page(&mut self, ui: &mut egui::Ui, page: Page, indent: f32, fold: f32) -> egui::Rect {
+        let selected = self.page == page;
+        let item = theme::nav_item(
+            ui,
+            selected,
+            page.icon(),
+            page.label(),
+            indent,
+            fold,
+            self.scene.pill,
         );
+        if item.clicked() {
+            self.page = page;
+        }
+        if selected {
+            self.scene.nav = Some(item.rect.with_min_x(item.rect.left() + indent * (1.0 - fold)));
+        }
+        item.rect
+    }
+
+    /// The name and the button that folds the sidebar; the rest of the row drags the window.
+    fn logo(&mut self, ui: &mut egui::Ui, fold: f32) {
+        let size = Vec2::new(ui.available_width(), 34.0);
+        let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+        self.drag_window(ui, rect, "logo_drag");
+        let ink = (1.0 - fold * 2.0).clamp(0.0, 1.0);
+        let text = RichText::new("BetterGMK87")
+            .font(theme::legend(20.0))
+            .color(theme::text().gamma_multiply(ink));
+        if ink > 0.0 {
+            let mut child = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(rect.with_min_x(rect.left() + 10.0))
+                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            );
+            child.add(egui::Label::new(text).selectable(false).extend());
+        }
+        let open = rect.right() - 15.0;
+        let x = open + (rect.center().x - open) * fold;
+        self.menu_button(ui, egui::pos2(x, rect.center().y));
+    }
+
+    fn drag_window(&self, ui: &egui::Ui, rect: egui::Rect, id: &str) {
+        let ctx = ui.ctx();
+        let drag = ui.interact(rect, egui::Id::unique(id), Sense::click_and_drag());
         if drag.double_clicked() {
+            let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
             ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
         } else if drag.drag_started_by(egui::PointerButton::Primary) && self.edge.is_none() {
             ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
         }
+    }
 
-        self.menu_button(ui, rect);
+    /// Connection and battery on the left, the page's tabs in the center, window buttons.
+    fn title_bar(&mut self, ui: &mut egui::Ui, locked: bool) {
+        let ctx = ui.ctx().clone();
+        let rect = ui.max_rect();
+        let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+        self.drag_window(ui, rect, "window_drag");
+
         let p = ui.painter();
-        let name = p.text(
-            egui::pos2(rect.left() + 52.0, rect.center().y),
-            egui::Align2::LEFT_CENTER,
-            "BetterGMK87",
-            theme::legend(17.0),
-            theme::text(),
-        );
-        let tag = if self.conn == Conn::Simulated {
-            t("SIMULATED")
-        } else {
-            ""
-        };
-        p.text(
-            egui::pos2(name.right() + 7.0, rect.center().y + 1.0),
-            egui::Align2::LEFT_CENTER,
-            tag,
-            theme::legend(11.5),
-            theme::muted(),
-        );
-
         let size = if maximized {
             Icon::Restore
         } else {
@@ -865,18 +980,19 @@ impl GmkApp {
             (Icon::Minimize, t("Minimize")),
         ];
         let width = 46.0;
+        let ink = theme::text();
         for (i, (kind, label)) in buttons.into_iter().enumerate() {
             let right = rect.right() - width * i as f32;
             let r = egui::Rect::from_min_max(
                 egui::pos2(right - width, rect.top()),
-                egui::pos2(right, rect.bottom()),
+                egui::pos2(right, rect.top() + 32.0),
             );
             let response = ui.interact(r, egui::Id::unique(("window", i)), Sense::click());
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
             let (fill, color) = match (response.hovered(), kind == Icon::Close) {
                 (true, true) => (Color32::from_rgb(196, 43, 28), Color32::WHITE),
-                (true, false) => (theme::raised(), theme::text()),
-                _ => (Color32::TRANSPARENT, theme::muted()),
+                (true, false) => (theme::raised(), ink),
+                _ => (Color32::TRANSPARENT, ink),
             };
             p.rect_filled(r, 0.0, fill);
             let mark = egui::Rect::from_center_size(r.center(), Vec2::splat(10.0));
@@ -889,13 +1005,86 @@ impl GmkApp {
                 });
             }
         }
-        let right = rect.right() - width * 3.0;
-        let line = egui::Rect::from_center_size(
-            egui::pos2(right - 3.0, rect.center().y),
-            Vec2::new(1.0, 16.0),
+        let left = self.status_pill(ui, egui::pos2(rect.left() + 10.0, rect.center().y));
+        if locked || !self.page.has_tabs() {
+            return;
+        }
+        self.groups_on_top = self.painting() && rect.width() >= GROUPS_WIDTH;
+        // Centered with the width of the previous frame.
+        let id = egui::Id::unique("toolbar_width");
+        let before: f32 = ctx.data(|d| d.get_temp(id)).unwrap_or(0.0);
+        let right = rect.right() - 3.0 * width - 10.0;
+        let x = (rect.center().x - before / 2.0)
+            .min(right - before)
+            .max(left + 10.0);
+        let area = egui::Rect::from_min_max(
+            egui::pos2(x, rect.top() + 7.0),
+            egui::pos2(right.max(x + 1.0), rect.bottom()),
         );
-        ui.painter().rect_filled(line, 0.0, theme::line());
-        self.title_tools(ui, rect, right - 6.0);
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(area)
+                .layout(egui::Layout::left_to_right(egui::Align::Min)),
+        );
+        theme::toolbar(&mut child, |ui| self.page_tabs(ui));
+        let now = child.min_rect().width();
+        if (now - before).abs() > 0.5 {
+            ctx.data_mut(|d| d.insert_temp(id, now));
+            ctx.request_repaint();
+        }
+    }
+
+    /// How the keyboard is connected, and its battery. Returns where it ends.
+    fn status_pill(&self, ui: &mut egui::Ui, at: egui::Pos2) -> f32 {
+        let (color, text, hint) = self.connection();
+        let link = self.link();
+        // v9 reports charging; before that, on the cable, assume it is charging.
+        let charging = match self.battery {
+            Some(b) => b.charge == gmk87_proto::project_store::Charge::Charging,
+            None => link == Some(Icon::Usb),
+        };
+        let p = ui.painter();
+        let back = p.add(egui::Shape::Noop);
+        let mut tip = vec![text.to_string()];
+        let right = match link {
+            Some(icon) => {
+                // Orange: receiver not answering.
+                let c = at + Vec2::new(18.0, 0.0);
+                theme::icon(p, egui::Rect::from_center_size(c, Vec2::splat(14.0)), icon, color);
+                let percent = self.battery.map(|b| b.percent);
+                let (note, right) = battery(p, at + Vec2::new(33.0, 0.0), percent, charging);
+                tip.push(note);
+                right
+            }
+            None => {
+                theme::dot(p, at + Vec2::new(15.0, 0.0), color);
+                p.text(
+                    at + Vec2::new(25.0, 0.0),
+                    egui::Align2::LEFT_CENTER,
+                    text,
+                    egui::FontId::proportional(12.5),
+                    theme::text(),
+                )
+                .right()
+            }
+        } + 13.0;
+        let rect = egui::Rect::from_min_max(
+            egui::pos2(at.x, at.y - 15.0),
+            egui::pos2(right, at.y + 15.0),
+        );
+        p.set(back, egui::Shape::rect_filled(rect, 15.0, theme::glass()));
+        p.rect_stroke(
+            rect,
+            15.0,
+            egui::Stroke::new(1.0, theme::line()),
+            egui::StrokeKind::Inside,
+        );
+        if !hint.is_empty() {
+            tip.push(hint);
+        }
+        ui.interact(rect, egui::Id::unique("status_pill"), Sense::hover())
+            .on_hover_text(tip.join("\n"));
+        right
     }
 
     /// In a narrow window it is collapsed unless opened by hand.
@@ -907,23 +1096,20 @@ impl GmkApp {
         }
     }
 
-    fn menu_button(&mut self, ui: &mut egui::Ui, bar: egui::Rect) {
+    fn menu_button(&mut self, ui: &mut egui::Ui, at: egui::Pos2) {
         let ctx = ui.ctx().clone();
-        let r = egui::Rect::from_center_size(
-            egui::pos2(bar.left() + 26.0, bar.center().y),
-            Vec2::splat(30.0),
-        );
+        let r = egui::Rect::from_center_size(at, Vec2::splat(28.0));
         let response = ui.interact(r, egui::Id::unique("side_menu"), Sense::click());
         let p = ui.painter();
         if response.hovered() {
-            p.rect_filled(r, 7.0, theme::raised());
+            p.rect_filled(r, 4.0, theme::raised());
         }
         let color = if response.hovered() {
             theme::text()
         } else {
             theme::muted()
         };
-        let mark = egui::Rect::from_center_size(r.center(), Vec2::splat(15.0));
+        let mark = egui::Rect::from_center_size(r.center(), Vec2::splat(14.0));
         theme::icon(p, mark, Icon::Menu, color);
         let folded = self.sidebar_folded(&ctx);
         let tip = if folded {
@@ -931,6 +1117,7 @@ impl GmkApp {
         } else {
             t("Collapse menu")
         };
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tip));
         if response
             .on_hover_text(tip)
             .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -941,80 +1128,6 @@ impl GmkApp {
             } else {
                 self.settings.sidebar_collapsed = !folded;
                 self.save_settings();
-            }
-        }
-    }
-
-    fn title_tools(&mut self, ui: &mut egui::Ui, rect: egui::Rect, right: f32) {
-        let light = theme::is_light();
-        let tools = [
-            (if light { Icon::Light } else { Icon::Moon }, 0),
-            (Icon::Globe, 1),
-            (Icon::Gear, 2),
-        ];
-        let mut x = right - 6.0;
-        for (kind, which) in tools {
-            let r = egui::Rect::from_center_size(
-                egui::pos2(x - 16.0, rect.center().y),
-                Vec2::splat(30.0),
-            );
-            x -= 34.0;
-            let response = ui.interact(r, egui::Id::unique(("tool", which)), Sense::click());
-            let on = which == 2 && self.page == Page::Settings;
-            let p = ui.painter();
-            if response.hovered() || on {
-                p.rect_filled(r, 7.0, theme::raised());
-            }
-            let color = if response.hovered() || on {
-                theme::text()
-            } else {
-                theme::muted()
-            };
-            let mark = egui::Rect::from_center_size(r.center(), Vec2::splat(15.0));
-            theme::icon(p, mark, kind, color);
-            let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
-            match which {
-                0 => {
-                    let tip = if light {
-                        crate::i18n::t("Dark theme")
-                    } else {
-                        crate::i18n::t("Light theme")
-                    };
-                    if response.on_hover_text(tip).clicked() {
-                        self.settings.appearance.mode = if light {
-                            theme::ThemeMode::Dark
-                        } else {
-                            theme::ThemeMode::Light
-                        };
-                        self.save_settings();
-                    }
-                }
-                1 => {
-                    let current = self.settings.language;
-                    let mut chosen = None;
-                    egui::Popup::menu(&response).show(|ui| {
-                        ui.set_min_width(150.0);
-                        for lang in crate::i18n::Language::ALL {
-                            let text = format!("{}   {}", lang.code(), lang.native());
-                            if ui.selectable_label(lang == current, text).clicked() {
-                                chosen = Some(lang);
-                            }
-                        }
-                    });
-                    response.on_hover_text(crate::i18n::t("Language"));
-                    if let Some(lang) = chosen.filter(|l| *l != current) {
-                        self.settings.language = lang;
-                        self.save_settings();
-                    }
-                }
-                _ => {
-                    if response
-                        .on_hover_text(crate::i18n::t("Settings"))
-                        .clicked()
-                    {
-                        self.page = Page::Settings;
-                    }
-                }
             }
         }
     }
@@ -1076,6 +1189,25 @@ impl GmkApp {
         }
     }
 
+    /// The profile in use; a click lists the others.
+    fn profile_block(&mut self, ui: &mut egui::Ui, fold: f32) {
+        let name = self
+            .settings
+            .profile
+            .clone()
+            .unwrap_or_else(|| t("New profile").to_string());
+        let response = nav_block(ui, &name, fold, |p, at, _| {
+            let ball = egui::Rect::from_center_size(at, Vec2::splat(18.0));
+            crate::light_widgets::dot(p, ball, crate::light_widgets::Dot::Rainbow, false, false);
+        });
+        self.profile_menu(&response);
+        response.on_hover_text(if self.settings.profile.is_some() {
+            t("Click to switch profiles.")
+        } else {
+            t("New (created when you save)")
+        });
+    }
+
     fn device_block(&mut self, ui: &mut egui::Ui, fold: f32) {
         let (color, text, hint) = self.connection();
         let name = match (&self.conn, self.settings.device) {
@@ -1087,87 +1219,16 @@ impl GmkApp {
             _ if self.keyboard_ready() => "Zuoya GMK87".to_string(),
             _ => t("No keyboard").to_string(),
         };
-        let link = self.link();
-        // v9 reports charging; before that, on the cable, assume it is charging.
-        let charging = match self.battery {
-            Some(b) => b.charge == gmk87_proto::project_store::Charge::Charging,
-            None => link == Some(Icon::Usb),
-        };
-        let size = Vec2::new(ui.available_width(), 56.0);
-        let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-        let p = ui.painter();
-        let fill = if response.hovered() {
-            theme::raised()
-        } else {
-            theme::panel()
-        };
-        p.rect_filled(rect, 8.0, fill);
-        let mut battery_note = String::new();
-        if fold > 0.5 {
-            let cx = rect.center().x;
-            match link {
-                Some(icon) => {
-                    let mark = egui::Rect::from_center_size(
-                        egui::pos2(cx, rect.top() + 20.0),
-                        Vec2::splat(15.0),
-                    );
-                    theme::icon(p, mark, icon, color);
-                    let at = egui::pos2(cx - 12.0, rect.top() + 40.0);
-                    let percent = self.battery.map(|b| b.percent);
-                    battery_note = battery(p, at, percent, charging, false);
-                }
-                None => theme::dot(p, rect.center(), color),
-            }
-        } else {
-            let top = rect.top() + 18.0;
-            match link {
-                Some(icon) => {
-                    // Orange: receiver not answering.
-                    let mark = egui::Rect::from_center_size(
-                        egui::pos2(rect.left() + 19.0, top),
-                        Vec2::splat(14.0),
-                    );
-                    theme::icon(p, mark, icon, color);
-                    let at = egui::pos2(rect.left() + 34.0, top);
-                    let percent = self.battery.map(|b| b.percent);
-                    battery_note = battery(p, at, percent, charging, true);
-                }
-                None => {
-                    theme::dot(p, egui::pos2(rect.left() + 16.0, top), color);
-                    p.text(
-                        egui::pos2(rect.left() + 26.0, top),
-                        egui::Align2::LEFT_CENTER,
-                        text,
-                        egui::FontId::proportional(12.0),
-                        theme::muted(),
-                    );
-                }
-            }
-            p.text(
-                egui::pos2(rect.left() + 12.0, rect.top() + 39.0),
-                egui::Align2::LEFT_CENTER,
-                &name,
-                egui::FontId::proportional(14.5),
-                theme::text(),
-            );
-            let chevron = egui::Rect::from_center_size(
-                egui::pos2(rect.right() - 18.0, rect.center().y),
-                Vec2::splat(14.0),
-            );
-            theme::icon(p, chevron, Icon::Chevron, theme::muted());
-            if self.busy.is_some() && !self.uploading() {
-                let spin = egui::Rect::from_center_size(
-                    egui::pos2(rect.right() - 40.0, rect.center().y),
-                    Vec2::splat(14.0),
-                );
-                ui.put(spin, egui::Spinner::new().size(12.0));
-            }
+        let response = nav_block(ui, &name, fold, |p, at, ink| {
+            theme::icon(p, egui::Rect::from_center_size(at, Vec2::splat(18.0)), Icon::Keys, ink);
+            p.circle_filled(at + Vec2::new(9.0, -7.0), 3.0, color);
+        });
+        if self.busy.is_some() && !self.uploading() && fold < 0.5 {
+            let at = egui::pos2(response.rect.right() - 36.0, response.rect.center().y);
+            let spin = egui::Rect::from_center_size(at, Vec2::splat(14.0));
+            ui.place(spin, egui::Spinner::new().size(12.0));
         }
-        let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
         let mut tip = vec![text.to_string()];
-        if !battery_note.is_empty() {
-            tip.push(battery_note);
-        }
         if !hint.is_empty() {
             tip.push(hint);
         }
@@ -1197,7 +1258,7 @@ impl GmkApp {
         let current: Option<DeviceId> = self.settings.device.map(Into::into);
         let mut choice: Option<Option<DeviceId>> = None;
         let mut refresh = false;
-        let modal = egui::Modal::new(egui::Id::unique("device_picker")).show(ctx, |ui| {
+        let modal = theme::modal("device_picker").show(ctx, |ui| {
             ui.set_width(520.0);
             ui.heading(t("Select device"));
             ui.label(
@@ -1402,10 +1463,47 @@ impl GmkApp {
         });
     }
 
-    fn page_header(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new(self.page.label()).font(theme::legend(22.0)));
-        ui.add_space(4.0);
+    /// The page's tabs, in the top toolbar.
+    fn page_tabs(&mut self, ui: &mut egui::Ui) {
+        let news = self
+            .update_available()
+            .then(|| (SettingsTab::Updates, t("Update available")));
         match self.page {
+            Page::Lights => {
+                theme::tabs(
+                    ui,
+                    &mut self.lights_tab,
+                    &[
+                        (LightsTab::Animations, t("Animations")),
+                        (LightsTab::Side, "LED"),
+                    ],
+                );
+                if self.groups_on_top {
+                    let (line, _) = ui.allocate_exact_size(Vec2::new(9.0, 26.0), Sense::hover());
+                    let line = egui::Rect::from_center_size(line.center(), Vec2::new(1.0, 14.0));
+                    ui.painter().rect_filled(line, 0.0, theme::line());
+                    self.paint_groups(ui, |ui, text| {
+                        theme::toolbar_button(ui, egui::Role::Button, false, text)
+                    });
+                }
+            }
+            Page::Keys => {
+                // Keyboard, Fn layer and macros; on the macros tab the layer is picked in the card.
+                let before = if self.keys_macros { 2 } else { self.layer };
+                let mut tab = before;
+                theme::tabs(
+                    ui,
+                    &mut tab,
+                    &[(0, t("Keyboard")), (1, t("FN layer")), (2, t("Macros"))],
+                );
+                if tab != before {
+                    self.keys_macros = tab == 2;
+                    if tab < 2 {
+                        self.layer = tab;
+                    }
+                    self.remap_target = None;
+                }
+            }
             Page::Screens => theme::tabs(
                 ui,
                 &mut self.screen_tab,
@@ -1414,46 +1512,53 @@ impl GmkApp {
                     (ScreenTab::Clocks, t("Clocks")),
                 ],
             ),
-            Page::Settings => theme::tabs(
+            Page::Settings => theme::tabs_with_news(
                 ui,
                 &mut self.settings_tab,
                 &[
-                    (SettingsTab::Keyboard, t("Keyboard")),
-                    (SettingsTab::App, t("App")),
+                    (SettingsTab::General, t("General")),
+                    (SettingsTab::Interface, t("Interface")),
+                    (SettingsTab::Updates, t("Updates")),
+                    (SettingsTab::Changelog, t("Changelog")),
                 ],
+                news,
             ),
             Page::Extras => theme::tabs(
                 ui,
                 &mut self.extras_tab,
                 &[
                     (ExtrasTab::KeyTest, t("Keyboard test")),
-                    (ExtrasTab::Typing, "Typing test"),
+                    (ExtrasTab::Typing, t("Typing test")),
                     (ExtrasTab::Games, t("Minigames")),
                 ],
             ),
-            Page::Lights
-            | Page::Keys
-            | Page::Hooks
-            | Page::Macros
-            | Page::Profiles
-            | Page::Updates
-            | Page::Report => {}
+            Page::Hooks | Page::Macros | Page::Profiles | Page::Help => {}
         }
-        ui.add_space(6.0);
     }
 
-    fn keyboard_card(&mut self, ui: &mut egui::Ui, total: usize) {
+    /// Top of the floating panel: the profile being edited, or the name of a page without tabs.
+    fn panel_title(&self, ui: &mut egui::Ui) {
+        let title = match self.page {
+            Page::Lights | Page::Keys => match &self.settings.profile {
+                Some(name) => name.as_str(),
+                None => t("New profile"),
+            },
+            page if !page.has_tabs() && !self.scene.header => page.label(),
+            _ => return,
+        };
+        ui.label(
+            RichText::new(title.to_uppercase())
+                .font(theme::legend(14.0))
+                .extra_letter_spacing(0.6)
+                .color(theme::nav_text()),
+        );
+        ui.add_space(4.0);
+    }
+
+    fn keyboard_card(&mut self, ui: &mut egui::Ui) {
         theme::card().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    self.send_button(ui, total);
-                    ui.add_space(8.0);
-                    let wrap =
-                        egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true);
-                    ui.with_layout(wrap, |ui| self.show_now(ui));
-                });
-            });
+            ui.horizontal_wrapped(|ui| self.show_now(ui));
             if self.busy.as_ref().is_some_and(|b| b.what == UPLOAD) {
                 ui.add_space(6.0);
                 self.progress_bar(ui);
@@ -1509,41 +1614,18 @@ impl GmkApp {
     }
 
     fn keyboard_view(&mut self, ui: &mut egui::Ui) {
-        match self.page {
-            Page::Lights => theme::tabs_centered(
-                ui,
-                &mut self.lights_tab,
-                &[
-                    (LightsTab::Animations, t("Animations")),
-                    (LightsTab::Side, "LED"),
-                ],
-            ),
-            _ => {
-                // Keyboard, Fn layer and macros; on the macros tab the layer is picked in the card.
-                let before = if self.keys_macros { 2 } else { self.layer };
-                let mut tab = before;
-                theme::tabs_centered(
-                    ui,
-                    &mut tab,
-                    &[(0, t("Keyboard")), (1, t("FN layer")), (2, t("Macros"))],
-                );
-                if tab != before {
-                    self.keys_macros = tab == 2;
-                    if tab < 2 {
-                        self.layer = tab;
-                    }
-                    self.remap_target = None;
-                }
-            }
-        }
-        ui.add_space(8.0);
-        // Smaller than the page: the keyboard is a reference, the settings stay in view.
-        let room = ui.ctx().content_rect().height() * 0.36;
-        let width = (ui.available_width() * 0.78)
-            .min(860.0)
+        let room = ui.ctx().content_rect().height() * 0.37;
+        let width = (ui.available_width() * 0.9)
+            .min(980.0)
             .min(room / board::height_for(1.0));
         let keys = self.page == Page::Keys;
-        let (lights, layer) = (self.light_colors(), self.layer);
+        let layer = self.layer;
+        // Remapping shows plain keys: the effects get in the way of reading them.
+        let lights = if keys {
+            [Color32::BLACK; LEDS]
+        } else {
+            self.light_colors()
+        };
         let pressed = self.key_test.held.clone();
         let held = |p: u8| pressed.contains(&p);
         // The drawing's color is chosen only in Settings > Keyboard.
@@ -1557,7 +1639,8 @@ impl GmkApp {
                 locked: keys,
                 changed: &changed,
                 held: &held,
-                color: self.settings.board_color,
+                white: self.settings.board_color.is_white(),
+                still: false,
                 knob_turn: self.key_test.knob_angle,
                 screen: self.screen_texture(),
                 clock: chrono::Local::now().format("%H:%M").to_string(),
@@ -1566,6 +1649,7 @@ impl GmkApp {
             ui.vertical_centered(|ui| board::show(ui, width, &view))
                 .inner
         };
+        self.scene.board = touch.rect;
         if touch.screen {
             self.go_screens();
         } else if keys {
@@ -1575,30 +1659,57 @@ impl GmkApp {
         }
     }
 
-    /// Sends and saves lights and keys, without a message for every pixel dragged.
+    /// Shows lights and keys on the keyboard, without a message for every pixel dragged.
     fn drive_keyboard(&mut self, ctx: &egui::Context) {
-        if self.keyboard_dirty && self.keyboard_sent.elapsed() >= KEYBOARD_INTERVAL {
-            self.keyboard_dirty = false;
-            self.keyboard_unsaved = true;
-            self.keyboard_sent = Instant::now();
-            let settings = Box::new(
-                self.keyboard_override
-                    .clone()
-                    .unwrap_or_else(|| self.settings.keyboard.clone()),
-            );
-            self.worker.send(Request::Keyboard(settings));
+        if !self.keyboard_dirty {
+            return;
         }
-        if self.keyboard_unsaved && !ctx.input(|i| i.pointer.any_down()) {
-            self.keyboard_unsaved = false;
-            self.sync_active_profile();
-            if let Err(e) = self.settings.save() {
-                self.keyboard_error =
-                    Some(tr!("could not save the settings: {error}", error = e));
-            }
-        }
-        if self.keyboard_dirty || self.keyboard_unsaved {
+        if self.keyboard_sent.elapsed() < KEYBOARD_INTERVAL {
             ctx.request_repaint_after(KEYBOARD_INTERVAL);
+            return;
         }
+        self.keyboard_dirty = false;
+        self.keyboard_sent = Instant::now();
+        let saved = self.keyboard_override.is_none() && !self.unsaved_changes();
+        let settings = self.keyboard_override.as_ref();
+        let settings = Box::new(settings.unwrap_or(&self.settings.keyboard).clone());
+        self.worker.send(Request::Keyboard { settings, saved });
+    }
+
+    fn has_footer(&self) -> bool {
+        match self.page {
+            Page::Lights | Page::Keys | Page::Macros => true,
+            Page::Screens => self.screen_tab == ScreenTab::List,
+            _ => false,
+        }
+    }
+
+    /// "Save changes" on the right of every page that edits what is on the keyboard.
+    fn footer(&mut self, ui: &mut egui::Ui, total: usize) {
+        ui.horizontal(|ui| {
+            let layout = egui::Layout::right_to_left(egui::Align::Center);
+            ui.with_layout(layout, |ui| match self.page {
+                Page::Screens => {
+                    self.send_button(ui, total);
+                    if self.edited {
+                        unsaved_note(ui);
+                    }
+                }
+                Page::Macros => self.save_macros_buttons(ui),
+                _ => {
+                    let changed = self.unsaved_changes();
+                    match save_buttons(ui, changed, changed) {
+                        Some(true) => {
+                            if self.commit_keyboard(true) {
+                                self.note_saved();
+                            }
+                        }
+                        Some(false) => self.discard_keyboard(),
+                        None => {}
+                    }
+                }
+            });
+        });
     }
 
     /// The reason it may be unavailable goes in the tooltip.
@@ -1607,7 +1718,7 @@ impl GmkApp {
         let loading = self.drafts.iter().any(|d| d.slot.is_loading());
         let broken = self.drafts.iter().any(|d| d.slot.error().is_some());
         let ready = self.can_upload() && !over && !loading && !broken && !self.drafts.is_empty();
-        let button = theme::primary(t("Send to the keyboard")).min_size(Vec2::new(180.0, 34.0));
+        let button = save_button();
         let project = matches!(self.conn, Conn::Project { upload: true, .. });
         let hint = if matches!(self.conn, Conn::Project { upload: false, .. }) {
             t("This version of the project firmware can only switch screens").to_string()
@@ -1695,11 +1806,14 @@ impl GmkApp {
         }
         let (ok, text) = (message.ok, message.text.clone());
         let mut close = false;
+        // Above the footer, so it does not cover "Save changes".
+        let bottom = if self.has_footer() { -76.0 } else { -24.0 };
         egui::Area::new(egui::Id::unique("notice"))
-            .anchor(egui::Align2::RIGHT_BOTTOM, Vec2::new(-20.0, -20.0))
+            .anchor(egui::Align2::RIGHT_BOTTOM, Vec2::new(-20.0, bottom))
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
                 theme::card()
+                    .fill(theme::popup())
                     .stroke(egui::Stroke::new(1.0, if ok { green() } else { red() }))
                     .show(ui, |ui| {
                         ui.set_max_width(420.0);
@@ -1723,7 +1837,7 @@ impl GmkApp {
         }
         let simulated = self.conn == Conn::Simulated;
         let project = matches!(self.conn, Conn::Project { .. });
-        let modal = egui::Modal::new(egui::Id::unique("confirm_upload")).show(ctx, |ui| {
+        let modal = theme::modal("confirm_upload").show(ctx, |ui| {
             ui.set_width(380.0);
             ui.heading(t("Send to the keyboard?"));
             ui.add_space(6.0);
@@ -1799,6 +1913,52 @@ impl GmkApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
             tracing::info!("window hidden; the app keeps running in the tray");
+        } else if self.unsaved_changes() && !self.close_now {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.close_confirm = true;
+        }
+    }
+
+    fn close_dialog(&mut self, ctx: &egui::Context) {
+        if !self.close_confirm {
+            return;
+        }
+        let modal = theme::modal("confirm_close").show(ctx, |ui| {
+            ui.set_width(380.0);
+            ui.heading(t("Save the changes before closing?"));
+            ui.add_space(6.0);
+            ui.label(t("The lights or keys were changed and not saved."));
+            ui.add_space(10.0);
+            let mut answer = None;
+            ui.horizontal(|ui| {
+                if ui.add(theme::primary(t("Save changes"))).clicked() {
+                    answer = Some(true);
+                }
+                if ui.button(t("Discard")).clicked() {
+                    answer = Some(false);
+                }
+                if ui.button(t("Cancel")).clicked() {
+                    ui.close();
+                }
+            });
+            answer
+        });
+        match modal.inner {
+            // If the file could not be written, the window stays open with the error.
+            Some(true) => self.close_now = self.commit_keyboard(true),
+            Some(false) => {
+                self.discard_keyboard();
+                self.close_now = true;
+            }
+            None if modal.should_close() => {}
+            None => return,
+        }
+        self.close_confirm = false;
+        if self.close_now {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        } else {
+            // After "Quit" in the tray, closing the window goes back to only hiding it.
+            self.quit.store(false, Ordering::SeqCst);
         }
     }
 }
@@ -1816,6 +1976,7 @@ impl eframe::App for GmkApp {
             tray.sync_language();
         }
         self.poll_events(&ctx);
+        self.keep_app_release();
         self.handle_drops(&ctx);
 
         if self.hide_frames > 0 {
@@ -1829,7 +1990,6 @@ impl eframe::App for GmkApp {
 
         let total = self.prepare_drafts(&ctx);
 
-        let space = |x, y| egui::Margin::symmetric(x, y);
         let ready = self.keyboard_ready();
         let locked = self.page.needs_keyboard() && !ready;
         self.entered(&ctx);
@@ -1838,12 +1998,7 @@ impl eframe::App for GmkApp {
         self.find_edge(&ctx);
         self.sync_key_hook(&ctx);
         self.sync_game(&ctx);
-        egui::Panel::top("window")
-            .frame(egui::Frame::new().fill(theme::sidebar()))
-            .exact_size(TITLE_HEIGHT)
-            .resizable(false)
-            .show_separator_line(false)
-            .show(ui, |ui| self.title_bar(ui));
+        self.scene(ui, board);
         if ctx.content_rect().width() >= NARROW_WINDOW {
             self.sidebar_peek = false;
         }
@@ -1851,112 +2006,73 @@ impl eframe::App for GmkApp {
         let fold = ctx.animate_bool_with_time(egui::Id::unique("menu_folded"), folded, 0.18);
         let fold = fold * fold * (3.0 - 2.0 * fold);
         egui::Panel::left("nav")
-            .frame(
-                egui::Frame::new()
-                    .fill(theme::sidebar())
-                    .inner_margin(space(12, 0)),
-            )
+            .frame(egui::Frame::new().inner_margin(8.0))
             .resizable(false)
             .exact_size(SIDEBAR_WIDTH + (SIDEBAR_FOLDED - SIDEBAR_WIDTH) * fold)
             .show_separator_line(false)
-            .show(ui, |ui| self.sidebar(ui, fold));
-        let bar = egui::Frame::new().fill(theme::sidebar());
-        // Screen upload: the progress is shown in the Screens page card.
-        let shown_in_card = list && self.busy.as_ref().is_some_and(|b| b.what == UPLOAD);
-        if self.uploading() && !shown_in_card {
-            egui::Panel::bottom("progress")
-                .frame(bar.inner_margin(space(24, 8)))
-                .show_separator_line(false)
-                .show(ui, |ui| self.progress_bar(ui));
-        }
-        if !locked && matches!(self.page, Page::Lights | Page::Keys) {
-            egui::Panel::bottom("profile")
-                .frame(bar.inner_margin(space(24, 8)))
-                .show_separator_line(false)
-                .show(ui, |ui| self.profile_footer(ui));
-        }
-        let back = egui::Frame::new().fill(theme::bg());
-        if !locked {
-            egui::Panel::top("title")
-                .frame(back.inner_margin(egui::Margin {
-                    left: 24,
-                    right: 24,
-                    top: 16,
-                    bottom: 4,
-                }))
-                .show_separator_line(false)
-                .show(ui, |ui| self.page_header(ui));
-        }
-        if board {
-            egui::Panel::top("keyboard")
-                .frame(back.inner_margin(space(24, 10)))
-                .show_separator_line(false)
-                .show(ui, |ui| self.keyboard_view(ui));
-        }
-        self.library_rect = None;
-        if list {
-            egui::Panel::right("library")
-                .frame(egui::Frame::new().fill(theme::sidebar()).inner_margin(12.0))
-                .resizable(true)
-                .default_size(230.0)
-                .show(ui, |ui| self.library_panel(ui, &ctx));
-        }
-        let page = back.inner_margin(space(24, 10));
-        egui::CentralPanel::default().frame(page).show(ui, |ui| {
-            if locked {
-                self.no_keyboard(ui);
-                return;
-            }
-            // These pages fill the window and scroll inside: the lighting card down to the
-            // footer, the hook store under its settings panel.
-            match self.page {
-                Page::Lights => return self.lights_page(ui),
-                Page::Keys => return self.keys_page(ui),
-                Page::Hooks => return self.hooks_page(ui, &ctx),
-                _ => {}
-            }
-            if self.page.fixed() {
-                match self.page {
-                    Page::Updates => self.updates_page(ui),
-                    Page::Report => self.report_page(ui),
-                    _ => match self.settings_tab {
-                        SettingsTab::Keyboard => self.settings_keyboard(ui),
-                        SettingsTab::App => self.settings_app(ui),
-                    },
+            .show(ui, |ui| {
+                let rect = ui.max_rect();
+                theme::floating(ui.painter(), rect);
+                let mut inside = ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(rect.shrink(10.0))
+                        .layout(egui::Layout::top_down(egui::Align::Min)),
+                );
+                self.sidebar(&mut inside, fold);
+            });
+        egui::Panel::top("window")
+            .frame(egui::Frame::new())
+            .exact_size(TITLE_HEIGHT)
+            .resizable(false)
+            .show_separator_line(false)
+            .show(ui, |ui| self.title_bar(ui, locked));
+        let margin = egui::Margin {
+            left: 4,
+            right: 12,
+            top: 4,
+            bottom: 10,
+        };
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().inner_margin(margin))
+            .show(ui, |ui| {
+                let id = egui::Id::unique("board_shown");
+                if board {
+                    let shown = theme::glide(&ctx, id, 1.0, 8.0);
+                    ui.scope(|ui| {
+                        ui.multiply_opacity(shown);
+                        self.keyboard_view(ui);
+                    });
+                    ui.add_space(12.0);
+                } else {
+                    ctx.data_mut(|d| d.insert_temp(id, 0.0_f32));
+                    self.page_header(ui);
                 }
-                return;
-            }
-            let id = (self.page, self.screen_tab, self.settings_tab);
-            egui::ScrollArea::vertical()
-                .id_salt(format!("{id:?}"))
-                .auto_shrink([false, false])
-                .show(ui, |ui| match self.page {
-                    Page::Macros => self.macros_section(ui),
-                    Page::Profiles => self.profiles_page(ui),
-                    Page::Extras => self.extras_page(ui, &ctx),
-                    Page::Screens => match self.screen_tab {
-                        ScreenTab::List => {
-                            self.keyboard_card(ui, total);
-                            ui.add_space(10.0);
-                            self.screens_page(ui, &ctx);
-                            ui.add_space(14.0);
-                            theme::section(
-                                ui,
-                                t("Shortcuts"),
-                                t("combinations that switch the screen, whatever program is focused"),
-                            );
-                            self.shortcuts_page(ui);
-                        }
-                        ScreenTab::Clocks => self.clocks_page(ui, &ctx),
-                    },
-                    Page::Lights
-                    | Page::Keys
-                    | Page::Hooks
-                    | Page::Updates
-                    | Page::Report
-                    | Page::Settings => {}
-                });
-        });
+                let area = ui.available_rect_before_wrap();
+                let width = if board {
+                    area.width().min(EDITOR_WIDTH)
+                } else {
+                    area.width()
+                };
+                let rect = egui::Rect::from_center_size(
+                    area.center(),
+                    Vec2::new(width, area.height().max(80.0)),
+                );
+                let frame = self.scene.panel(&ctx, rect);
+                theme::floating(ui.painter(), frame);
+                // A new page or tab rises into place.
+                let shown = self.scene.enter(&ctx, (self.page, self.tab_index()));
+                let inner = rect
+                    .shrink2(Vec2::new(18.0, 14.0))
+                    .translate(Vec2::new(0.0, 14.0 * (1.0 - shown)));
+                let mut inside = ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(inner)
+                        .layout(egui::Layout::top_down(egui::Align::Min)),
+                );
+                inside.multiply_opacity(shown);
+                inside.set_clip_rect(frame.intersect(ui.clip_rect()));
+                self.page_panel(&mut inside, &ctx, locked, list, total);
+            });
 
         self.device_dialog(&ctx);
         self.clock_confirm_dialog(&ctx);
@@ -1966,7 +2082,9 @@ impl eframe::App for GmkApp {
         self.confirm_dialog(&ctx, total);
         self.editor_dialog(&ctx);
         self.remap_dialog(&ctx);
+        self.close_dialog(&ctx);
         self.toast(&ctx);
+        theme::sweep(&ctx);
         self.drive_keyboard(&ctx);
         self.resize_window(&ctx);
 
@@ -1991,6 +2109,324 @@ impl eframe::App for GmkApp {
     }
 }
 
+impl GmkApp {
+    /// What goes in the floating panel: title, page, library and the buttons at the bottom.
+    fn page_panel(
+        &mut self,
+        ui: &mut egui::Ui,
+        ctx: &egui::Context,
+        locked: bool,
+        list: bool,
+        total: usize,
+    ) {
+        let bar = egui::Frame::new().inner_margin(egui::Margin {
+            top: 10,
+            ..egui::Margin::ZERO
+        });
+        // Screen upload: the progress is shown in the Screens page card.
+        let shown_in_card = list && self.busy.as_ref().is_some_and(|b| b.what == UPLOAD);
+        if self.uploading() && !shown_in_card {
+            egui::Panel::bottom("progress")
+                .frame(bar)
+                .show_separator_line(false)
+                .show(ui, |ui| self.progress_bar(ui));
+        }
+        if !locked && self.has_footer() {
+            egui::Panel::bottom("footer")
+                .frame(bar)
+                .show_separator_line(false)
+                .show(ui, |ui| self.footer(ui, total));
+        }
+        self.library_rect = None;
+        if list {
+            let left = egui::Margin {
+                left: 14,
+                ..egui::Margin::ZERO
+            };
+            egui::Panel::right("library")
+                .frame(egui::Frame::new().inner_margin(left))
+                .resizable(true)
+                .default_size(230.0)
+                .show(ui, |ui| self.library_panel(ui, ctx));
+        }
+        let right = egui::Margin {
+            right: if list { 10 } else { 0 },
+            ..egui::Margin::ZERO
+        };
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().inner_margin(right))
+            .show(ui, |ui| {
+                if locked {
+                    self.no_keyboard(ui);
+                    return;
+                }
+                self.panel_title(ui);
+                self.page_content(ui, ctx);
+            });
+    }
+
+    fn page_content(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        // These pages fill the panel and scroll inside.
+        match self.page {
+            Page::Lights => return self.lights_page(ui),
+            Page::Keys => return self.keys_page(ui),
+            Page::Hooks => return self.hooks_page(ui, ctx),
+            Page::Settings if self.settings_tab == SettingsTab::Changelog => {
+                return self.settings_changelog(ui);
+            }
+            _ => {}
+        }
+        let id = (self.page, self.screen_tab, self.settings_tab);
+        egui::ScrollArea::vertical()
+            .id_salt(format!("{id:?}"))
+            .auto_shrink([false, false])
+            .show(ui, |ui| match self.page {
+                Page::Macros => self.macros_section(ui),
+                Page::Profiles => self.profiles_page(ui),
+                Page::Extras => self.extras_page(ui, ctx),
+                Page::Help => self.help_page(ui),
+                Page::Settings => match self.settings_tab {
+                    SettingsTab::General => self.settings_general(ui),
+                    SettingsTab::Interface => self.settings_interface(ui),
+                    SettingsTab::Updates => self.updates_page(ui),
+                    SettingsTab::Changelog => {}
+                },
+                Page::Screens => match self.screen_tab {
+                    ScreenTab::List => {
+                        self.keyboard_card(ui);
+                        ui.add_space(10.0);
+                        self.screens_page(ui, ctx);
+                        ui.add_space(14.0);
+                        theme::section(
+                            ui,
+                            t("Shortcuts"),
+                            t("combinations that switch the screen, whatever program is focused"),
+                        );
+                        self.shortcuts_page(ui);
+                    }
+                    ScreenTab::Clocks => self.clocks_page(ui, ctx),
+                },
+                Page::Lights | Page::Keys | Page::Hooks => {}
+            });
+    }
+}
+
+/// What moves behind and around the page; everything glides from one page to the next.
+#[derive(Default)]
+struct Scene {
+    /// The drawn keyboard in the last frame it showed.
+    board: Option<egui::Rect>,
+    /// The page's name is in the header over the stripes, not in the panel.
+    header: bool,
+    /// The selected item of the menu, and the mark sliding to it.
+    nav: Option<egui::Rect>,
+    pill: Option<egui::Rect>,
+    window: Option<egui::Rect>,
+    page: Option<(Page, usize)>,
+    /// The two pictures of the header: black and white keyboards.
+    keyboards: Option<[egui::TextureHandle; 2]>,
+}
+
+impl Scene {
+    /// The floating panel changes size gradually between pages, but follows the window at once.
+    fn panel(&mut self, ctx: &egui::Context, to: egui::Rect) -> egui::Rect {
+        let window = ctx.content_rect();
+        let resized = self.window.replace(window) != Some(window);
+        let edge = |name: &str, v: f32| {
+            let id = egui::Id::unique("panel_edge").with(name);
+            if resized {
+                ctx.data_mut(|d| d.insert_temp(id, v));
+            }
+            theme::glide(ctx, id, v, 13.0)
+        };
+        egui::Rect::from_min_max(
+            egui::pos2(edge("left", to.left()), edge("top", to.top())),
+            egui::pos2(edge("right", to.right()), edge("bottom", to.bottom())),
+        )
+    }
+
+    /// From 0 to 1 while a page or tab that has just opened comes in.
+    fn enter(&mut self, ctx: &egui::Context, page: (Page, usize)) -> f32 {
+        let id = egui::Id::unique("page_shown");
+        if self.page.replace(page) != Some(page) {
+            ctx.data_mut(|d| d.insert_temp(id, 0.0_f32));
+        }
+        theme::glide(ctx, id, 1.0, 11.0)
+    }
+}
+
+impl GmkApp {
+    fn tab_index(&self) -> usize {
+        match self.page {
+            Page::Lights => self.lights_tab as usize,
+            Page::Keys if self.keys_macros => 2,
+            Page::Keys => usize::from(self.layer),
+            Page::Screens => self.screen_tab as usize,
+            Page::Settings => self.settings_tab as usize,
+            Page::Extras => self.extras_tab as usize,
+            _ => 0,
+        }
+    }
+
+    /// Background and stripes: behind the keyboard, or in the header of the other pages.
+    fn scene(&mut self, ui: &mut egui::Ui, board: bool) {
+        let ctx = ui.ctx().clone();
+        let window = ctx.content_rect();
+        ui.painter().rect_filled(window, 0.0, theme::back());
+        self.scene.header = !board && window.height() >= HEADER_WINDOW;
+        let livery = match self.scene.board.filter(|_| board) {
+            Some(b) => theme::Livery {
+                top: b.center().y - b.height() * 0.2,
+                stripe: b.height() * 0.4 / 6.0,
+                bend: b.right() + 4.0,
+                angle: 0.55,
+            },
+            None if self.scene.header => theme::Livery {
+                top: TITLE_HEIGHT + 4.0 + HEADER_HEIGHT / 2.0 - 30.0,
+                stripe: 10.0,
+                bend: window.right() - 150.0,
+                angle: 0.5,
+            },
+            None => theme::Livery {
+                top: 7.0,
+                stripe: 5.0,
+                bend: window.right() - 230.0,
+                angle: 0.7,
+            },
+        };
+        let id = egui::Id::unique("livery");
+        // Runs in once, when the app opens.
+        let started = id.with("drawn");
+        if ctx.data(|d| d.get_temp::<f32>(started)).is_none() {
+            ctx.data_mut(|d| d.insert_temp(started, 0.0_f32));
+        }
+        let drawn = theme::glide(&ctx, started, 1.0, 3.2);
+        theme::stripes(ui.painter(), window, livery.glide(&ctx, id), drawn);
+        self.header_keyboard(ui, window);
+    }
+
+    /// The tilted keyboard of the header, black or white with the theme.
+    fn header_keyboard(&mut self, ui: &mut egui::Ui, window: egui::Rect) {
+        let ctx = ui.ctx().clone();
+        let target = f32::from(u8::from(self.scene.header));
+        let shown = theme::glide(&ctx, egui::Id::unique("header_keyboard"), target, 7.0);
+        if shown < 0.01 {
+            return;
+        }
+        let textures = self.scene.keyboards.get_or_insert_with(|| {
+            let load = |name: &str, png: &[u8]| {
+                // Embedded in the program, so it always decodes.
+                let img = image::load_from_memory(png).map(|i| i.thumbnail(1240, 1240).to_rgba8());
+                let img = img.unwrap_or_else(|_| image::RgbaImage::new(1, 1));
+                let size = [img.width() as usize, img.height() as usize];
+                let img = egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw());
+                ctx.load_texture(name, img, egui::TextureOptions::LINEAR)
+            };
+            [
+                load(
+                    "header-black",
+                    include_bytes!("../../../assets/board/keyboard-black.png"),
+                ),
+                load(
+                    "header-white",
+                    include_bytes!("../../../assets/board/keyboard-white.png"),
+                ),
+            ]
+        });
+        let width = 620.0;
+        let size = Vec2::new(width, width * 833.0 / 2016.0);
+        let center = egui::pos2(
+            window.left() + window.width() * 0.66 + 90.0 * (1.0 - shown),
+            TITLE_HEIGHT + 40.0 - 60.0 * (1.0 - shown),
+        );
+        let rect = egui::Rect::from_center_size(center, size);
+        let texture = &textures[usize::from(self.settings.board_color.is_white())];
+        egui::Image::new((texture.id(), size))
+            .rotate(0.42, Vec2::splat(0.5))
+            .tint(Color32::WHITE.gamma_multiply(shown))
+            .paint_at(ui, rect);
+    }
+
+    /// The page's name on a card over the stripes.
+    fn page_header(&mut self, ui: &mut egui::Ui) {
+        if !self.scene.header {
+            return;
+        }
+        let size = Vec2::new(ui.available_width(), HEADER_HEIGHT);
+        let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+        let text = self.page.label();
+        let p = ui.painter();
+        let galley = p.layout_no_wrap(text.to_string(), theme::legend(30.0), theme::text());
+        let id = egui::Id::unique("header_card");
+        let width = theme::glide(ui.ctx(), id, galley.size().x + 56.0, 13.0);
+        let card = egui::Rect::from_min_size(
+            egui::pos2(rect.left() + 26.0, rect.center().y - 36.0),
+            Vec2::new(width, 72.0),
+        );
+        theme::floating(p, card);
+        let at = card.center() - galley.size() / 2.0;
+        p.with_clip_rect(card).galley(at, galley, theme::text());
+    }
+}
+
+/// Small caps over a group of the sidebar; hidden while it is folded.
+fn nav_section(ui: &mut egui::Ui, text: &str, fold: f32) {
+    if fold < 0.5 {
+        theme::eyebrow(ui, text);
+        ui.add_space(4.0);
+    }
+}
+
+/// Sidebar row that opens something: `mark` draws at the icon's center, in the text color.
+fn nav_block(
+    ui: &mut egui::Ui,
+    name: &str,
+    fold: f32,
+    mark: impl FnOnce(&egui::Painter, egui::Pos2, Color32),
+) -> egui::Response {
+    let size = Vec2::new(ui.available_width(), 34.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+    let p = ui.painter();
+    if response.hovered() || response.has_focus() {
+        p.rect_filled(rect, 10.0, theme::hover());
+    }
+    mark(p, egui::pos2(rect.left() + 20.0, rect.center().y), theme::text());
+    let clip = p.with_clip_rect(rect.with_max_x(rect.right() - 26.0).intersect(p.clip_rect()));
+    theme::nav_label(&clip, rect, name, theme::text(), fold);
+    if fold < 0.5 {
+        let at = egui::pos2(rect.right() - 14.0, rect.center().y);
+        let chevron = egui::Rect::from_center_size(at, Vec2::splat(12.0));
+        theme::icon(p, chevron, Icon::Chevron, theme::muted());
+    }
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+fn save_button() -> egui::Button<'static> {
+    theme::primary(t("Save changes")).min_size(Vec2::new(160.0, 34.0))
+}
+
+fn unsaved_note(ui: &mut egui::Ui) {
+    ui.add_space(8.0);
+    ui.label(RichText::new(t("Unsaved changes")).color(theme::muted()));
+}
+
+/// In a right-to-left row. `Some(true)`: save; `Some(false)`: discard.
+pub fn save_buttons(ui: &mut egui::Ui, can_save: bool, changed: bool) -> Option<bool> {
+    let mut answer = None;
+    if ui.add_enabled(can_save, save_button()).clicked() {
+        answer = Some(true);
+    }
+    if changed {
+        let discard = egui::Button::new(t("Discard")).min_size(Vec2::new(0.0, 34.0));
+        if ui.add(discard).clicked() {
+            answer = Some(false);
+        }
+        unsaved_note(ui);
+    }
+    answer
+}
+
 /// Nearest-neighbor filtering, like the keyboard's screen.
 pub fn texture(ctx: &egui::Context, name: &str, img: &image::RgbImage) -> egui::TextureHandle {
     let size = [img.width() as usize, img.height() as usize];
@@ -2013,14 +2449,13 @@ fn format_duration(d: Duration) -> String {
     }
 }
 
-/// Drawn from `at` (left center). Returns the explanation for the tooltip.
+/// Drawn from `at` (left center). Returns the explanation for the tooltip and where it ends.
 fn battery(
     p: &egui::Painter,
     at: egui::Pos2,
     percent: Option<u8>,
     charging: bool,
-    show_label: bool,
-) -> String {
+) -> (String, f32) {
     let body = egui::Rect::from_min_size(egui::pos2(at.x, at.y - 5.5), Vec2::new(21.0, 11.0));
     let nub = egui::Rect::from_min_size(
         egui::pos2(body.right() + 0.5, at.y - 2.5),
@@ -2071,21 +2506,24 @@ fn battery(
         (None, true) => t("charging").to_string(),
         (None, false) => String::new(),
     };
-    if show_label && !label.is_empty() {
-        p.text(
+    let mut right = nub.right();
+    if !label.is_empty() {
+        right = p.text(
             egui::pos2(nub.right() + 6.0, at.y),
             egui::Align2::LEFT_CENTER,
             &label,
             egui::FontId::proportional(12.0),
-            if charging { green() } else { theme::muted() },
-        );
+            theme::text(),
+        )
+        .right();
     }
-    match (percent, charging) {
+    let note = match (percent, charging) {
         (Some(n), true) => tr!("Battery at {n}%, charging over the cable", n = n),
         (Some(n), false) => tr!("Battery at {n}%", n = n),
         (None, true) => t("Charging over the cable").to_string(),
         (None, false) => t("The keyboard doesn't report its battery level yet").to_string(),
-    }
+    };
+    (note, right)
 }
 
 #[cfg(test)]
@@ -2103,6 +2541,10 @@ mod tests {
         assert_eq!(page("shortcuts"), Some(Page::Screens));
         assert_eq!(page("hooks"), Some(Page::Hooks));
         assert_eq!(page("claude code"), Some(Page::Hooks));
+        assert_eq!(page("help"), Some(Page::Help));
+        let tab = |n| route(n).and_then(|r| r.2);
+        assert_eq!(tab("updates"), Some(SettingsTab::Updates));
+        assert_eq!(tab("changelog"), Some(SettingsTab::Changelog));
         assert_eq!(page("does not exist"), None);
     }
 }

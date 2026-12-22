@@ -218,6 +218,7 @@ pub const TABLE: &[(&str, &str, &str)] = &[
     ("Zoom, position, rotation and GIF section", "Zoom, posição, giro e trecho do GIF", "缩放、位置、旋转和 GIF 片段"),
     ("adjusted in the editor", "ajustada no editor", "已在编辑器中调整"),
     // --- Extras: key test, typing test and minigames ---
+    ("Typing test", "Teste de digitação", "打字测试"),
     ("Extras", "Extras", "额外功能"),
     ("Check that every key on the keyboard works.", "Confira se cada tecla do teclado funciona.", "检查键盘上的每个按键是否正常。"),
     ("How many words per minute do you type?", "Quantas palavras por minuto você digita?", "你每分钟能打多少个单词？"),

@@ -212,6 +212,8 @@ pub struct AppSettings {
     /// Unix seconds of the last automatic check.
     pub last_app_check: Option<i64>,
     pub dismissed_app_version: Option<String>,
+    /// The newer release found by the last check, so the notice survives a restart.
+    pub pending_app_release: Option<crate::app_update::Release>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -260,6 +262,7 @@ impl Default for AppSettings {
             check_app_updates: true,
             last_app_check: None,
             dismissed_app_version: None,
+            pending_app_release: None,
         }
     }
 }
@@ -298,6 +301,10 @@ impl AppSettings {
             p.keyboard.migrate_layers();
         }
         self.mark_default_names();
+        // The keyboard drawing used to be black unless white was picked; now it follows the theme.
+        if self.appearance.migrate() && self.board_color == crate::board::BoardColor::Black {
+            self.board_color = crate::board::BoardColor::Theme;
+        }
         self.keyboard.ensure_animations();
         self
     }
@@ -359,6 +366,28 @@ mod tests {
         let old = old.settled();
         let visible: Vec<bool> = old.keyboard.animations.iter().map(|a| a.visible).collect();
         assert_eq!(visible, [false, true]);
+    }
+
+    #[test]
+    fn old_files_get_the_new_accent_once() {
+        use crate::theme::Accent;
+        let accent = |json: &str| {
+            let s: AppSettings = serde_json::from_str(json).unwrap();
+            let s = s.settled();
+            // Saved and opened again, the choice stays.
+            let again: AppSettings =
+                serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+            assert_eq!(again.settled().appearance, s.appearance);
+            s.appearance.accent
+        };
+        assert_eq!(accent("{}"), Accent::Ink);
+        assert_eq!(accent(r#"{"appearance":{"accent":"Orange"}}"#), Accent::Ink);
+        assert_eq!(accent(r#"{"appearance":{"accent":"Blue"}}"#), Accent::Blue);
+        let glass = r#"{"appearance":{"accent":"Blue","glass":true}}"#;
+        assert_eq!(accent(glass), Accent::Ink);
+        assert_eq!(accent(r#"{"appearance":{"accent":"Rose"}}"#), Accent::Rose);
+        let chosen = r#"{"appearance":{"accent":"Orange","glass":true}}"#;
+        assert_eq!(accent(chosen), Accent::Orange);
     }
 
     #[test]

@@ -9,6 +9,55 @@ use crate::tr;
 use crate::worker::{Conn, Request};
 use crate::{board, keycodes, theme};
 
+/// One of the keyboard's 16 macro slots, as edited in the Macros page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MacroDraft {
+    text: String,
+    /// Macros with actions beyond text stay as they are.
+    editable: bool,
+    /// Shown in the list: it has something saved, or the user just added it.
+    listed: bool,
+}
+
+impl MacroDraft {
+    fn new(parts: &[Part]) -> Self {
+        let text = parts.iter().map(|p| match p {
+            Part::Text(t) => t.as_str(),
+            Part::Action(_) => "[action]",
+        });
+        Self {
+            text: text.collect(),
+            editable: parts.iter().all(|p| matches!(p, Part::Text(_))),
+            listed: !parts.is_empty(),
+        }
+    }
+
+    fn clear(&mut self, listed: bool) {
+        *self = Self {
+            text: String::new(),
+            editable: true,
+            listed,
+        };
+    }
+
+    /// `old` is what the slot has on the keyboard.
+    fn parts(&self, old: Vec<Part>) -> Vec<Part> {
+        if !self.editable {
+            old
+        } else if self.text.is_empty() {
+            Vec::new()
+        } else {
+            vec![Part::Text(self.text.clone())]
+        }
+    }
+}
+
+/// Slot for a new macro; one that no key uses comes first.
+fn free_slot(drafts: &[MacroDraft], in_use: impl Fn(u8) -> bool) -> Option<usize> {
+    let free = || (0..drafts.len()).filter(|&i| !drafts[i].listed);
+    free().find(|&i| !in_use(i as u8)).or_else(|| free().next())
+}
+
 /// HID code of Esc: on the real keyboard it lets go of the key being remapped.
 const ESC: u16 = 0x29;
 
@@ -209,13 +258,27 @@ impl GmkApp {
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-            for i in 0..16u8 {
-                let c = keycodes::macro_code(self.via_protocol, i);
-                let on = keycodes::macro_index(code) == Some(i);
-                let button = egui::Button::selectable(on, keycodes::long(c));
-                if ui.add_sized(vec2(110.0, 34.0), button).clicked() {
+            for (i, parts) in self.stored_macros().iter().enumerate() {
+                let c = keycodes::macro_code(self.via_protocol, i as u8);
+                let on = keycodes::macro_index(code) == Some(i as u8);
+                if parts.is_empty() && !on {
+                    continue;
+                }
+                let text = MacroDraft::new(parts).text;
+                let mut label = keycodes::long(c);
+                if !text.is_empty() {
+                    let short: String = text.chars().take(18).collect();
+                    let more = if text.chars().count() > 18 { "…" } else { "" };
+                    label = format!("{label} · {short}{more}");
+                }
+                let button = egui::Button::selectable(on, label).min_size(vec2(110.0, 34.0));
+                if ui.add(button).on_hover_text(text).clicked() {
                     *choice = Some(c);
                 }
+            }
+            let add = egui::Button::new(format!("+ {}", t("Add macro")));
+            if ui.add(add.min_size(vec2(110.0, 34.0))).clicked() {
+                self.page = crate::app::Page::Macros;
             }
         });
     }
@@ -303,7 +366,7 @@ impl GmkApp {
             tr!("the {name} key", name = keycodes::long(factory))
         };
         let mut answer = None;
-        let modal = egui::Modal::new(egui::Id::unique("confirm_remap")).show(ctx, |ui| {
+        let modal = theme::modal("confirm_remap").show(ctx, |ui| {
             ui.set_width(380.0);
             ui.heading(t("Remap this key?"));
             ui.add_space(6.0);
@@ -349,110 +412,132 @@ impl GmkApp {
         }
     }
 
-    pub fn macros_section(&mut self, ui: &mut egui::Ui) {
-        theme::section(
-            ui,
-            t("Macros"),
-            t("each one types a text; put \"Macro N\" on a key, in the Remapping page"),
-        );
-        let editable = self.can_edit_macros();
-        let decoded = macros::decode(self.macro_buffer.as_deref().unwrap_or(&[]));
-        if self.macro_drafts.is_none() {
-            self.macro_drafts = Some(
-                decoded
-                    .iter()
-                    .map(|m| {
-                        let only_text = m.iter().all(|p| matches!(p, Part::Text(_)));
-                        let text: String = m
-                            .iter()
-                            .map(|p| match p {
-                                Part::Text(t) => t.clone(),
-                                Part::Action(_) => "[action]".into(),
-                            })
-                            .collect();
-                        (text, only_text)
-                    })
-                    .collect(),
-            );
+    /// The macros on the keyboard, always 16 slots.
+    fn stored_macros(&self) -> Vec<Vec<Part>> {
+        macros::decode(self.macro_buffer.as_deref().unwrap_or(&[]))
+    }
+
+    fn edited_macros(&self) -> Vec<Vec<Part>> {
+        let stored = self.stored_macros();
+        match &self.macro_drafts {
+            Some(drafts) => drafts.iter().zip(stored).map(|(d, m)| d.parts(m)).collect(),
+            None => stored,
         }
-        let mut write = false;
-        theme::card().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            if !editable {
-                ui.colored_label(
-                    theme::orange(),
-                    t("Editing macros needs project firmware v8. Macro keys play what is saved on the keyboard."),
-                );
-            }
-            let Some(drafts) = self.macro_drafts.as_mut() else {
-                return;
-            };
-            egui::Grid::new("macros")
-                .num_columns(2)
-                .spacing([10.0, 6.0])
-                .show(ui, |ui| {
-                    for (i, (text, free)) in drafts.iter_mut().enumerate() {
-                        ui.label(tr!("Macro {n}", n = i + 1));
-                        ui.horizontal(|ui| {
-                            let edit = egui::TextEdit::singleline(text)
-                                .desired_width(360.0)
-                                .hint_text(t("empty"));
-                            ui.add_enabled(editable && *free, edit);
-                            if !*free
-                                && ui
-                                    .add_enabled(editable, egui::Button::new(t("Replace with text")))
-                                    .on_hover_text(t(
-                                        "This one has actions besides text (key presses, waits)",
-                                    ))
-                                    .clicked()
-                            {
-                                text.retain(|_| false);
-                                *free = true;
-                            }
-                        });
-                        ui.end_row();
-                    }
-                });
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                write = ui
-                    .add_enabled(
-                        editable && self.busy.is_none(),
-                        theme::primary(t("Save macros")),
-                    )
-                    .clicked();
-                ui.label(
-                    RichText::new(t(
-                        "Only unaccented letters, numbers and US keyboard symbols.",
-                    ))
-                    .small()
-                    .color(theme::muted()),
-                );
-            });
-        });
-        if write {
-            let drafts = self.macro_drafts.clone().unwrap_or_default();
-            let parts: Vec<Vec<Part>> = drafts
-                .iter()
-                .zip(decoded)
-                .map(|((text, free), old)| {
-                    if !free {
-                        old
-                    } else if text.is_empty() {
-                        Vec::new()
-                    } else {
-                        vec![Part::Text(text.clone())]
-                    }
-                })
-                .collect();
-            match macros::encode(&parts) {
+    }
+
+    fn macros_changed(&self) -> bool {
+        self.edited_macros() != self.stored_macros()
+    }
+
+    /// Edits not yet saved survive a new read of the keyboard.
+    pub fn set_macros(&mut self, buffer: Vec<u8>) {
+        let clean = !self.macros_changed();
+        self.macro_buffer = Some(buffer);
+        if clean || !self.macros_changed() {
+            self.macro_drafts = None;
+        }
+    }
+
+    pub fn save_macros_buttons(&mut self, ui: &mut egui::Ui) {
+        let changed = self.macros_changed();
+        let can_save = changed && self.can_edit_macros() && self.busy.is_none();
+        match crate::app::save_buttons(ui, can_save, changed) {
+            Some(true) => match macros::encode(&self.edited_macros()) {
                 Ok(buffer) => {
                     self.keyboard_error = None;
                     self.worker.send(Request::WriteMacros(buffer));
                 }
                 Err(e) => self.keyboard_error = Some(e.to_string()),
+            },
+            Some(false) => {
+                self.macro_drafts = None;
+                self.keyboard_error = None;
+            }
+            None => {}
+        }
+    }
+
+    pub fn macros_section(&mut self, ui: &mut egui::Ui) {
+        ui.weak(t(
+            "Each macro types a text. Put it on a key in Remapping, in the Macros tab.",
+        ));
+        ui.add_space(8.0);
+        if let Some(e) = &self.keyboard_error {
+            ui.colored_label(theme::red(), tr!("The keyboard rejected it: {e}", e = e));
+        }
+        let editable = self.can_edit_macros();
+        if !editable {
+            ui.colored_label(
+                theme::orange(),
+                t("Editing macros needs project firmware v8. Macro keys play what is saved on the keyboard."),
+            );
+        }
+        let stored = self.stored_macros();
+        let remaps = &self.settings.keyboard.remaps;
+        let in_use = |i: u8| {
+            remaps
+                .iter()
+                .any(|r| keycodes::macro_index(r.code) == Some(i))
+        };
+        let drafts = self
+            .macro_drafts
+            .get_or_insert_with(|| stored.iter().map(|m| MacroDraft::new(m)).collect());
+        let edit_id = |i: usize| egui::Id::unique(("macro", i));
+        if editable {
+            if let Some(slot) = free_slot(drafts, in_use) {
+                if crate::lights_page::add_button(ui, t("Add macro")).clicked() {
+                    drafts[slot].clear(true);
+                    ui.memory_mut(|m| m.request_focus(edit_id(slot)));
+                }
+                ui.add_space(10.0);
             }
         }
+        if drafts.iter().all(|d| !d.listed) {
+            ui.weak(t("No macros saved yet."));
+            return;
+        }
+        for (i, draft) in drafts.iter_mut().enumerate().filter(|(_, d)| d.listed) {
+            theme::row().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.add_sized(
+                        vec2(74.0, 30.0),
+                        egui::Label::new(tr!("Macro {n}", n = i + 1)),
+                    );
+                    let layout = egui::Layout::right_to_left(egui::Align::Center);
+                    ui.with_layout(layout, |ui| {
+                        let remove = egui::Button::new(t("Remove"));
+                        if ui.add_enabled(editable, remove).clicked() {
+                            draft.clear(false);
+                        }
+                        if !draft.editable
+                            && ui
+                                .add_enabled(editable, egui::Button::new(t("Replace with text")))
+                                .on_hover_text(t(
+                                    "This one has actions besides text (key presses, waits)",
+                                ))
+                                .clicked()
+                        {
+                            draft.clear(true);
+                        }
+                        let free = draft.editable;
+                        let edit = egui::TextEdit::singleline(&mut draft.text)
+                            .id(edit_id(i))
+                            .desired_width(ui.available_width())
+                            .hint_text(t("Text the key will type"));
+                        ui.add_enabled(editable && free, edit);
+                    });
+                });
+            });
+            ui.add_space(6.0);
+        }
+        ui.label(
+            RichText::new(t(
+                "Only unaccented letters, numbers and US keyboard symbols.",
+            ))
+            .small()
+            .color(theme::muted()),
+        );
     }
 }
 
@@ -493,4 +578,33 @@ fn keycap(p: &egui::Painter, rect: egui::Rect, text: &str, color: Color32, fille
         theme::legend(22.0)
     };
     p.text(rect.center(), Align2::CENTER_CENTER, text, font, color);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_saved_macros_are_listed_and_a_new_one_takes_a_free_slot() {
+        let stored = [
+            vec![Part::Text("hi".into())],
+            Vec::new(),
+            vec![Part::Action(vec![1, 1, 4])],
+            Vec::new(),
+        ];
+        let mut drafts: Vec<MacroDraft> = stored.iter().map(|m| MacroDraft::new(m)).collect();
+        let listed: Vec<bool> = drafts.iter().map(|d| d.listed).collect();
+        assert_eq!(listed, [true, false, true, false]);
+        assert!(!drafts[2].editable, "actions are kept as they are");
+        for (d, old) in drafts.iter().zip(&stored) {
+            assert_eq!(&d.parts(old.clone()), old, "nothing edited, nothing changes");
+        }
+        assert_eq!(free_slot(&drafts, |_| false), Some(1));
+        assert_eq!(free_slot(&drafts, |i| i == 1), Some(3), "a key uses slot 1");
+        assert_eq!(free_slot(&drafts, |_| true), Some(1));
+        drafts[2].clear(false);
+        assert!(drafts[2].parts(stored[2].clone()).is_empty(), "removed");
+        drafts.iter_mut().for_each(|d| d.listed = true);
+        assert_eq!(free_slot(&drafts, |_| false), None);
+    }
 }

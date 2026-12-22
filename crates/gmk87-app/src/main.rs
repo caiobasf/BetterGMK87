@@ -9,6 +9,7 @@ mod app_update;
 mod autoswitch;
 mod board;
 mod board_export;
+mod changelog;
 mod claude;
 mod clock_face;
 mod editor;

@@ -7,7 +7,7 @@ use gmk87_proto::lighting::{
 };
 
 use crate::app::GmkApp;
-use crate::gradient::{Direction, MAX_STOPS, PRESETS, WAVE_PRESETS};
+use crate::gradient::{Direction, Gradient, MAX_STOPS, PRESETS, WAVE_PRESETS};
 use crate::i18n::t;
 use crate::keyboard_settings::{SavedLight, SideSettings};
 use crate::light_widgets::{self, rgb_to_hsv, Dot, DOT, DOT_GAP};
@@ -65,21 +65,20 @@ impl Support {
 
 /// Smallest column widths of the editor; leftover space is shared in the same proportion.
 const COL_LAYERS: f32 = 230.0;
-const COL_LEVELS: f32 = 200.0;
+const COL_LEVELS: f32 = 180.0;
 const COL_COLOR: f32 = 280.0;
-const COL_DIRECTION: f32 = 150.0;
 /// Limits of the layer column, which is sized to its longest effect name.
 const COL_LAYERS_MIN: f32 = 180.0;
 const COL_LAYERS_MAX: f32 = 320.0;
 const ROW_TEXT: f32 = 64.0;
 const COL_EFFECTS: f32 = 190.0;
 const COL_GAP: f32 = 20.0;
-const CARD_MARGIN: f32 = 16.0;
-/// Added to the page's own space under the card; equals the side margins.
-const PAGE_BOTTOM: f32 = 14.0;
+/// Space inside and between the boxes of the editor.
+const BOX_PAD: f32 = 14.0;
+const BOX_GAP: f32 = 10.0;
 /// Shortest the card gets; below it the window cuts it.
-const MIN_CARD: f32 = 260.0;
-const ROW: f32 = 40.0;
+const MIN_CARD: f32 = 120.0;
+const ROW: f32 = 34.0;
 
 #[derive(Clone, Copy)]
 enum Tone {
@@ -175,19 +174,18 @@ impl GmkApp {
         }
     }
 
-    /// The card fills the page down to the footer; each column scrolls on its own.
+    /// The boxes fill the panel down to its buttons; each column scrolls on its own.
     fn layers_tab(&mut self, ui: &mut egui::Ui, support: Support) {
         let stackable = support.frames() || support == Support::None;
-        {
-            let k = &mut self.settings.keyboard;
-            let had = k.lights_set;
+        let had = self.settings.keyboard.lights_set;
+        self.adopt_keyboard(|k| {
             k.ensure_animations();
-            if k.lights_set != had {
-                self.keyboard_dirty = true;
-            }
             if k.active.is_none() && !k.animations.is_empty() {
                 k.select(0);
             }
+        });
+        if self.settings.keyboard.lights_set != had {
+            self.keyboard_dirty = true;
         }
         let selected = self.settings.keyboard.active;
         let layer =
@@ -202,10 +200,6 @@ impl GmkApp {
             },
         ));
         let wave = a.effect == effects::WAVE;
-        let mut rest = vec![COL_LEVELS, COL_COLOR];
-        if wave {
-            rest.push(COL_DIRECTION);
-        }
         let list_width = self.layer_list_width(ui);
         // The effect list covers the card while it is open: the editor is not drawn under it.
         let sheet = ui.ctx().animate_bool_with_time(
@@ -218,30 +212,17 @@ impl GmkApp {
             if sheet >= 1.0 {
                 return;
             }
-            let h = ui.available_height();
-            match spread_after(ui.available_width(), list_width, &rest) {
-                Some(w) => {
-                    ui.horizontal_top(|ui| {
-                        column(ui, w[0], h, None, |ui| {
-                            self.layer_list(ui, stackable, support, Some(h));
-                        });
-                        vertical_line(ui, h);
-                        column(ui, w[1], h, Some("levels"), |ui| {
-                            if live {
-                                self.layer_levels(ui, &mut b);
-                            }
-                        });
-                        vertical_line(ui, h);
-                        column(ui, w[2], h, Some("color"), |ui| {
-                            if live {
-                                self.layer_color(ui, support, &mut b);
-                            }
-                        });
-                        if wave {
-                            vertical_line(ui, h);
-                            column(ui, w[3], h, Some("direction"), |ui| direction(ui, &mut b));
-                        }
+            match boxes(ui, list_width, &[COL_COLOR, COL_LEVELS]) {
+                Some((list, rest)) => {
+                    cell(ui, list, None, |ui| {
+                        self.layer_list(ui, stackable, support, Some(list.height()));
                     });
+                    if live {
+                        cell(ui, rest[0], Some("color"), |ui| {
+                            self.layer_color(ui, support, &mut b);
+                        });
+                        cell(ui, rest[1], Some("levels"), |ui| layer_levels(ui, wave, &mut b));
+                    }
                 }
                 None => {
                     egui::ScrollArea::vertical()
@@ -255,17 +236,11 @@ impl GmkApp {
                                 return;
                             }
                             ui.add_space(COL_GAP);
-                            self.layer_levels(ui, &mut b);
+                            self.layer_color(ui, support, &mut b);
                             ui.add_space(COL_GAP);
                             hline(ui);
                             ui.add_space(COL_GAP);
-                            self.layer_color(ui, support, &mut b);
-                            if wave {
-                                ui.add_space(COL_GAP);
-                                hline(ui);
-                                ui.add_space(COL_GAP);
-                                direction(ui, &mut b);
-                            }
+                            layer_levels(ui, wave, &mut b);
                         });
                 }
             }
@@ -463,10 +438,10 @@ impl GmkApp {
                     9.0,
                     Color32::from_black_alpha((80.0 * lift) as u8),
                 );
-                p.rect_filled(r, 8.0, theme::raised());
+                p.rect_filled(r, 4.0, theme::popup());
                 p.rect_stroke(
                     r,
-                    8.0,
+                    4.0,
                     Stroke::new(1.0, theme::accent().gamma_multiply(lift)),
                     StrokeKind::Inside,
                 );
@@ -583,26 +558,6 @@ impl GmkApp {
         }
     }
 
-    /// The opacity also dims a layer the keyboard runs by itself, so it is the only level on the
-    /// page (see [`SavedLight::lighting`]).
-    fn layer_levels(&self, ui: &mut egui::Ui, a: &mut SavedLight) {
-        theme::eyebrow(ui, t("Opacity"));
-        ui.add_space(2.0);
-        let before = a.opacity;
-        percent_slider(ui, &mut a.opacity, 100);
-        if a.opacity != before {
-            // From now on the opacity alone decides how bright the layer is.
-            a.brightness = MAX_BRIGHTNESS;
-        }
-        if !matches!(a.effect, PER_KEY | effects::SOUND | effects::SOLID) {
-            ui.add_space(10.0);
-            theme::steps(ui, t("Speed"), &mut a.speed, 0..=MAX_SPEED);
-        }
-        if a.effect == effects::SOUND {
-            sound_settings(ui, &mut a.sound);
-        }
-    }
-
     fn layer_color(&mut self, ui: &mut egui::Ui, support: Support, a: &mut SavedLight) {
         match a.effect {
             PER_KEY => self.paint_tools(ui),
@@ -661,7 +616,7 @@ impl GmkApp {
         let mut dot_pick = None;
         let dots_w = 4.0 * DOT + 3.0 * DOT_GAP;
         let gap = 14.0;
-        let wheel = (ui.available_width() - gap - dots_w).clamp(100.0, 170.0);
+        let wheel = (ui.available_width() - gap - dots_w).clamp(100.0, 136.0);
         let current_rainbow = rainbow.as_deref().copied();
         ui.horizontal_top(|ui| {
             picked |= light_widgets::hue_wheel(ui, wheel, &mut now, &mut hsv);
@@ -799,66 +754,51 @@ impl GmkApp {
         picked
     }
 
-    fn gradient_editor(&mut self, ui: &mut egui::Ui, a: &mut SavedLight) {
-        theme::eyebrow(ui, t("Gradient"));
-        ui.add_space(4.0);
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
-            for (name, stops) in WAVE_PRESETS {
-                let on = a.gradient.stops == stops;
-                if ui.selectable_label(on, t(name)).clicked() {
-                    a.gradient.stops = stops.to_vec();
-                    self.gradient_stop = 0;
-                }
-            }
-        });
-        ui.add_space(8.0);
+    fn gradient_buttons(&mut self, ui: &mut egui::Ui, a: &mut SavedLight) {
         let n = a.gradient.stops.len();
         self.gradient_stop = self.gradient_stop.min(n.saturating_sub(1));
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover());
-        let bar = egui::Rect::from_min_max(
-            rect.min + vec2(10.0, 4.0),
-            egui::pos2(rect.right() - 10.0, rect.top() + 20.0),
-        );
-        let steps = 64;
-        for k in 0..steps {
-            let (f0, f1) = (k as f32 / steps as f32, (k + 1) as f32 / steps as f32);
-            let c = a.gradient.at_loop((f0 + f1) / 2.0);
-            let part = egui::Rect::from_min_max(
-                egui::pos2(bar.left() + bar.width() * f0, bar.top()),
-                egui::pos2(bar.left() + bar.width() * f1 + 0.5, bar.bottom()),
-            );
-            ui.painter()
-                .rect_filled(part, 0.0, Color32::from_rgb(c[0], c[1], c[2]));
+        let small = |text: &str| egui::Button::new(egui::RichText::new(text).small()).small();
+        if ui.add_enabled(n > 2, small(t("Remove color"))).clicked() {
+            a.gradient.stops.remove(self.gradient_stop);
+            self.gradient_stop = self.gradient_stop.saturating_sub(1);
+            return;
         }
-        ui.painter().rect_stroke(
-            bar,
-            3.0,
-            Stroke::new(1.0, theme::line()),
-            StrokeKind::Outside,
-        );
+        if ui
+            .add_enabled(n < MAX_STOPS, small(t("+ Color")))
+            .on_hover_text(t("Adds another color after the chosen one"))
+            .clicked()
+        {
+            let i = self.gradient_stop;
+            let (x, y) = (a.gradient.stops[i], a.gradient.stops[(i + 1) % n]);
+            let mid = std::array::from_fn(|k| ((u16::from(x[k]) + u16::from(y[k])) / 2) as u8);
+            a.gradient.stops.insert(i + 1, mid);
+            self.gradient_stop = i + 1;
+        }
+    }
+
+    fn gradient_editor(&mut self, ui: &mut egui::Ui, a: &mut SavedLight) {
+        ui.horizontal(|ui| {
+            theme::eyebrow(ui, t("Gradient"));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                self.gradient_buttons(ui, a);
+            });
+        });
+        let n = a.gradient.stops.len();
+        self.gradient_stop = self.gradient_stop.min(n.saturating_sub(1));
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::hover());
+        let bar = egui::Rect::from_center_size(rect.center(), vec2(rect.width() - 14.0, 14.0));
+        gradient_pill(ui.painter(), bar, &a.gradient);
         let mut pick = None;
         for (i, c) in a.gradient.stops.iter().enumerate() {
             let x = bar.left() + bar.width() * i as f32 / n as f32;
-            let at = egui::pos2(x, bar.bottom() + 8.0);
+            let at = egui::pos2(x, bar.center().y);
             let hit = egui::Rect::from_center_size(at, vec2(20.0, 20.0));
             let response = ui.interact(hit, egui::Id::unique(("idle_slot", i)), Sense::click());
             let p = ui.painter();
             let selected = i == self.gradient_stop;
-            p.circle_filled(at, 7.0, Color32::from_rgb(c[0], c[1], c[2]));
-            p.circle_stroke(at, 7.0, Stroke::new(2.5, Color32::BLACK));
-            p.circle_stroke(
-                at,
-                7.0,
-                Stroke::new(
-                    1.5,
-                    if selected {
-                        theme::accent()
-                    } else {
-                        Color32::WHITE
-                    },
-                ),
-            );
+            p.circle_filled(at, 6.0, Color32::from_rgb(c[0], c[1], c[2]));
+            p.circle_stroke(at, 7.5, Stroke::new(3.0, Color32::from_black_alpha(120)));
+            p.circle_stroke(at, 6.0, Stroke::new(if selected { 3.0 } else { 1.5 }, Color32::WHITE));
             if response
                 .on_hover_text(t("Click to change this color"))
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -871,24 +811,38 @@ impl GmkApp {
             self.gradient_stop = i;
         }
         ui.add_space(4.0);
-        ui.horizontal(|ui| {
-            if ui
-                .add_enabled(n < MAX_STOPS, egui::Button::new(t("+ Color")))
-                .on_hover_text(t("Adds another color after the chosen one"))
-                .clicked()
-            {
-                let i = self.gradient_stop;
-                let (x, y) = (a.gradient.stops[i], a.gradient.stops[(i + 1) % n]);
-                let mid = std::array::from_fn(|k| ((u16::from(x[k]) + u16::from(y[k])) / 2) as u8);
-                a.gradient.stops.insert(i + 1, mid);
-                self.gradient_stop = i + 1;
-            }
-            if ui
-                .add_enabled(n > 2, egui::Button::new(t("Remove color")))
-                .clicked()
-            {
-                a.gradient.stops.remove(self.gradient_stop);
-                self.gradient_stop = self.gradient_stop.saturating_sub(1);
+        let count = WAVE_PRESETS.len() as f32;
+        let pill = ((ui.available_width() - 4.0 + 8.0) / count - 8.0).clamp(40.0, 92.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+            for (name, stops) in WAVE_PRESETS {
+                let preset = Gradient {
+                    stops: stops.to_vec(),
+                    ..a.gradient.clone()
+                };
+                let on = a.gradient.stops == stops;
+                let (r, response) = ui.allocate_exact_size(vec2(pill, 14.0), Sense::click());
+                response.widget_info(|| {
+                    egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, t(name))
+                });
+                gradient_pill(ui.painter(), r, &preset);
+                if on || response.hovered() || response.has_focus() {
+                    let color = if on { theme::text() } else { theme::muted() };
+                    ui.painter().rect_stroke(
+                        r.expand(1.5),
+                        9.0,
+                        Stroke::new(1.5, color),
+                        StrokeKind::Outside,
+                    );
+                }
+                if response
+                    .on_hover_text(t(name))
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .clicked()
+                {
+                    a.gradient.stops = stops.to_vec();
+                    self.gradient_stop = 0;
+                }
             }
         });
         ui.add_space(8.0);
@@ -912,10 +866,13 @@ impl GmkApp {
                 .sense(Sense::click()),
         );
         sheet.set_clip_rect(card.intersect(ui.clip_rect()));
-        sheet.painter().rect_filled(rect, 8.0, theme::panel());
+        if open < 1.0 {
+            // Over the editor while it slides; at rest the panel itself is the background.
+            sheet.painter().rect_filled(rect, 6.0, theme::popup());
+        }
         let mut content = sheet.new_child(
             egui::UiBuilder::new()
-                .max_rect(rect.shrink(CARD_MARGIN))
+                .max_rect(rect)
                 .layout(egui::Layout::top_down(egui::Align::Min)),
         );
         let ui = &mut content;
@@ -1035,9 +992,9 @@ impl GmkApp {
                     let fill = if enabled && response.hovered() {
                         theme::raised()
                     } else {
-                        theme::bg()
+                        theme::inset()
                     };
-                    p.rect_filled(rect, CornerRadius::same(8), fill);
+                    p.rect_filled(rect, CornerRadius::same(6), fill);
                     let lights = if enabled {
                         let sample = SavedLight {
                             effect,
@@ -1057,7 +1014,7 @@ impl GmkApp {
                     };
                     let board = egui::Rect::from_min_size(rect.min + vec2(8.0, 9.0), mini);
                     board::miniature(p, board, &lights);
-                    p.text(
+                    p.with_clip_rect(rect.shrink2(vec2(6.0, 0.0)).intersect(p.clip_rect())).text(
                         egui::pos2(rect.left() + 9.0, rect.bottom() - 13.0),
                         Align2::LEFT_CENTER,
                         if effect == PER_KEY {
@@ -1065,11 +1022,11 @@ impl GmkApp {
                         } else {
                             effect_name(effect)
                         },
-                        theme::legend(14.0),
+                        theme::legend(12.5),
                         if enabled {
                             theme::text()
                         } else {
-                            theme::line()
+                            theme::disabled()
                         },
                     );
                     if enabled && response.clicked() {
@@ -1097,33 +1054,26 @@ impl GmkApp {
         let mut s = before;
         let lit = s.mode != SIDE_OFF;
         let colored = lit && s.mode != SIDE_SPECTRUM;
-        let mut mins = vec![COL_LAYERS];
-        if lit {
-            mins.push(COL_LEVELS);
-        }
+        let mut rest = Vec::new();
         if colored {
-            mins.push(COL_COLOR);
+            rest.push(COL_COLOR);
+        }
+        if lit {
+            rest.push(COL_LEVELS);
         }
         let notes = self.side_notes(support);
         full_card(ui, |ui| {
-            let h = ui.available_height();
-            match spread(ui.available_width(), &mins) {
-                Some(w) => {
-                    ui.horizontal_top(|ui| {
-                        column(ui, w[0], h, None, |ui| side_modes(ui, &mut s, &notes, true));
-                        if lit {
-                            vertical_line(ui, h);
-                            column(ui, w[1], h, Some("led_brightness"), |ui| {
-                                side_brightness(ui, &mut s);
-                            });
-                        }
-                        if colored {
-                            vertical_line(ui, h);
-                            column(ui, w[w.len() - 1], h, Some("led_color"), |ui| {
-                                self.side_color_column(ui, &mut s);
-                            });
-                        }
-                    });
+            match boxes(ui, COL_LAYERS, &rest) {
+                Some((modes, rest)) => {
+                    cell(ui, modes, None, |ui| side_modes(ui, &mut s, &notes, true));
+                    if colored {
+                        cell(ui, rest[0], Some("led_color"), |ui| {
+                            self.side_color_column(ui, &mut s);
+                        });
+                    }
+                    if let Some(&last) = rest.last() {
+                        cell(ui, last, Some("led_brightness"), |ui| side_brightness(ui, &mut s));
+                    }
                 }
                 None => {
                     egui::ScrollArea::vertical()
@@ -1192,31 +1142,49 @@ impl GmkApp {
         ui.label(t("Pick a color and drag over the keys."));
         swatches(ui, &mut self.paint);
         ui.add_space(4.0);
+        if !self.groups_on_top {
+            ui.horizontal_wrapped(|ui| {
+                self.paint_groups(ui, |ui, text| ui.button(text).clicked());
+            });
+        }
+        ui.add_space(10.0);
+        ui.separator();
+        ui.add_space(4.0);
+        self.gradient_tools(ui);
+    }
+
+    /// Whether the selected layer is painted key by key.
+    pub fn painting(&self) -> bool {
+        self.lights_tab == LightsTab::Animations
+            && !self.adding_animation
+            && self.settings.keyboard.selected().is_some_and(|a| a.effect == PER_KEY)
+    }
+
+    /// Buttons that paint a whole group of keys with the current color.
+    pub fn paint_groups(
+        &mut self,
+        ui: &mut egui::Ui,
+        button: impl Fn(&mut egui::Ui, &str) -> bool,
+    ) {
         let all: Vec<u8> = (0..LEDS as u8).collect();
         let mut fill = None;
-        ui.horizontal_wrapped(|ui| {
-            if ui.button(t("All")).clicked() {
-                fill = Some((all.clone(), self.paint));
+        if button(ui, t("All")) {
+            fill = Some((all.clone(), self.paint));
+        }
+        for (name, leds) in GROUPS {
+            if button(ui, t(name)) {
+                fill = Some((leds.to_vec(), self.paint));
             }
-            for (name, leds) in GROUPS {
-                if ui.button(t(name)).clicked() {
-                    fill = Some((leds.to_vec(), self.paint));
-                }
-            }
-            if ui.button(t("Clear all")).clicked() {
-                fill = Some((all, [0; 3]));
-            }
-        });
+        }
+        if button(ui, t("Clear all")) {
+            fill = Some((all, [0; 3]));
+        }
         if let Some((leds, color)) = fill {
             for led in leds {
                 self.settings.keyboard.paint(led, color);
             }
             self.lights_changed();
         }
-        ui.add_space(10.0);
-        ui.separator();
-        ui.add_space(4.0);
-        self.gradient_tools(ui);
     }
 
     fn gradient_tools(&mut self, ui: &mut egui::Ui) {
@@ -1376,10 +1344,7 @@ fn support_allows(support: Support) -> bool {
 
 fn sound_settings(ui: &mut egui::Ui, s: &mut SoundSettings) {
     ui.add_space(10.0);
-    theme::eyebrow(ui, t("Sensitivity"));
-    ui.add_space(2.0);
-    ui.scope(|ui| percent_slider(ui, &mut s.sensitivity, 100))
-        .response
+    theme::slider(ui, t("Sensitivity"), &mut s.sensitivity, 0..=100, |v| v.to_string())
         .on_hover_text(t("Higher: quiet sounds light the keys too. Lower: only loud ones do."));
     ui.add_space(10.0);
     theme::eyebrow(ui, t("Style"));
@@ -1426,36 +1391,194 @@ fn direction(ui: &mut egui::Ui, a: &mut SavedLight) {
         (Direction::Center, false, "Outwards"),
         (Direction::Center, true, "Inwards"),
     ];
+    let chosen = |a: &SavedLight, d: Direction, r: bool| {
+        a.gradient.direction == d && a.gradient.reverse == r
+    };
     theme::eyebrow(ui, t("Direction"));
     ui.add_space(4.0);
-    for (direction, reverse, name) in ALL {
-        let on = a.gradient.direction == direction && a.gradient.reverse == reverse;
-        if ui
-            .add_sized(
-                vec2(ui.available_width(), 28.0),
-                egui::Button::selectable(on, t(name)),
-            )
-            .clicked()
-        {
-            a.gradient.direction = direction;
-            a.gradient.reverse = reverse;
+    for row in ALL.chunks(4) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            for &(direction, reverse, name) in row {
+                let on = chosen(a, direction, reverse);
+                let (r, response) = ui.allocate_exact_size(vec2(34.0, 30.0), Sense::click());
+                response.widget_info(|| {
+                    egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, t(name))
+                });
+                let p = ui.painter();
+                let fill = if on {
+                    theme::accent()
+                } else if response.hovered() {
+                    theme::raised()
+                } else {
+                    theme::inset()
+                };
+                p.rect_filled(r, 4.0, fill);
+                p.rect_stroke(r, 4.0, Stroke::new(1.0, theme::line()), StrokeKind::Inside);
+                let ink = if on { theme::on_accent() } else { theme::text() };
+                direction_icon(p, r.center(), direction, reverse, ink);
+                if response
+                    .on_hover_text(t(name))
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .clicked()
+                {
+                    a.gradient.direction = direction;
+                    a.gradient.reverse = reverse;
+                }
+            }
+        });
+    }
+    if let Some((_, _, name)) = ALL.iter().find(|(d, r, _)| chosen(a, *d, *r)) {
+        ui.weak(t(name));
+    }
+}
+
+fn direction_icon(p: &egui::Painter, c: egui::Pos2, d: Direction, reverse: bool, color: Color32) {
+    let s = Stroke::new(1.6, color);
+    let arrow = |from: egui::Pos2, to: egui::Pos2, head: f32| {
+        let dir = (to - from).normalized();
+        let side = vec2(-dir.y, dir.x);
+        p.line_segment([from, to], s);
+        p.line_segment([to, to - (dir + side * 0.8) * head], s);
+        p.line_segment([to, to - (dir - side * 0.8) * head], s);
+    };
+    let sign = if reverse { -1.0 } else { 1.0 };
+    let dir = match d {
+        Direction::Horizontal => vec2(1.0, 0.0),
+        Direction::Vertical => vec2(0.0, 1.0),
+        Direction::Diagonal => vec2(0.7, 0.7),
+        Direction::Center => {
+            for x in [-1.0, 1.0] {
+                let (near, far) = (c + vec2(2.0 * x, 0.0), c + vec2(10.0 * x, 0.0));
+                let (from, to) = if reverse { (far, near) } else { (near, far) };
+                arrow(from, to, 3.5);
+            }
+            return;
         }
+    };
+    arrow(c - dir * 8.0 * sign, c + dir * 8.0 * sign, 5.0);
+}
+
+fn gradient_pill(p: &egui::Painter, rect: egui::Rect, g: &Gradient) {
+    let steps = ((rect.width() / 2.0) as usize).max(8);
+    let round = (rect.height() / 2.0) as u8;
+    for k in 0..steps {
+        let (f0, f1) = (k as f32 / steps as f32, (k + 1) as f32 / steps as f32);
+        let [r, green, b] = g.at_loop((f0 + f1) / 2.0);
+        let part = egui::Rect::from_min_max(
+            egui::pos2(rect.left() + rect.width() * f0, rect.top()),
+            egui::pos2(rect.left() + rect.width() * f1 + 0.5, rect.bottom()),
+        );
+        // The ends are drawn as wide as the rounding, under the straight middle.
+        let part = if k == 0 {
+            part.with_max_x(part.left() + rect.height() * 0.5 + 1.0)
+        } else if k == steps - 1 {
+            part.with_min_x(rect.right() - rect.height() * 0.5 - 1.0).with_max_x(rect.right())
+        } else if part.left() < rect.left() + f32::from(round)
+            || part.right() > rect.right() - f32::from(round)
+        {
+            continue;
+        } else {
+            part
+        };
+        let corner = match k {
+            0 => CornerRadius { nw: round, sw: round, ne: 0, se: 0 },
+            k if k == steps - 1 => CornerRadius { nw: 0, sw: 0, ne: round, se: round },
+            _ => CornerRadius::ZERO,
+        };
+        p.rect_filled(part, corner, Color32::from_rgb(r, green, b));
+    }
+}
+
+/// The opacity also dims a layer the keyboard runs by itself, so it is the only level on the page
+/// (see [`SavedLight::lighting`]).
+fn layer_levels(ui: &mut egui::Ui, wave: bool, a: &mut SavedLight) {
+    if wave {
+        direction(ui, a);
+        ui.add_space(10.0);
+    }
+    if !matches!(a.effect, PER_KEY | effects::SOUND | effects::SOLID) {
+        theme::slider(ui, t("Speed"), &mut a.speed, 0..=MAX_SPEED, |v| v.to_string());
+        ui.add_space(4.0);
+    }
+    let before = a.opacity;
+    theme::slider(ui, t("Opacity"), &mut a.opacity, 0..=100, |v| v.to_string());
+    if a.opacity != before {
+        // From now on the opacity alone decides how bright the layer is.
+        a.brightness = MAX_BRIGHTNESS;
+    }
+    if a.effect == effects::SOUND {
+        sound_settings(ui, &mut a.sound);
     }
 }
 
 const MAX_CUSTOM_COLORS: usize = 8;
 
-/// Fills the page down to the footer, leaving the same space below as at the sides.
+/// Fills the floating panel down to its buttons.
 pub fn full_card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) -> egui::Rect {
-    let height = (ui.available_height() - PAGE_BOTTOM).max(MIN_CARD);
-    theme::card()
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.set_height(height - 2.0 * CARD_MARGIN);
-            add(ui);
-        })
-        .response
-        .rect
+    let height = ui.available_height().max(MIN_CARD);
+    ui.scope(|ui| {
+        ui.set_width(ui.available_width());
+        ui.set_height(height);
+        add(ui);
+    })
+    .response
+    .rect
+}
+
+/// Two boxes side by side: a list `first` wide, and one shared by the `rest` columns. Returns
+/// where the content of each goes, or `None` when they do not fit.
+fn boxes(ui: &egui::Ui, first: f32, rest: &[f32]) -> Option<(egui::Rect, Vec<egui::Rect>)> {
+    let area = ui.available_rect_before_wrap();
+    let left = egui::Rect::from_min_size(area.min, vec2(first + 2.0 * BOX_PAD, area.height()));
+    let right = area.with_min_x(left.right() + BOX_GAP);
+    let widths = spread(right.width() - 2.0 * BOX_PAD, rest)?;
+    let p = ui.painter();
+    let frame = |r: egui::Rect| {
+        p.rect_filled(r, 6.0, theme::panel());
+        p.rect_stroke(r, 6.0, Stroke::new(1.0, theme::line()), StrokeKind::Inside);
+    };
+    frame(left);
+    if !rest.is_empty() {
+        frame(right);
+    }
+    let inner = right.shrink(BOX_PAD);
+    let mut x = inner.left();
+    let columns = widths.iter().enumerate().map(|(i, w)| {
+        if i > 0 {
+            let line = egui::Rect::from_min_size(egui::pos2(x + COL_GAP, inner.top()), vec2(1.0, inner.height()));
+            p.rect_filled(line, 0.0, theme::line());
+            x += 2.0 * COL_GAP + 1.0;
+        }
+        let r = egui::Rect::from_min_size(egui::pos2(x, inner.top()), vec2(*w, inner.height()));
+        x += w;
+        r
+    });
+    Some((left.shrink(BOX_PAD), columns.collect()))
+}
+
+/// With `scroll`, the content scrolls on its own; the id tells scroll positions apart.
+fn cell(ui: &mut egui::Ui, rect: egui::Rect, scroll: Option<&str>, add: impl FnOnce(&mut egui::Ui)) {
+    // A little room above the first line: the scroll area would cut its accents.
+    let top = if scroll.is_some() { 4.0 } else { 0.0 };
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt(("cell", scroll))
+            .max_rect(rect.with_min_y(rect.top() - top))
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+    match scroll {
+        Some(id) => {
+            egui::ScrollArea::vertical()
+                .id_salt(id)
+                .auto_shrink([false, false])
+                .show(&mut child, |ui| {
+                    ui.add_space(top);
+                    add(ui);
+                });
+        }
+        None => add(&mut child),
+    }
 }
 
 /// Space is shared in proportion to the smallest widths; `None` when even those do not fit.
@@ -1464,12 +1587,6 @@ fn spread(total: f32, mins: &[f32]) -> Option<Vec<f32>> {
     let free = total - lines;
     let sum: f32 = mins.iter().sum();
     (free >= sum).then(|| mins.iter().map(|m| m * free / sum).collect())
-}
-
-fn spread_after(total: f32, first: f32, rest: &[f32]) -> Option<Vec<f32>> {
-    let mut widths = spread(total - first - (2.0 * COL_GAP + 1.0), rest)?;
-    widths.insert(0, first);
-    Some(widths)
 }
 
 /// With `scroll`, the content scrolls on its own; the id tells scroll positions apart.
@@ -1558,18 +1675,19 @@ fn effect_kinds() -> [(&'static str, Vec<u8>); 3] {
     ]
 }
 
-fn add_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
+pub fn add_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, text));
     let p = ui.painter();
     let fill = if response.hovered() {
         theme::raised()
     } else {
-        theme::bg()
+        theme::inset()
     };
-    p.rect_filled(rect, 8.0, fill);
+    p.rect_filled(rect, 4.0, fill);
     p.rect_stroke(
         rect,
-        8.0,
+        4.0,
         Stroke::new(1.0, theme::line()),
         StrokeKind::Inside,
     );
@@ -1588,14 +1706,9 @@ fn add_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
 }
 
 fn row_background(p: &egui::Painter, rect: egui::Rect, selected: bool, hovered: bool) {
-    let round = CornerRadius::same(7);
+    let round = CornerRadius::same(4);
     if selected {
         p.rect_filled(rect, round, theme::raised());
-        p.rect_filled(
-            egui::Rect::from_min_size(rect.min, vec2(3.0, rect.height())),
-            round,
-            theme::accent(),
-        );
     } else if hovered {
         p.rect_filled(rect, round, theme::hover());
     }
@@ -1605,19 +1718,6 @@ fn cross(p: &egui::Painter, c: egui::Pos2, k: f32, color: Color32) {
     let s = Stroke::new(1.6, color);
     p.line_segment([c - vec2(k, k), c + vec2(k, k)], s);
     p.line_segment([c + vec2(-k, k), c + vec2(k, -k)], s);
-}
-
-fn brightness_slider(ui: &mut egui::Ui, value: &mut u8) {
-    percent_slider(ui, value, MAX_BRIGHTNESS);
-}
-
-fn percent_slider(ui: &mut egui::Ui, value: &mut u8, max: u8) {
-    ui.horizontal(|ui| {
-        ui.spacing_mut().slider_width = (ui.available_width() - 54.0).max(60.0);
-        ui.add(egui::Slider::new(value, 0..=max).show_value(false));
-        let percent = u32::from(*value) * 100 / u32::from(max);
-        ui.label(egui::RichText::new(format!("{percent} %")).font(theme::legend(14.5)));
-    });
 }
 
 /// With `fill`, the messages sit at the bottom of the column.
@@ -1669,12 +1769,13 @@ fn side_modes(ui: &mut egui::Ui, s: &mut SideSettings, notes: &[Note], fill: boo
 }
 
 fn side_brightness(ui: &mut egui::Ui, s: &mut SideSettings) {
-    theme::eyebrow(ui, t("Brightness"));
-    ui.add_space(2.0);
     if s.mode == SIDE_STEADY && !s.rainbow {
+        theme::eyebrow(ui, t("Brightness"));
+        ui.add_space(2.0);
         ui.weak(t("In steady mode with one color, the brightness is the keys' brightness."));
     } else {
-        brightness_slider(ui, &mut s.brightness);
+        let percent = |v: u8| (u32::from(v) * 100 / u32::from(MAX_BRIGHTNESS)).to_string();
+        theme::slider(ui, t("Brightness"), &mut s.brightness, 0..=MAX_BRIGHTNESS, percent);
     }
 }
 

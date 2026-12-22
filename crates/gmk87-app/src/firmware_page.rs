@@ -1,4 +1,4 @@
-//! Updates page: versions on the keyboard and latest, update or install wizard, history.
+//! Updates tab of the settings: versions on the keyboard and latest, update or install wizard, history.
 
 use eframe::egui::{self, RichText};
 
@@ -260,12 +260,14 @@ impl GmkApp {
                     ui.horizontal(|ui| {
                         ui.set_height(22.0);
                         ui.label(RichText::new(t(v.name)).strong());
-                        ui.label(
-                            RichText::new(format!("{:08X}", v.crc))
-                                .monospace()
-                                .size(11.0)
-                                .color(theme::muted()),
-                        );
+                        if ui.available_width() > 250.0 {
+                            ui.label(
+                                RichText::new(format!("{:08X}", v.crc))
+                                    .monospace()
+                                    .size(11.0)
+                                    .color(theme::muted()),
+                            );
+                        }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if running {
                                 theme::chip(ui, t("on the keyboard"), green());
@@ -311,7 +313,7 @@ impl GmkApp {
         let mark = has_mark(img);
         let label = label.clone();
         let word = t("FLASH");
-        let modal = egui::Modal::new(egui::Id::unique("confirm_flash")).show(ctx, |ui| {
+        let modal = theme::modal("confirm_flash").show(ctx, |ui| {
             ui.set_width(440.0);
             ui.heading(t("Flash firmware?"));
             ui.add_space(6.0);
@@ -425,15 +427,15 @@ impl GmkApp {
         let up_to_date = current.is_some_and(|v| v.crc == latest.crc);
         let testing = matches!(&self.banks, Some(Ok(b)) if b.testing());
 
-        let frame = egui::Frame::new()
-            .fill(theme::panel())
-            .corner_radius(12)
-            .inner_margin(egui::Margin::symmetric(26, 20));
+        let frame = crate::settings_page::sheet();
         frame.show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 let column = |ui: &mut egui::Ui, label: &str, big: &str, note: &str, color| {
+                    // Leaves room for the button on the right.
+                    let room = (ui.available_width() - 170.0).max(90.0);
                     ui.vertical(|ui| {
+                        ui.set_max_width(room);
                         ui.spacing_mut().item_spacing.y = 0.0;
                         theme::eyebrow(ui, label);
                         ui.label(RichText::new(big).font(theme::legend(46.0)).color(color));
@@ -499,18 +501,6 @@ impl GmkApp {
                                 |at| tr!("Checked at {time}", time = at.format("%H:%M")),
                             );
                             ui.label(RichText::new(when).small().color(theme::muted()));
-                            if self.settings.check_app_updates {
-                                use crate::app_update::State;
-                                let note = match self.app_update.state() {
-                                    State::Checking => Some((t("Checking for app updates…"), theme::muted())),
-                                    State::UpToDate => Some((t("The app is up to date"), theme::muted())),
-                                    State::Failed(_) => Some((t("Could not check for app updates"), orange())),
-                                    State::Idle | State::Available(_) => None,
-                                };
-                                if let Some((text, color)) = note {
-                                    ui.label(RichText::new(text).small().color(color));
-                                }
-                            }
                             if ui
                                 .add_enabled(
                                     self.busy.is_none(),
@@ -535,8 +525,8 @@ impl GmkApp {
         let frame = egui::Frame::new()
             .fill(theme::panel())
             .stroke(egui::Stroke::new(1.0, theme::accent()))
-            .corner_radius(12)
-            .inner_margin(egui::Margin::symmetric(22, 14));
+            .corner_radius(6)
+            .inner_margin(egui::Margin::symmetric(20, 14));
         frame.show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
@@ -571,7 +561,7 @@ impl GmkApp {
                 });
             });
         });
-        ui.add_space(16.0);
+        ui.add_space(12.0);
     }
 
     pub fn update_notes_dialog(&mut self, ctx: &egui::Context) {
@@ -582,7 +572,7 @@ impl GmkApp {
             self.update_notes_open = false;
             return;
         };
-        let modal = egui::Modal::new(egui::Id::unique("update_notes")).show(ctx, |ui| {
+        let modal = theme::modal("update_notes").show(ctx, |ui| {
             ui.set_width(460.0);
             ui.heading(tr!("What's new in {version}", version = release.version));
             ui.add_space(8.0);
@@ -597,9 +587,48 @@ impl GmkApp {
         }
     }
 
-    /// Fits the window without scrolling.
+    /// The app's own version and the once-a-day check.
+    fn app_version_sheet(&mut self, ui: &mut egui::Ui) {
+        use crate::app_update::State;
+        crate::settings_page::sheet().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                theme::spec(ui, t("App"), &format!("BetterGMK87 {}", crate::app_update::current()));
+                ui.add_space(12.0);
+                if self.settings.check_app_updates {
+                    let (text, color) = match self.app_update.state() {
+                        // Found before the app was last closed.
+                        State::Idle if self.app_update_offer().is_some() => {
+                            (t("Update available"), theme::accent())
+                        }
+                        State::Idle => (t("Not checked yet"), theme::muted()),
+                        State::Checking => (t("Checking for app updates…"), theme::muted()),
+                        State::UpToDate => (t("The app is up to date"), green()),
+                        State::Failed(_) => (t("Could not check for app updates"), orange()),
+                        State::Available(_) => (t("Update available"), theme::accent()),
+                    };
+                    theme::chip(ui, text, color);
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let mut check = self.settings.check_app_updates;
+                    let toggle = ui
+                        .checkbox(&mut check, t("Check for app updates once a day"))
+                        .on_hover_text(t(
+                            "Asks GitHub for the latest release. Nothing about you or your keyboard is sent, and nothing is installed.",
+                        ));
+                    if toggle.changed() {
+                        self.settings.check_app_updates = check;
+                        self.save_settings();
+                    }
+                });
+            });
+        });
+        ui.add_space(12.0);
+    }
+
     pub fn updates_page(&mut self, ui: &mut egui::Ui) {
         self.app_update_banner(ui);
+        self.app_version_sheet(ui);
         if !self.keyboard_ready() {
             ui.label(
                 RichText::new(t("Connect a keyboard to see its firmware updates."))
@@ -611,16 +640,16 @@ impl GmkApp {
         ui.add_space(16.0);
         let gap = 18.0;
         let total = ui.available_width();
-        let left = ((total - gap) * 0.57).floor();
-        let height = ui.available_height();
+        let share = if total < 860.0 { 0.5 } else { 0.57 };
+        let left = ((total - gap) * share).floor();
         ui.horizontal_top(|ui| {
             let down = egui::Layout::top_down(egui::Align::Min);
-            ui.allocate_ui_with_layout(egui::vec2(left, height), down, |ui| {
+            ui.allocate_ui_with_layout(egui::vec2(left, 0.0), down, |ui| {
                 ui.set_width(left);
                 self.update_section(ui);
             });
             ui.add_space(gap);
-            ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), height), down, |ui| {
+            ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 0.0), down, |ui| {
                 self.history_list(ui);
                 ui.add_space(8.0);
                 ui.horizontal_wrapped(|ui| {

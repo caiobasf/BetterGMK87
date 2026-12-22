@@ -27,7 +27,9 @@ impl Key {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum BoardColor {
+    /// Black on the black theme, white on the cream one.
     #[default]
+    Theme,
     Black,
     White,
 }
@@ -49,23 +51,43 @@ struct Palette {
 }
 
 impl BoardColor {
-    fn palette(self) -> Palette {
+    pub const ALL: [Self; 3] = [Self::Theme, Self::Black, Self::White];
+
+    pub fn label(self) -> &'static str {
         match self {
-            Self::Black => Palette {
-                case: Color32::from_rgb(24, 24, 27),
-                case_edge: Color32::from_rgb(50, 50, 55),
+            Self::Theme => crate::i18n::t("Same as the theme"),
+            Self::Black => crate::i18n::t("Black"),
+            Self::White => crate::i18n::t("White"),
+        }
+    }
+
+    pub fn is_white(self) -> bool {
+        match self {
+            Self::Theme => theme::is_light(),
+            Self::Black => false,
+            Self::White => true,
+        }
+    }
+}
+
+impl Palette {
+    fn new(white: bool) -> Self {
+        match white {
+            false => Self {
+                case: Color32::from_rgb(17, 17, 20),
+                case_edge: Color32::from_rgb(46, 46, 51),
                 shine: Color32::from_rgb(64, 64, 68),
-                well: Color32::from_rgb(10, 10, 12),
-                cap_side: Color32::from_rgb(38, 39, 44),
-                cap_top: Color32::from_rgb(58, 60, 66),
-                cap_hover: Color32::from_rgb(72, 74, 81),
+                well: Color32::from_rgb(5, 5, 7),
+                cap_side: Color32::from_rgb(34, 35, 40),
+                cap_top: Color32::from_rgb(27, 28, 32),
+                cap_hover: Color32::from_rgb(46, 47, 53),
                 legend: Color32::from_rgb(236, 237, 240),
                 tint: 1.0,
                 knob: Color32::from_rgb(20, 20, 22),
                 knob_face: Color32::from_rgb(34, 34, 37),
                 knob_mark: Color32::from_rgb(220, 220, 224),
             },
-            Self::White => Palette {
+            true => Self {
                 case: Color32::from_rgb(232, 231, 226),
                 case_edge: Color32::from_rgb(204, 203, 197),
                 shine: Color32::from_rgb(250, 250, 248),
@@ -182,12 +204,15 @@ pub struct View<'a> {
     pub clock: String,
     /// Side LED color, below Page Down (`None`: off and not clickable).
     pub side: Option<Color32>,
-    pub color: BoardColor,
+    pub white: bool,
+    /// Only a picture: ignores the mouse.
+    pub still: bool,
     pub knob_turn: f32,
 }
 
 #[derive(Default)]
 pub struct Touch {
+    pub rect: Option<Rect>,
     pub side: bool,
     pub clicked: Option<u8>,
     /// Key under the cursor with the button held (for paint-dragging).
@@ -224,7 +249,7 @@ fn vertical_gradient(painter: &egui::Painter, rect: Rect, top: Color32, bottom: 
 }
 
 pub fn show(ui: &mut egui::Ui, width: f32, view: &View<'_>) -> Touch {
-    let pal = view.color.palette();
+    let pal = Palette::new(view.white);
     let unit = width / total().x;
     let (rect, response) =
         ui.allocate_exact_size(vec2(width, height_for(width)), Sense::click_and_drag());
@@ -261,9 +286,15 @@ pub fn show(ui: &mut egui::Ui, width: f32, view: &View<'_>) -> Touch {
         painter.rect_filled(well, radius(0.08), pal.well);
     }
 
-    let pointer = response.hover_pos().or(response.interact_pointer_pos());
+    let pointer = response
+        .hover_pos()
+        .or(response.interact_pointer_pos())
+        .filter(|_| !view.still);
     let down = ui.input(|i| i.pointer.primary_down()) && response.is_pointer_button_down_on();
-    let mut touch = Touch::default();
+    let mut touch = Touch {
+        rect: Some(rect),
+        ..Default::default()
+    };
     let gap = 0.045 * unit;
 
     // Light bleeds around the keys: all lights first, then the keys on top.
@@ -309,24 +340,20 @@ pub fn show(ui: &mut egui::Ui, width: f32, view: &View<'_>) -> Touch {
         painter.add(lift.as_shape(rest, radius(0.16)));
         let darken = |c: Color32| mix(c, Color32::BLACK, 0.14 * t);
         let top_color = if over { pal.cap_hover } else { pal.cap_top };
-        painter.rect_filled(cap, radius(0.16), darken(mix(pal.cap_side, light, 0.3 * l)));
+        painter.rect_filled(cap, radius(0.16), darken(mix(pal.cap_side, light, 0.75 * l)));
         let top = Rect::from_min_max(
             cap.min + vec2(0.07 * unit, 0.05 * unit),
             cap.max - vec2(0.07 * unit, 0.11 * unit),
         );
-        let face = darken(mix(top_color, light, 0.12 * l));
+        let face = darken(mix(top_color, light, 0.08 * l));
         painter.rect_filled(top, radius(0.13), face);
         let gloss = Rect::from_min_max(top.min, pos2(top.right(), top.center().y));
         painter.rect_filled(
             gloss.shrink2(vec2(0.04 * unit, 0.02 * unit)),
             radius(0.1),
-            Color32::from_white_alpha(if view.color == BoardColor::White {
-                10
-            } else {
-                6
-            }),
+            Color32::from_white_alpha(if view.white { 10 } else { 6 }),
         );
-        let color = mix(pal.legend, light, 0.5 * l);
+        let color = mix(pal.legend, light, 0.85 * l);
         legend_text(&painter, top, unit, &(view.labels)(key.position), color);
         if (view.changed)(key.position) {
             let dot = top.right_top() + vec2(-0.12, 0.12) * unit;
@@ -420,7 +447,7 @@ pub fn show(ui: &mut egui::Ui, width: f32, view: &View<'_>) -> Touch {
             lcd.center(),
             Align2::CENTER_CENTER,
             &view.clock,
-            theme::legend(0.42 * unit),
+            theme::digits(0.42 * unit),
             Color32::from_rgb(198, 255, 247),
         );
     }

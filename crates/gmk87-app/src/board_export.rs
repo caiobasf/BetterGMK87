@@ -99,7 +99,8 @@ impl eframe::App for Export {
             screen: None,
             clock: "12:00".into(),
             side: None,
-            color: COLORS[self.step.min(1)].0,
+            white: COLORS[self.step.min(1)].0.is_white(),
+            still: false,
             knob_turn: 0.0,
         };
         ui.add_space(MARGIN);
