@@ -110,7 +110,8 @@ that **you** provide and applies the project patches to it.
 
 ## Getting started
 
-Download a build from the releases page when one is available, or build it yourself:
+Download `BetterGMK87.exe` from the [releases page](https://github.com/caiobasf/BetterGMK87/releases/latest),
+or build it yourself:
 
 ```
 git clone <this repository>
@@ -307,9 +308,8 @@ a feature or share a hardware finding.
 
 The code in this repository is released under the [MIT license](LICENSE).
 
-That does not cover the manufacturer's firmware images stored under `firmware/official/`, or images
-derived from them. Those belong to their owners and are kept only for verification and for building
-the project image.
+That does not cover the images in `firmware/project/`: they are derived from the manufacturer's
+firmware, whose rights belong to its owners. The original firmware is not included.
 
 ## Disclaimer
 

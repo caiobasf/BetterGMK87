@@ -11,7 +11,8 @@ use crate::{board, keycodes, theme, tr};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Channel {
     Stable,
-    /// Not in a published version yet.
+    /// Not in a published version yet; unused right after a release.
+    #[allow(dead_code)]
     Beta,
 }
 
@@ -71,10 +72,10 @@ struct Entry {
 /// Newest to oldest; the texts are keys of the i18n tables.
 const ENTRIES: [Entry; 6] = [
     Entry {
-        version: "",
+        version: "0.2.0",
         title: "Clocks worth looking at",
         date: (2026, 12, 22),
-        channel: Channel::Beta,
+        channel: Channel::Stable,
         media: Media::Clocks,
         summary: "Eight clocks to write to the keyboard and five live ones, with seconds, processor and memory.",
         changes: &[
@@ -84,10 +85,10 @@ const ENTRIES: [Entry; 6] = [
         tags: &[Tag::Feature],
     },
     Entry {
-        version: "",
+        version: "0.2.0",
         title: "Profiles with an icon, lights that rest",
         date: (2026, 12, 22),
-        channel: Channel::Beta,
+        channel: Channel::Stable,
         media: Media::Icons,
         summary: "Pick an icon for each profile: games, work, video, design. And the lights can go off when nobody is using the computer.",
         changes: &[
@@ -98,10 +99,10 @@ const ENTRIES: [Entry; 6] = [
         tags: &[Tag::Feature, Tag::Improvement],
     },
     Entry {
-        version: "",
+        version: "0.2.0",
         title: "A new livery",
         date: (2026, 12, 22),
-        channel: Channel::Beta,
+        channel: Channel::Stable,
         media: Media::Looks,
         summary: "The whole app was repainted: cream or black, with six racing stripes that move from page to page.",
         changes: &[
@@ -113,10 +114,10 @@ const ENTRIES: [Entry; 6] = [
         tags: &[Tag::Feature, Tag::Improvement],
     },
     Entry {
-        version: "",
+        version: "0.2.0",
         title: "You decide what is saved",
         date: (2026, 12, 22),
-        channel: Channel::Beta,
+        channel: Channel::Stable,
         media: Media::Typing,
         summary: "The \"Save changes\" button decides what is kept: lights and keys no longer save by themselves.",
         changes: &[
@@ -127,10 +128,10 @@ const ENTRIES: [Entry; 6] = [
         tags: &[Tag::Improvement],
     },
     Entry {
-        version: "",
+        version: "0.2.0",
         title: "Your sound, in five styles",
         date: (2026, 12, 21),
-        channel: Channel::Beta,
+        channel: Channel::Stable,
         media: Media::Sound,
         summary: "Five styles and a sensitivity for the Sound effect.",
         changes: &["The app is now called BetterGMK87."],
@@ -662,12 +663,14 @@ mod tests {
         let shown = |v: &View| ENTRIES.iter().filter(|e| v.shows(e)).count();
         let mut v = View::default();
         assert_eq!(shown(&v), ENTRIES.len());
-        v.beta = false;
-        assert_eq!(shown(&v), 1);
+        let beta = ENTRIES.iter().filter(|e| e.channel == Channel::Beta).count();
+        v.stable = false;
+        assert_eq!(shown(&v), beta);
+        (v.stable, v.beta) = (true, false);
+        assert_eq!(shown(&v), ENTRIES.len() - beta);
         v.tags = vec![Tag::Other];
-        assert_eq!(shown(&v), 0);
-        v.beta = true;
         assert_eq!(shown(&v), 1);
+        v.beta = true;
         v.tags.clear();
         v.search = " gmblock ".into();
         assert_eq!(shown(&v), 1);

@@ -1555,7 +1555,7 @@ dependencies = [
 
 [[package]]
 name = "gmk87-app"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1579,7 +1579,7 @@ dependencies = [
 
 [[package]]
 name = "gmk87-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1594,7 +1594,7 @@ dependencies = [
 
 [[package]]
 name = "gmk87-proto"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "flasher",
