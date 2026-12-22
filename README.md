@@ -62,8 +62,12 @@ before flashing anything.
   choice, a sound effect that follows your computer's audio output (continuous bars, frequency equalizer,
   volume bar, pulse or circle, with adjustable sensitivity), per-key colors and the side LED.
 - **Keys and macros.** Remap any key and the knob, with and without Fn, on a keyboard drawn like the real
-  one. Keep up to 16 text macros and save profiles.
-- **Clocks.** Restyle the keyboard's clock with new palettes and digit styles, and sync its time with the PC.
+  one. Keep up to 16 text macros and save profiles, each with its own icon.
+- **Clocks.** Eight designs written to the keyboard (they work without the cable and with the app closed;
+  project firmware v7 or newer) and five live ones with seconds, processor and memory (over the cable,
+  with the app open). Choose what they show: battery, date, connection, locks. The time syncs with the PC.
+- **Rest.** One switch and one brightness for all the lights, which can also go off after some minutes
+  without anyone using the computer.
 - **Hotkeys and tray.** Global shortcuts for next screen, previous screen or a specific one. The app
   lives in the system tray.
 - **Update notice.** Once a day the app asks GitHub for the latest release and, if yours is older,
@@ -133,13 +137,13 @@ to install. The menu has these pages:
 - **Lighting.** Pick effects, stack layers, edit colors and gradients.
 - **Remapping.** Remap keys and the knob, with and without Fn.
 - **Macros.** Add up to 16 text macros and reuse them on any key.
-- **Profiles.** Save and switch complete keyboard setups.
+- **Profiles.** Save and switch complete keyboard setups, with a name and an icon.
 - **Screen.** Screens, clocks and shortcuts. Add your images, arrange them and press *Save changes*.
 - **Hooks.** A small store of integrations. Today: Claude Code and Spotify. One is in use at a time;
   adding another replaces it.
 - **Extras.** Key tester, typing test and the GMblocK minigame.
-- **Settings.** Four tabs: *General* (keyboard details, factory settings, about), *Interface* (theme,
-  accent color, language), *Updates* (the firmware on the keyboard, the project firmware wizard, and a
+- **Settings.** Four tabs: *General* (keyboard details, overall lights and rest, factory settings,
+  about), *Interface* (theme, accent color, language), *Updates* (the latest firmware, its wizard, and a
   notice when a newer app release exists) and *Changelog* (what changed in the app, with pictures,
   search and filters by channel and tag).
 - **Help.** Answers to common questions, and a form that collects the information for a bug report.

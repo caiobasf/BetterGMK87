@@ -136,6 +136,16 @@ decision (2026-12-16), because it is private: do not make it public with them in
   Clocks: `clock_face.rs` draws the 12 hours in 12 to 72 frames and the worker (`drive_clock`)
   picks the frame for the time; the time is approximate. The firmware's clock is images that only
   command `0x24` rewrites, with no way back: do not send it (`docs/HARDWARE_RESEARCH.md`).
+  Clocks tab (`clocks_page.rs`, user decision, 2026-12-22): `clock_designs.rs` draws the keyboard's own
+  clock from scratch (written with `WriteClock`, firmware v7+, needs the system backup first; the time
+  is always 24 h), `clock_face.rs` is the old recoloring ("Classic"), `clock_live.rs` the live ones
+  (video, v6, cable; Spotify and the minigame have priority), `canvas.rs` the antialiased drawing.
+  Changed a design? Run `target/debug/BetterGMK87.exe export-clocks OUT.png` and look at it.
+  Profiles have an icon (`profile_icons.rs`; the names go to the files, do not rename them).
+  `GlobalLight` (Settings > General): switch, brightness and rest over all the lights. The worker
+  applies it on top of `plan()`, and saves nothing to the keyboard while the lights rest. The rest is
+  the app's (idle time of the computer); no setting is known for the keyboard's own wireless sleep.
+  The Updates tab never lists old firmware versions, only the latest (user decision, 2026-12-22).
   Shortcuts: `shortcuts.rs` (model) and `hotkey.rs` (Windows registration); they appear on the
   Screens page.
   Claude Code integration: `ipc.rs` is the named pipe (one instance only; receives
