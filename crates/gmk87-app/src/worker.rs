@@ -583,12 +583,14 @@ impl Worker {
         } = self.conn
         else {
             if std::mem::take(on) {
+                crate::clock_live::note_battery(None);
                 self.emit(Event::Battery(None));
             }
             return;
         };
         if !features2.battery() {
             if std::mem::take(on) {
+                crate::clock_live::note_battery(None);
                 self.emit(Event::Battery(None));
             }
             return;
@@ -603,6 +605,7 @@ impl Worker {
         match self.note_project(result) {
             Ok(b) => {
                 debug!(?b, "battery");
+                crate::clock_live::note_battery(Some(b));
                 self.emit(Event::Battery(Some(b)));
             }
             Err(e) => debug!(error = %e, "battery not read"),

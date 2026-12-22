@@ -522,8 +522,8 @@ pub fn keycap_bold(size: f32) -> FontId {
 }
 
 /// Embedded (SIL OFL 1.1, license in `assets/fonts/`): keycaps look the same on any PC.
-const MONTSERRAT_MEDIUM: &[u8] = include_bytes!("../../../assets/fonts/Montserrat-Medium.ttf");
-const MONTSERRAT_SEMIBOLD: &[u8] = include_bytes!("../../../assets/fonts/Montserrat-SemiBold.ttf");
+pub const MONTSERRAT_MEDIUM: &[u8] = include_bytes!("../../../assets/fonts/Montserrat-Medium.ttf");
+pub const MONTSERRAT_SEMIBOLD: &[u8] = include_bytes!("../../../assets/fonts/Montserrat-SemiBold.ttf");
 
 /// Montserrat, with the Windows fonts for what it lacks.
 fn fonts(cjk: bool) -> FontDefinitions {

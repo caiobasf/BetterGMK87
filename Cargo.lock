@@ -1566,6 +1566,7 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
+ "skrifa",
  "tracing",
  "tracing-appender",
  "tracing-subscriber",

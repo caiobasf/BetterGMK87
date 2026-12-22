@@ -194,6 +194,7 @@ pub struct AppSettings {
     /// Picked by hand; without it the app looks for the GMK87 on its own.
     pub device: Option<SavedDevice>,
     pub clock_face: crate::clock_face::ClockFace,
+    pub clock: crate::clocks_page::ClockSettings,
     pub appearance: crate::theme::Appearance,
     pub language: crate::i18n::Language,
     /// `profile` is the last one applied or saved.
@@ -245,6 +246,7 @@ impl Default for AppSettings {
         Self {
             device: None,
             clock_face: crate::clock_face::ClockFace::default(),
+            clock: crate::clocks_page::ClockSettings::default(),
             appearance: crate::theme::Appearance::default(),
             language: crate::i18n::Language::default(),
             profiles: Vec::new(),

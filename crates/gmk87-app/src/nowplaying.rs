@@ -240,7 +240,13 @@ pub fn palette() -> [[u8; 3]; 256] {
 }
 
 pub fn indices(img: &RgbImage) -> Vec<u8> {
+    let colors = palette();
     let step = |v: u8, n: u32| (u32::from(v) * (n - 1) + 127) / 255;
+    let distance = |i: u8, c: [u8; 3]| -> u32 {
+        let p = colors[usize::from(i)];
+        (0..3).map(|k| u32::from(p[k].abs_diff(c[k])).pow(2)).sum()
+    };
+    let grays = LEVELS.iter().product::<u32>() as u8;
     img.pixels()
         .map(|Rgb([r, g, b])| {
             let (r, g, b) = (
@@ -250,7 +256,21 @@ pub fn indices(img: &RgbImage) -> Vec<u8> {
             );
             ((r * LEVELS[1] + g) * LEVELS[2] + b) as u8
         })
+        .zip(img.pixels())
+        .map(|(cube, Rgb(c))| {
+            (grays..=u8::MAX)
+                .chain([cube])
+                .min_by_key(|&i| distance(i, *c))
+                .unwrap_or(cube)
+        })
         .collect()
+}
+
+/// The picture as the live video shows it: its palette, and at most two colors per 4×4 block.
+pub fn on_video(img: &RgbImage) -> RgbImage {
+    let colors = palette();
+    let shown = video::preview(&colors, &indices(img));
+    RgbImage::from_fn(W, H, |x, y| Rgb(colors[usize::from(shown[(y * W + x) as usize])]))
 }
 
 #[derive(Default)]

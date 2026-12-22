@@ -19,10 +19,15 @@ const ORIGINAL: Palette = Palette {
 };
 
 /// Offsets of the clock graphics in the copy (header offset), checked against a real keyboard.
-mod map {
+pub mod map {
     pub const BACKGROUND: usize = 0x00000;
     /// Connection icons (2.4G, BT1–3, cable, empty), 88×32 in the corner.
     pub const CONNECTION: [usize; 6] = [0x0FD28, 0x11330, 0x12938, 0x13F40, 0x15548, 0x16B50];
+    /// "On" comes first; the other picture hides it (24×32 and 24×31).
+    pub const CAPS_ON: usize = 0x18158;
+    pub const CAPS_OFF: usize = 0x18760;
+    pub const WIN_ON: usize = 0x18D68;
+    pub const WIN_OFF: usize = 0x19370;
     /// Battery, from the bolt (charging) to full.
     pub const BATTERY: [usize; 7] = [
         0x19978, 0x1A580, 0x1B188, 0x1BD90, 0x1C998, 0x1D5A0, 0x1E1A8,
@@ -41,9 +46,9 @@ mod map {
     pub const SMALL_STEP: usize = 0x308;
 }
 
-/// x added to the graphic for each digit slot; estimated from the colon (verify on the keyboard).
-const HOUR_SLOTS: [i32; 4] = [0, 32, 80, 112];
-const DAY_SLOTS: [i32; 2] = [0, 16];
+/// x added to the graphic for each digit slot (read from the firmware).
+pub const HOUR_SLOTS: [i32; 4] = [0, 32, 80, 112];
+pub const DAY_SLOTS: [i32; 2] = [0, 16];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Palette {
@@ -442,7 +447,21 @@ pub fn build(original: &SystemImage, face: &ClockFace) -> SystemImage {
     img
 }
 
-pub fn preview(img: &SystemImage, now: NaiveDateTime) -> RgbImage {
+/// Which of [`map::BATTERY`] the firmware shows.
+pub fn battery_picture(percent: u8, charging: bool) -> usize {
+    match percent {
+        _ if charging => 0,
+        0..=9 => 1,
+        10 => 2,
+        11..=25 => 3,
+        26..=50 => 4,
+        51..=74 => 5,
+        _ => 6,
+    }
+}
+
+/// `link` and `battery` are positions in the lists of [`map`].
+pub fn preview(img: &SystemImage, now: NaiveDateTime, link: usize, battery: usize) -> RgbImage {
     let mut out = RgbImage::new(240, 135);
     let mut put = |offset: usize, dx: i32| {
         let Some(d) = img.at(offset) else { return };
@@ -457,12 +476,10 @@ pub fn preview(img: &SystemImage, now: NaiveDateTime) -> RgbImage {
         }
     };
     put(map::BACKGROUND, 0);
-    put(map::CONNECTION[4], 0);
-    put(map::BATTERY[6], 0);
-    let hour = match now.hour() % 12 {
-        0 => 12,
-        h => h,
-    } as usize;
+    put(map::CONNECTION[link], 0);
+    put(map::BATTERY[battery], 0);
+    // The firmware shows 24 hours, with AM/PM beside them.
+    let hour = now.hour() as usize;
     let digits = [
         hour / 10,
         hour % 10,

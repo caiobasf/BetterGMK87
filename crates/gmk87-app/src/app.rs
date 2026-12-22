@@ -297,14 +297,10 @@ pub struct GmkApp {
     device_picker: bool,
     pub devices: Option<Result<Vec<DeviceSummary>, String>>,
     all_devices: bool,
-    /// Keyboard clock: copy of the original graphics (`None` = not looked up yet), the built
-    /// version, the preview (for which look and minute) and the last notice.
+    pub clocks: crate::clocks_page::Gallery,
+    pub live_clock: crate::clock_live::Shared,
+    /// Copy of the factory clock's graphics (`None` = not looked up yet).
     pub face_original: Option<Result<gmk87_proto::system_image::SystemImage, String>>,
-    pub face_built: Option<(
-        crate::clock_face::ClockFace,
-        gmk87_proto::system_image::SystemImage,
-    )>,
-    pub face_preview: Option<((crate::clock_face::ClockFace, u32), egui::TextureHandle)>,
     pub face_note: Option<Message>,
     /// Clock write awaiting confirmation: the bytes and whether it reverts to the original.
     pub face_confirm: Option<(Vec<u8>, bool)>,
@@ -345,6 +341,8 @@ impl GmkApp {
         } = startup;
         theme::apply(&cc.egui_ctx, settings.appearance);
         let spotify = crate::nowplaying::spawn(worker.sender(), settings.spotify);
+        let live_clock =
+            crate::clock_live::spawn(worker.sender(), settings.clock.running(), spotify.clone());
         let stored_keyboard = settings.keyboard.clone();
         let mut app = Self {
             worker,
@@ -430,9 +428,9 @@ impl GmkApp {
             device_picker: false,
             devices: None,
             all_devices: false,
+            clocks: Default::default(),
+            live_clock,
             face_original: None,
-            face_built: None,
-            face_preview: None,
             face_note: None,
             face_confirm: None,
             backups: None,
@@ -710,6 +708,7 @@ impl GmkApp {
                 Event::SideLight(_) => {}
                 Event::BackupDone(result) => {
                     self.backups = None;
+                    self.face_original = None;
                     self.backup_note = Some(match result {
                         Ok(dir) => Message {
                             ok: true,
@@ -1575,6 +1574,7 @@ impl GmkApp {
                 let text = self.layout.target_label(target);
                 let button = egui::Button::selectable(self.current == Some(target), text);
                 if ui.add_enabled(can_show, button).clicked() {
+                    self.stop_live_clock();
                     self.worker.send(Request::Show(target));
                 }
             }

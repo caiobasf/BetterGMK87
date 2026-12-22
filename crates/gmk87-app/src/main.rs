@@ -9,9 +9,14 @@ mod app_update;
 mod autoswitch;
 mod board;
 mod board_export;
+mod canvas;
 mod changelog;
 mod claude;
+mod clock_designs;
 mod clock_face;
+mod clock_live;
+mod clocks_page;
+mod computer;
 mod editor;
 mod effects;
 mod extras_page;
@@ -108,9 +113,8 @@ fn main() -> eframe::Result {
         }
         Some("export-clocks") => {
             args.next();
-            let from = PathBuf::from(args.next().unwrap_or_default());
             let out = PathBuf::from(args.next().unwrap_or_else(|| "clocks.png".into()));
-            std::process::exit(match export_clock_faces(&from, &out) {
+            std::process::exit(match export_clocks(&out) {
                 Ok(()) => {
                     println!("previews written to {}", out.display());
                     0
@@ -388,26 +392,29 @@ fn run_hooks(action: Option<&str>) -> i32 {
     }
 }
 
-/// `export-clocks SYSTEM.bin OUTPUT.png`: preview sheet, a row per palette and a column per style.
-fn export_clock_faces(from: &std::path::Path, out: &std::path::Path) -> anyhow::Result<()> {
-    use clock_face::{ClockFace, DigitStyle, PALETTES};
-    let original = gmk87_proto::system_image::SystemImage::parse(std::fs::read(from)?)?;
-    let now = chrono::NaiveDate::from_ymd_opt(2026, 12, 17)
-        .and_then(|d| d.and_hms_opt(21, 47, 0))
+/// `export-clocks OUTPUT.png`: the keyboard's clocks, then the live ones as the video shows them.
+fn export_clocks(out: &std::path::Path) -> anyhow::Result<()> {
+    use chrono::TimeZone;
+    let now = chrono::Local
+        .with_ymd_and_hms(2026, 12, 22, 21, 47, 36)
+        .single()
         .ok_or_else(|| anyhow::anyhow!("date"))?;
-    let (cols, rows) = (DigitStyle::ALL.len() as u32, PALETTES.len() as u32);
-    let mut sheet =
-        image::RgbImage::from_pixel(cols * 244 + 4, rows * 139 + 4, image::Rgb([40, 40, 40]));
-    for (r, (_, palette)) in PALETTES.iter().enumerate() {
-        for (c, digits) in DigitStyle::ALL.into_iter().enumerate() {
-            let face = ClockFace {
-                palette: *palette,
-                digits,
-                decor: true,
-            };
-            let img = clock_face::preview(&clock_face::build(&original, &face), now);
-            image::imageops::replace(&mut sheet, &img, 4 + c as i64 * 244, 4 + r as i64 * 139);
-        }
+    let parts = clock_designs::Parts::default();
+    let moment = clock_live::Moment {
+        now,
+        load: computer::Load { cpu: 34, memory: 61 },
+        battery: Some((90, false)),
+    };
+    let own = clock_designs::Design::ALL
+        .into_iter()
+        .map(|d| clock_face::preview(&d.build(&parts), now.naive_local(), 4, 6));
+    let live = clock_live::LiveFace::ALL
+        .into_iter()
+        .map(|f| nowplaying::on_video(&clock_live::render(f, &parts, &moment)));
+    let mut sheet = image::RgbImage::from_pixel(4 * 244 + 4, 4 * 139 + 4, image::Rgb([90; 3]));
+    for (i, img) in own.chain(live).enumerate() {
+        let (x, y) = (i as i64 % 4 * 244 + 4, i as i64 / 4 * 139 + 4);
+        image::imageops::replace(&mut sheet, &img, x, y);
     }
     sheet.save(out)?;
     Ok(())

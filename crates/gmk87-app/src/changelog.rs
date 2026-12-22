@@ -123,7 +123,7 @@ const ENTRIES: [Entry; 4] = [
     },
 ];
 
-const MONTHS: [&str; 12] = [
+pub const MONTHS: [&str; 12] = [
     "January",
     "February",
     "March",
