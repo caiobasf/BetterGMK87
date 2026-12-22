@@ -158,6 +158,16 @@ impl Encoder {
     }
 }
 
+/// What the screen shows of a frame once every packet has arrived, in palette indices.
+pub fn preview(palette: &[[u8; 3]; 256], frame: &[u8]) -> Vec<u8> {
+    let mut encoder = Encoder {
+        palette: palette.map(|c| c.map(i32::from)),
+        ..Encoder::default()
+    };
+    encoder.encode(frame, BLOCKS);
+    encoder.shown
+}
+
 /// [`Video::end`] gives the screen back; if the program dies it returns by itself after 10 s.
 pub struct Video<T: Transport> {
     transport: T,
