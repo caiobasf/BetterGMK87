@@ -85,11 +85,24 @@ decision (2026-12-16), because it is private: do not make it public with them in
   images, `library.rs` handles `%APPDATA%\BetterGMK87\library`.
   Pages (menu names in parentheses; `--page` takes the English names `lights`, `keys`, `screens`,
   `hooks`, `extras`, `updates`, `settings`, and may still accept old aliases; English names,
-  verify against `crates/gmk87-app/src/main.rs` and `app.rs`): `app.rs` (window, top bar, upload
-  footer and profile footer), `lights_page.rs` (Lighting), `keys_page.rs` (Remapping and macros),
+  verify against `crates/gmk87-app/src/main.rs` and `app.rs`): `app.rs` (window, sidebar with
+  the profile and device lists, top toolbar with the page's tabs, floating panel and its footer), `lights_page.rs` (Lighting), `keys_page.rs` (Remapping and macros),
   `screens_page.rs` and `other_pages.rs` (Screens: screens, clocks and shortcuts), `hooks_page.rs`
-  (Hooks: for now only Claude Code's, already done). The menu also has Profiles, Updates, Report a
-  problem and Settings. Visuals are in `theme.rs`; the keyboard is drawn in `board.rs`.
+  (Hooks: for now only Claude Code's, already done). The menu also has Profiles and, at the bottom, Settings
+  (`settings_page.rs`: General and Interface; `firmware_page.rs`: Updates; `changelog.rs`: Changelog,
+  the app's only, not the firmware's: add to `ENTRIES` for every visible change, with a `Media`
+  picture, and give the entries their version when releasing) and Help (`report_page.rs`).
+  Look (user decision, 2026-12-22, after the README banner): cream or black (`theme::back`), six
+  stripes (`theme::stripes`, `STRIPES`) that glide between pages (`Scene` in `app.rs`), solid
+  `theme::floating` panels, `theme::card` boxes inside them, `theme::popup` for dialogs, Montserrat.
+  Do not use the Apple or Porsche names or logos. The default accent is `Accent::Ink` and the drawn
+  keyboard follows the theme (`BoardColor::Theme`). Movement goes through `theme::glide`; changing
+  the theme sweeps the stripes over a picture of the window (`theme::sync` and `sweep`). In windows
+  shorter than `HEADER_WINDOW` the header with the page's name is left out. A red dot
+  (`theme::news_dot`) marks Settings and the Updates tab while an app or firmware update is pending;
+  the release found is kept in `settings.pending_app_release`.
+  `assets/changelog/*.jpg` are screenshots of the app: retake them if the look changes.
+  Visuals are in `theme.rs`; the keyboard is drawn in `board.rs`.
   Lights and keys: `keyboard_settings.rs` stores the choices, the worker (`drive_keyboard`) sends
   only what changed and reapplies on reconnect. `effects.rs` shows the colors of
   `assets/lights/effects.png`, taken from the firmware by the simulator. `keycodes.rs` has the
@@ -107,8 +120,11 @@ decision (2026-12-16), because it is private: do not make it public with them in
   (`layers.rs`) and sends frames (firmware v6 and app open). Reactive effects only work alone.
   "Gradient wave" (`wave.rs`, number `0x61`, app only) has an editable gradient; without firmware
   v6 it becomes the firmware's Wave. With no stored configuration, first use creates this rainbow
-  wave. The profile footer (Lighting and Remapping) saves on its own into the profile in use
-  (creates "Profile N" on the first edit).
+  wave. Edits show on the keyboard right away but are only stored by "Save changes" (user decision,
+  2026-12-22), in the bottom right corner of Lighting, Remapping, Screens (it uploads) and Macros:
+  `GmkApp::footer`, `commit_keyboard` (file, profile in use, keyboard memory; creates "Profile N" on
+  the first save), `stored_keyboard` (last saved copy). Changes that are not the user's own go
+  through `adopt_keyboard`. Pages with tabs show the tabs (top toolbar) instead of the title.
   Minigames (Extras > Minigames; decisions and the option of running on the firmware in
   `docs/MINIGAMES.md`): `minigame.rs` is the base (screen in palette indices, buttons, repeat,
   `Game` trait), `gmblock.rs` is GMblocK (10×16 field, 8 px cells aligned to the video's 4×4

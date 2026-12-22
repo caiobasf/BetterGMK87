@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        In the app, **Report a problem** gathers the versions and the connection state for you.
+        In the app, the **Help** page gathers the versions and the connection state for you.
         Do not attach keyboard backups: they contain pairing keys.
   - type: textarea
     id: what
@@ -25,7 +25,7 @@ body:
     id: app-version
     attributes:
       label: BetterGMK87 version
-      description: Shown on the Report a problem page, or `gmk87 --version`.
+      description: Shown on the Help page, or `gmk87 --version`.
     validations:
       required: true
   - type: dropdown

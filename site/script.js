@@ -36,7 +36,7 @@ const PT = {
   "feat.light.t": "Iluminação",
   "feat.light.d": "Empilhe efeitos em camadas, cada uma com olho, opacidade e velocidade; a de cima prevalece. Os 18 efeitos com prévia animada, uma onda com degradê nas cores que você quiser e um efeito de som que segue o áudio do computador, de barras contínuas a um equalizador por frequência. Roda de cor com barra de claridade e RGB, cores prontas e guardadas, cor única e por tecla, e o LED lateral.",
   "feat.keys.t": "Teclas e macros",
-  "feat.keys.d": "Troque a função de qualquer tecla e do botão giratório, com e sem Fn, num teclado desenhado como o de verdade. Escreva as 16 macros de texto e salve perfis.",
+  "feat.keys.d": "Troque a função de qualquer tecla e do botão giratório, com e sem Fn, num teclado desenhado como o de verdade. Guarde até 16 macros de texto e salve perfis.",
   "feat.claude.t": "Integração com o Claude Code",
   "feat.claude.d": "Um clique instala os hooks. Uma tela de status mostra o contexto usado e os limites de 5 horas e 7 dias em barras, no próprio teclado. Um hook do Spotify mostra a música tocando, com a capa e a linha de reprodução. Um hook funciona por vez.",
   "feat.clock.t": "Relógios",

@@ -8,7 +8,7 @@ shorter than they look, and most of them exist to protect your keyboard and othe
 
 ## Ways to contribute
 
-- **Report a bug.** Open an issue with the *Bug report* form. In the app, **Report a problem**
+- **Report a bug.** Open an issue with the *Bug report* form. In the app, the **Help** page
   gathers the versions and the connection state (nothing personal) and opens the logs folder, so
   you can attach today's log.
 - **Suggest a feature.** Open an issue with the *Feature request* form before writing a lot of code,

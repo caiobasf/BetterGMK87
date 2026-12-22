@@ -62,12 +62,12 @@ before flashing anything.
   choice, a sound effect that follows your computer's audio output (continuous bars, frequency equalizer,
   volume bar, pulse or circle, with adjustable sensitivity), per-key colors and the side LED.
 - **Keys and macros.** Remap any key and the knob, with and without Fn, on a keyboard drawn like the real
-  one. Write the 16 text macros and save profiles.
+  one. Keep up to 16 text macros and save profiles.
 - **Clocks.** Restyle the keyboard's clock with new palettes and digit styles, and sync its time with the PC.
 - **Hotkeys and tray.** Global shortcuts for next screen, previous screen or a specific one. The app
   lives in the system tray.
 - **Update notice.** Once a day the app asks GitHub for the latest release and, if yours is older,
-  shows an optional notice on the **Updates** page. See [Updates and versions](#updates-and-versions).
+  shows an optional notice in **Settings > Updates**. See [Updates and versions](#updates-and-versions).
 - **Claude Code integration.** Hooks that show on the screen when Claude Code is working, waiting for you
   or idle, and a usage screen with context and rate-limit bars. A Spotify hook shows the song playing.
 - **Extras.** A key tester, a typing test with WPM and records, GMblocK (a falling-blocks minigame
@@ -126,20 +126,23 @@ Plug the keyboard in by cable, close the official software and start the app wit
 
 ## Using the app
 
-The window has these pages:
+The app comes in black and in cream, with the stripes of the banner running behind the panels. The
+tabs of each page are at the top of the window, and a red dot on *Settings* means there is an update
+to install. The menu has these pages:
 
 - **Lighting.** Pick effects, stack layers, edit colors and gradients.
 - **Remapping.** Remap keys and the knob, with and without Fn.
-- **Macros.** Write the 16 text macros.
+- **Macros.** Add up to 16 text macros and reuse them on any key.
 - **Profiles.** Save and switch complete keyboard setups.
-- **Screen.** Screens, clocks and shortcuts. Add your images, arrange them and press *Send*.
+- **Screen.** Screens, clocks and shortcuts. Add your images, arrange them and press *Save changes*.
 - **Hooks.** A small store of integrations. Today: Claude Code and Spotify. One is in use at a time;
   adding another replaces it.
 - **Extras.** Key tester, typing test and the GMblocK minigame.
-- **Updates.** The firmware on the keyboard, the project firmware wizard, and a notice when a newer
-  app release exists.
-- **Report a problem.** Collects the information to attach to a bug report.
-- **Settings.** Language and theme.
+- **Settings.** Four tabs: *General* (keyboard details, factory settings, about), *Interface* (theme,
+  accent color, language), *Updates* (the firmware on the keyboard, the project firmware wizard, and a
+  notice when a newer app release exists) and *Changelog* (what changed in the app, with pictures,
+  search and filters by channel and tag).
+- **Help.** Answers to common questions, and a form that collects the information for a bug report.
 
 Important: **sending images erases every image stored on the keyboard**, and the keyboard cannot read
 them back. Keep your source files. Changing which screen is shown does not upload anything and is safe.
@@ -158,11 +161,10 @@ project is in **beta** and anything may change between minor versions. Versions 
 The app can tell you when a newer release exists:
 
 - Once a day it asks GitHub for the latest release. Nothing about you or your keyboard is sent
-  (only a request with the app name), and **nothing is downloaded or installed**: the notice on the
-  **Updates** page has a *Download* button that opens the release page, and a *Dismiss* button.
+  (only a request with the app name), and **nothing is downloaded or installed**: the notice in
+  **Settings > Updates** has a *Download* button that opens the release page, and a *Dismiss* button.
 - Pre-releases are ignored, so testers of a beta are not nagged about an older final version.
-- It is the only network access the app makes. Turn it off in **Settings > Check for app updates
-  once a day**.
+- It is the only network access the app makes. Turn it off in **Settings > Updates**.
 - The keyboard firmware has its own version numbers (v1, v2, ...) and is checked separately.
 
 ## Resource usage
