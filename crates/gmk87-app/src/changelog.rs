@@ -50,6 +50,9 @@ enum Media {
     Typing,
     Sound,
     Wave,
+    /// The new clocks, passing by.
+    Clocks,
+    Icons,
 }
 
 struct Entry {
@@ -66,7 +69,34 @@ struct Entry {
 }
 
 /// Newest to oldest; the texts are keys of the i18n tables.
-const ENTRIES: [Entry; 4] = [
+const ENTRIES: [Entry; 6] = [
+    Entry {
+        version: "",
+        title: "Clocks worth looking at",
+        date: (2026, 12, 22),
+        channel: Channel::Beta,
+        media: Media::Clocks,
+        summary: "Eight clocks to write to the keyboard and five live ones, with seconds, processor and memory.",
+        changes: &[
+            "Choose what each clock shows: battery, date, connection, locks, seconds and system.",
+            "The keyboard's own clocks also work without the cable and with the app closed.",
+        ],
+        tags: &[Tag::Feature],
+    },
+    Entry {
+        version: "",
+        title: "Profiles with an icon, lights that rest",
+        date: (2026, 12, 22),
+        channel: Channel::Beta,
+        media: Media::Icons,
+        summary: "Pick an icon for each profile: games, work, video, design. And the lights can go off when nobody is using the computer.",
+        changes: &[
+            "Settings has the overall brightness and a switch for all the lights.",
+            "Going back to factory settings now says exactly what is erased, and asks you to confirm.",
+            "The Updates tab shows only the latest firmware, without the list of old versions.",
+        ],
+        tags: &[Tag::Feature, Tag::Improvement],
+    },
     Entry {
         version: "",
         title: "A new livery",
@@ -156,6 +186,7 @@ pub struct View {
     /// None chosen: every tag shows.
     tags: Vec<Tag>,
     looks: Option<[egui::TextureHandle; 2]>,
+    clocks: Vec<egui::TextureHandle>,
 }
 
 impl Default for View {
@@ -166,6 +197,7 @@ impl Default for View {
             beta: true,
             tags: Vec::new(),
             looks: None,
+            clocks: Vec::new(),
         }
     }
 }
@@ -340,11 +372,19 @@ impl View {
         let ctx = ui.ctx().clone();
         let now = ctx.input(|i| i.time) as f32;
         ctx.request_repaint_after(std::time::Duration::from_millis(33));
-        if media == Media::Looks {
-            let looks = self.looks.get_or_insert_with(|| load_looks(&ctx));
-            slide(ui, rect, looks, now);
-        } else {
-            scene(ui, rect, media, now);
+        match media {
+            Media::Looks => {
+                let looks = self.looks.get_or_insert_with(|| load_looks(&ctx));
+                slide(ui, rect, looks, now);
+            }
+            Media::Clocks => {
+                if self.clocks.is_empty() {
+                    self.clocks = load_clocks(&ctx);
+                }
+                clocks(ui, rect, &self.clocks, now);
+            }
+            Media::Icons => icons(ui, rect, now),
+            _ => scene(ui, rect, media, now),
         }
         let edge = Stroke::new(1.0, theme::line());
         ui.painter()
@@ -370,6 +410,89 @@ fn load_looks(ctx: &egui::Context) -> [egui::TextureHandle; 2] {
             include_bytes!("../../../assets/changelog/cream.jpg"),
         ),
     ]
+}
+
+fn load_clocks(ctx: &egui::Context) -> Vec<egui::TextureHandle> {
+    use crate::clock_designs::{Design, Parts};
+    use crate::clock_live::{render, LiveFace, Moment};
+    let now = chrono::Local::now();
+    let parts = Parts::default();
+    let moment = Moment {
+        now,
+        load: crate::computer::Load { cpu: 34, memory: 61 },
+        battery: Some((90, false)),
+    };
+    let own = |d: Design| {
+        crate::clock_face::preview(&d.build(&parts), now.naive_local(), 0, 6)
+    };
+    let live = |f| crate::nowplaying::on_video(&render(f, &parts, &moment));
+    [
+        own(Design::Sunset),
+        live(LiveFace::Orbit),
+        own(Design::Livery),
+        live(LiveFace::Tachometer),
+        own(Design::Neon),
+        own(Design::Flip),
+    ]
+    .iter()
+    .enumerate()
+    .map(|(i, img)| crate::app::texture(ctx, &format!("changelog-clock-{i}"), img))
+    .collect()
+}
+
+/// The stripes, behind what an entry shows.
+fn backdrop(p: &egui::Painter, rect: Rect) {
+    p.rect_filled(rect, 12.0, theme::back());
+    let livery = theme::Livery {
+        top: rect.center().y - rect.height() * 0.2,
+        stripe: rect.height() * 0.4 / 6.0,
+        bend: rect.right() - rect.width() * 0.09,
+        angle: 0.55,
+    };
+    theme::stripes(p, rect, livery, 1.0);
+}
+
+/// Middles of `count` things of width `each` passing by without end.
+fn passing(rect: Rect, each: f32, count: usize, now: f32) -> impl Iterator<Item = (usize, f32)> {
+    let whole = each * count as f32;
+    let around = (rect.width() / whole).ceil() as usize + 1;
+    let start = rect.left() - (now * 26.0).rem_euclid(whole);
+    (0..count * around)
+        .map(move |i| (i % count, start + each * (i as f32 + 0.5)))
+        .filter(move |(_, x)| x + each > rect.left() && x - each < rect.right())
+}
+
+fn clocks(ui: &egui::Ui, rect: Rect, textures: &[egui::TextureHandle], now: f32) {
+    let clip = rect.intersect(ui.clip_rect());
+    let p = ui.painter().with_clip_rect(clip);
+    backdrop(&p, rect);
+    let size = vec2(240.0, 135.0) * (rect.height() * 0.62 / 135.0);
+    for (i, x) in passing(rect, size.x + 18.0, textures.len(), now) {
+        let at = Rect::from_center_size(pos2(x, rect.center().y), size);
+        p.rect_filled(at.expand(5.0), 13.0, Color32::from_gray(18));
+        let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+        p.image(textures[i].id(), at, uv, Color32::WHITE);
+    }
+}
+
+fn icons(ui: &egui::Ui, rect: Rect, now: f32) {
+    let clip = rect.intersect(ui.clip_rect());
+    let p = ui.painter().with_clip_rect(clip);
+    backdrop(&p, rect);
+    let all: Vec<_> = crate::profile_icons::GROUPS
+        .iter()
+        .flat_map(|g| g.1.iter().copied())
+        .collect();
+    let half = all.len() / 2;
+    let size = rect.height() * 0.34;
+    for (row, list) in [&all[..half], &all[half..]].into_iter().enumerate() {
+        let y = rect.center().y + (row as f32 - 0.5) * size * 1.2;
+        // The two rows go at different speeds.
+        let time = now * (1.0 + 0.5 * row as f32);
+        for (i, x) in passing(rect, size * 1.2, list.len(), time) {
+            crate::profile_icons::badge(&p, pos2(x, y), size, list[i], (i + row) % 3 == 0);
+        }
+    }
 }
 
 /// Goes from 0 to 1 and back, resting at both ends.
@@ -407,14 +530,7 @@ const TYPED: [u8; 11] = [66, 33, 35, 35, 33, 34, 50, 68, 53, 23, 22];
 /// The drawn keyboard over the stripes, doing what the entry tells.
 fn scene(ui: &mut egui::Ui, rect: Rect, media: Media, now: f32) {
     let p = ui.painter();
-    p.rect_filled(rect, 12.0, theme::back());
-    let livery = theme::Livery {
-        top: rect.center().y - rect.height() * 0.2,
-        stripe: rect.height() * 0.4 / 6.0,
-        bend: rect.right() - rect.width() * 0.09,
-        angle: 0.55,
-    };
-    theme::stripes(p, rect, livery, 1.0);
+    backdrop(p, rect);
     let width = (rect.width() * 0.84).min(rect.height() * 0.84 / board::height_for(1.0));
     let area = Rect::from_center_size(rect.center(), vec2(width, board::height_for(width)));
 

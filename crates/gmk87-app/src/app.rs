@@ -228,6 +228,10 @@ pub struct GmkApp {
     pub updates_checked: Option<chrono::DateTime<chrono::Local>>,
     last_page: Option<(Page, SettingsTab)>,
     pub reset_confirm: bool,
+    /// "I understand" ticked in the factory settings dialog.
+    pub reset_ack: bool,
+    /// The overall brightness is still being dragged.
+    pub global_light_unsaved: bool,
     pub changelog: crate::changelog::View,
     scene: Scene,
     pub claude_status: Option<String>,
@@ -341,6 +345,7 @@ impl GmkApp {
         let spotify = crate::nowplaying::spawn(worker.sender(), settings.spotify);
         let live_clock =
             crate::clock_live::spawn(worker.sender(), settings.clock.running(), spotify.clone());
+        worker.send(Request::GlobalLight(settings.global_light));
         let stored_keyboard = settings.keyboard.clone();
         let mut app = Self {
             worker,
@@ -369,6 +374,8 @@ impl GmkApp {
             updates_checked: None,
             last_page: None,
             reset_confirm: false,
+            reset_ack: false,
+            global_light_unsaved: false,
             changelog: Default::default(),
             scene: Scene::default(),
             claude_status: None,

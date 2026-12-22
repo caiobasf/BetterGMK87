@@ -404,7 +404,7 @@ impl GmkApp {
         }
     }
 
-    fn can_edit_macros(&self) -> bool {
+    pub fn can_edit_macros(&self) -> bool {
         match self.conn {
             Conn::Project { features2, .. } => features2.macros() && self.macro_buffer.is_some(),
             Conn::Simulated => true,

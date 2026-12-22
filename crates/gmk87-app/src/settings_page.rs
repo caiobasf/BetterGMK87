@@ -7,7 +7,7 @@ use gmk87_proto::{DeviceId, DeviceSummary};
 use crate::app::GmkApp;
 use crate::firmware_versions::HISTORY;
 use crate::i18n::t;
-use crate::keyboard_settings::KeyboardSettings;
+use crate::keyboard_settings::{GlobalLight, KeyboardSettings};
 use crate::theme::{self, Accent, ThemeMode};
 use crate::tr;
 use crate::worker::{Conn, Request};
@@ -105,10 +105,16 @@ impl GmkApp {
                 app.keyboard_sheet(ui);
                 if app.keyboard_ready() {
                     ui.add_space(12.0);
+                    app.lights_sheet(ui);
+                }
+            },
+            |app, ui| {
+                app.about_sheet(ui);
+                if app.keyboard_ready() {
+                    ui.add_space(12.0);
                     app.reset_sheet(ui);
                 }
             },
-            |app, ui| app.about_sheet(ui),
         );
     }
 
@@ -233,23 +239,148 @@ impl GmkApp {
                 });
     }
 
-    fn reset_sheet(&mut self, ui: &mut egui::Ui) {
+    /// What applies to every light, whatever the profile.
+    fn lights_sheet(&mut self, ui: &mut egui::Ui) {
+        let mut g = self.settings.global_light;
+        // The factory firmware keeps every change in its flash, which wears out.
+        let can_rest = matches!(self.conn, Conn::Project { .. } | Conn::Simulated);
         sheet().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            theme::eyebrow(ui, t("Back to the start"));
-            ui.label(RichText::new(t("Factory settings")).font(theme::legend(20.0)));
+            theme::eyebrow(ui, t("Keyboard settings"));
+            ui.label(RichText::new(t("Lights and rest")).font(theme::legend(20.0)));
+            ui.add_space(4.0);
+            ui.checkbox(&mut g.on, t("Keyboard lights on"))
+                .on_hover_text(t("Turns off all the keys and the side LED, whatever the profile"));
+            ui.add_space(6.0);
+            ui.add_enabled_ui(g.on, |ui| {
+                theme::slider(
+                    ui,
+                    t("Overall brightness"),
+                    &mut g.brightness,
+                    10..=100,
+                    |v| format!("{v}%"),
+                );
+                ui.add_space(10.0);
+                theme::eyebrow(ui, t("Turn the lights off without use"));
+                ui.add_enabled_ui(can_rest, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        for minutes in GlobalLight::IDLE_CHOICES {
+                            let text = match minutes {
+                                0 => t("Never").to_string(),
+                                n => tr!("{n} min", n = n),
+                            };
+                            ui.selectable_value(&mut g.idle_minutes, minutes, text);
+                        }
+                    });
+                });
+            });
+            let note = if can_rest {
+                t("Counts the time without keys or mouse on this computer, with the app open. Any key or the mouse brings the lights back.")
+            } else {
+                t("Turning off without use needs the project firmware.")
+            };
+            ui.label(RichText::new(note).small().color(theme::muted()));
             ui.label(
                 RichText::new(t(
-                    "Lights, side LED and remapped keys go back to how they came. The uploaded screens, the macros and the firmware do not change.",
+                    "Without the cable, the keyboard also goes to sleep by itself to save battery. That time belongs to its firmware and cannot be changed here.",
                 ))
+                .small()
                 .color(theme::muted()),
             );
-            ui.add_space(8.0);
-            let restore = egui::Button::new(t("Restore defaults…"));
-            if ui.add_enabled(self.busy.is_none(), restore).clicked() {
-                self.reset_confirm = true;
+        });
+        self.set_global_light(g);
+        if self.global_light_unsaved && !ui.input(|i| i.pointer.any_down()) {
+            self.global_light_unsaved = false;
+            self.save_settings();
+        }
+    }
+
+    fn set_global_light(&mut self, g: GlobalLight) {
+        if g == self.settings.global_light {
+            return;
+        }
+        self.settings.global_light = g;
+        // To turn the lights off and bring them back, the app must know what they were.
+        let (k, side) = (&self.settings.keyboard, self.side_live());
+        if !k.lights_set || (side && !k.side.set) {
+            self.adopt_keyboard(|k| {
+                k.ensure_animations();
+                k.lights_set = true;
+                k.side.set |= side;
+            });
+            self.keyboard_dirty = true;
+        }
+        self.worker.send(Request::GlobalLight(g));
+        self.global_light_unsaved = true;
+    }
+
+    /// On the Lighting page, why the keyboard does not look like the drawing.
+    pub fn global_light_note(&mut self, ui: &mut egui::Ui) {
+        let mut g = self.settings.global_light;
+        if g.on && g.brightness >= 100 {
+            return;
+        }
+        ui.horizontal(|ui| {
+            let text = if g.on {
+                tr!("The overall brightness is at {n}%.", n = g.brightness)
+            } else {
+                t("The keyboard lights are turned off in Settings.").to_string()
+            };
+            ui.label(RichText::new(text).color(theme::orange()));
+            let button = if g.on { t("Back to 100%") } else { t("Turn on") };
+            if ui.button(button).clicked() {
+                if g.on {
+                    g.brightness = 100;
+                }
+                g.on = true;
+                self.set_global_light(g);
+                self.global_light_unsaved = false;
+                self.save_settings();
             }
         });
+        ui.add_space(6.0);
+    }
+
+    fn reset_sheet(&mut self, ui: &mut egui::Ui) {
+        let frame = sheet().stroke(Stroke::new(1.0, theme::red().gamma_multiply(0.6)));
+        frame.show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(
+                RichText::new(t("Back to factory settings"))
+                    .font(theme::legend(20.0))
+                    .color(theme::red()),
+            );
+            ui.label(t(
+                "You will lose all the keyboard's settings: lights, side LED, remapped keys and macros. It cannot be undone.",
+            ));
+            ui.add_space(8.0);
+            let restore = theme::danger(t("Restore factory settings…"));
+            if ui.add_enabled(self.busy.is_none(), restore).clicked() {
+                self.reset_confirm = true;
+                self.reset_ack = false;
+            }
+        });
+    }
+
+    fn reset_keyboard(&mut self) {
+        // The profile in use keeps what it has: it is the way back.
+        self.settings.profile = None;
+        let mut fresh = KeyboardSettings::default();
+        fresh.ensure_animations();
+        fresh.lights_set = true;
+        fresh.side.set = true;
+        self.settings.keyboard = fresh;
+        self.settings.global_light = GlobalLight::default();
+        self.worker
+            .send(Request::GlobalLight(self.settings.global_light));
+        self.commit_keyboard(false);
+        if self.can_edit_macros() {
+            let size = self.macro_buffer.as_ref().map_or(0, Vec::len);
+            if size > 0 {
+                self.macro_drafts = None;
+                self.worker.send(Request::WriteMacros(vec![0; size]));
+            }
+        }
     }
 
     fn about_sheet(&mut self, ui: &mut egui::Ui) {
@@ -303,17 +434,54 @@ impl GmkApp {
         if !self.reset_confirm {
             return;
         }
+        let macros = self.can_edit_macros();
         let modal = theme::modal("confirm_reset").show(ctx, |ui| {
-            ui.set_width(380.0);
-            ui.heading(t("Go back to factory settings?"));
+            ui.set_width(430.0);
+            ui.label(
+                RichText::new(t("Lose all the keyboard's settings?"))
+                    .font(theme::legend(22.0))
+                    .color(theme::red()),
+            );
             ui.add_space(6.0);
-            ui.label(t(
-                "The lights go back to the factory rainbow, the side LED to its default, and every remapped key returns to its original function.",
-            ));
+            let list = |ui: &mut egui::Ui, title: &str, items: &[&str], color| {
+                ui.label(RichText::new(title).strong());
+                for item in items {
+                    ui.horizontal(|ui| {
+                        let (dot, _) = ui.allocate_exact_size(vec2(12.0, 16.0), Sense::hover());
+                        ui.painter().circle_filled(dot.center(), 3.0, color);
+                        ui.label(*item);
+                    });
+                }
+                ui.add_space(6.0);
+            };
+            let mut lost = vec![
+                t("Lighting: every layer, color and brightness"),
+                t("Side LED"),
+                t("Remapped keys"),
+            ];
+            if macros {
+                lost.push(t("Macros stored on the keyboard"));
+            }
+            lost.push(t("Overall brightness and rest time"));
+            list(ui, t("What is erased"), &lost, theme::red());
+            let mut kept = vec![
+                t("Saved profiles, which can be applied again"),
+                t("Uploaded screens and the clock"),
+                t("Keyboard firmware"),
+            ];
+            if !macros {
+                kept.push(t("Macros: this firmware does not let the app change them"));
+            }
+            list(ui, t("What stays"), &kept, theme::green());
+            ui.checkbox(
+                &mut self.reset_ack,
+                t("I understand that this cannot be undone"),
+            );
             ui.add_space(8.0);
             let mut choice = None;
             ui.horizontal(|ui| {
-                if ui.add(theme::primary(t("Restore"))).clicked() {
+                let erase = theme::danger(t("Erase and restore"));
+                if ui.add_enabled(self.reset_ack, erase).clicked() {
                     choice = Some(true);
                 }
                 if ui.button(t("Cancel")).clicked() {
@@ -322,22 +490,15 @@ impl GmkApp {
             });
             choice
         });
-        match modal
+        let choice = modal
             .inner
-            .or_else(|| modal.should_close().then_some(false))
-        {
-            Some(true) => {
-                self.reset_confirm = false;
-                // Like "Restore all" on the keys page: no stored remaps, so each key returns to
-                // its original function; lighting and side LED go to defaults and are applied.
-                let mut fresh = KeyboardSettings::default();
-                fresh.lights_set = true;
-                fresh.side.set = true;
-                self.settings.keyboard = fresh;
-                self.commit_keyboard(false);
+            .or_else(|| modal.should_close().then_some(false));
+        if let Some(erase) = choice {
+            self.reset_confirm = false;
+            self.reset_ack = false;
+            if erase {
+                self.reset_keyboard();
             }
-            Some(false) => self.reset_confirm = false,
-            None => {}
         }
     }
 

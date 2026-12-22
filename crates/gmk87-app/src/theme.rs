@@ -702,6 +702,12 @@ pub fn primary(text: &str) -> egui::Button<'static> {
     egui::Button::new(egui::RichText::new(text).color(on_accent()).strong()).fill(accent())
 }
 
+/// For what cannot be undone.
+pub fn danger(text: &str) -> egui::Button<'static> {
+    let fill = Color32::from_rgb(196, 34, 40);
+    egui::Button::new(egui::RichText::new(text).color(Color32::WHITE).strong()).fill(fill)
+}
+
 pub fn section(ui: &mut egui::Ui, title: &str, note: &str) {
     ui.horizontal_wrapped(|ui| {
         ui.label(egui::RichText::new(title).font(legend(15.5)).color(text()));

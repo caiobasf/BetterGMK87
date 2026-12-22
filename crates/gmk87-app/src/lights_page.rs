@@ -165,6 +165,7 @@ impl GmkApp {
 
     pub fn lights_page(&mut self, ui: &mut egui::Ui) {
         let support = self.light_support();
+        self.global_light_note(ui);
         match self.lights_tab {
             LightsTab::Animations => self.layers_tab(ui, support),
             LightsTab::Side => {

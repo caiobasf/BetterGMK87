@@ -59,6 +59,63 @@ impl SideSettings {
     }
 }
 
+/// Over every light of the keyboard, whatever the profile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GlobalLight {
+    pub on: bool,
+    /// Percentage of the brightness each light has.
+    pub brightness: u8,
+    /// Minutes without using the computer until the lights go off; 0 is never.
+    pub idle_minutes: u16,
+}
+
+impl Default for GlobalLight {
+    fn default() -> Self {
+        Self {
+            on: true,
+            brightness: 100,
+            idle_minutes: 0,
+        }
+    }
+}
+
+impl GlobalLight {
+    pub const IDLE_CHOICES: [u16; 6] = [0, 1, 5, 10, 15, 30];
+
+    pub fn rests(&self, idle: std::time::Duration) -> bool {
+        self.idle_minutes > 0 && idle.as_secs() >= u64::from(self.idle_minutes) * 60
+    }
+
+    /// Never turns a light that is on completely off.
+    fn scale(&self, value: u8) -> u8 {
+        if value == 0 || self.brightness >= 100 {
+            return value;
+        }
+        let v = (u32::from(value) * u32::from(self.brightness) + 50) / 100;
+        v.max(1) as u8
+    }
+
+    pub fn dim(&self, light: Lighting) -> Lighting {
+        Lighting {
+            brightness: self.scale(light.brightness),
+            ..light
+        }
+    }
+
+    pub fn dim_side(&self, side: SideLight) -> SideLight {
+        SideLight {
+            brightness: self.scale(side.brightness),
+            ..side
+        }
+    }
+
+    /// For the frames the app draws, which carry the brightness in the colors.
+    pub fn dim_keys(&self, keys: [Rgb; LEDS]) -> [Rgb; LEDS] {
+        keys.map(|c| c.map(|v| self.scale(v)))
+    }
+}
+
 /// One lighting layer; the first in the list is on top.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -607,6 +664,36 @@ mod tests {
         assert_eq!(s.visible().count(), 1, "the reaction comes back on its own");
         s.set_visible(0, true, false);
         assert_eq!(s.visible().count(), 1, "without blending, only one");
+    }
+
+    #[test]
+    fn global_brightness_scales_and_never_turns_off() {
+        let light = |brightness| Lighting {
+            effect: effects::SOLID,
+            brightness,
+            ..Lighting::default()
+        };
+        let half = GlobalLight {
+            brightness: 50,
+            ..GlobalLight::default()
+        };
+        assert_eq!(half.dim(light(8)).brightness, 4);
+        assert_eq!(half.dim(light(1)).brightness, 1);
+        assert_eq!(half.dim(light(0)).brightness, 0);
+        assert_eq!(half.dim_keys([[200, 1, 0]; LEDS])[0], [100, 1, 0]);
+        assert_eq!(GlobalLight::default().dim(light(9)), light(9));
+    }
+
+    #[test]
+    fn lights_rest_only_after_the_chosen_time() {
+        let secs = std::time::Duration::from_secs;
+        let g = |idle_minutes| GlobalLight {
+            idle_minutes,
+            ..GlobalLight::default()
+        };
+        assert!(!g(0).rests(secs(100_000)), "never");
+        assert!(!g(5).rests(secs(299)));
+        assert!(g(5).rests(secs(300)));
     }
 
     #[test]

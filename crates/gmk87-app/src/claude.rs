@@ -195,6 +195,7 @@ pub struct AppSettings {
     pub device: Option<SavedDevice>,
     pub clock_face: crate::clock_face::ClockFace,
     pub clock: crate::clocks_page::ClockSettings,
+    pub global_light: crate::keyboard_settings::GlobalLight,
     pub appearance: crate::theme::Appearance,
     pub language: crate::i18n::Language,
     /// `profile` is the last one applied or saved.
@@ -247,6 +248,7 @@ impl Default for AppSettings {
             device: None,
             clock_face: crate::clock_face::ClockFace::default(),
             clock: crate::clocks_page::ClockSettings::default(),
+            global_light: crate::keyboard_settings::GlobalLight::default(),
             appearance: crate::theme::Appearance::default(),
             language: crate::i18n::Language::default(),
             profiles: Vec::new(),

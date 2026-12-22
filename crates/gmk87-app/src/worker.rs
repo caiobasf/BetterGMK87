@@ -24,7 +24,7 @@ use tracing::{debug, info, warn};
 use crate::autoswitch::{AutoSwitch, Poll};
 use crate::claude::{AppSettings, ClaudeSettings, ClaudeState};
 use crate::i18n::{t, t_dyn};
-use crate::keyboard_settings::{KeyboardSettings, Plan, Remap};
+use crate::keyboard_settings::{GlobalLight, KeyboardSettings, Plan, Remap};
 use crate::screens::{Layout, ScreenKind, Target};
 use crate::sent::{frame_data, layout_of, Screen, Sent, Stored};
 use crate::shortcuts::Action;
@@ -63,6 +63,8 @@ pub enum Request {
         settings: Box<KeyboardSettings>,
         saved: bool,
     },
+    /// Over all the lights: on or off, brightness and rest.
+    GlobalLight(GlobalLight),
     ReadKeys,
     ListDevices,
     /// `None`: go back to finding the GMK87 on its own.
@@ -257,6 +259,9 @@ pub fn spawn(
                 project_io: None,
                 keyboard,
                 keyboard_saved: true,
+                global: GlobalLight::default(),
+                asleep: false,
+                waking: None,
                 device,
                 sim_absent: absent,
                 applied: Applied::default(),
@@ -318,6 +323,11 @@ struct Worker {
     keyboard: KeyboardSettings,
     /// `keyboard` is what the user saved, not a preview.
     keyboard_saved: bool,
+    global: GlobalLight,
+    /// The lights are off because nobody is using the computer.
+    asleep: bool,
+    /// Failed attempts to bring the lights back after a rest; `None` once they are back.
+    waking: Option<u8>,
     /// Device picked by hand, when the GMK87 is not recognized on its own.
     device: Option<DeviceId>,
     /// Simulator with no keyboard until the user picks a device (to test the UI).
@@ -376,7 +386,10 @@ impl Worker {
             if let Some(due) = self.keyboard_due.filter(|_| self.can_show()) {
                 wait = wait.min(due.saturating_duration_since(now));
             }
-            if let Some(due) = self.save_due {
+            if let Some(d) = self.next_idle() {
+                wait = wait.min(d);
+            }
+            if let Some(due) = self.save_due.filter(|_| !self.resting()) {
                 wait = wait.min(due.saturating_duration_since(now));
             }
             if let Some(due) = self.frame_due {
@@ -400,6 +413,7 @@ impl Worker {
                 self.probe();
                 next_probe = Instant::now() + PROBE_INTERVAL;
             }
+            self.drive_idle();
             self.drive_battery(&mut next_battery, &mut battery_on);
             self.drive_game();
             // A running minigame owns the screen: switches wait.
@@ -595,7 +609,8 @@ impl Worker {
             }
             return;
         }
-        if *on && Instant::now() < *next {
+        // Asking would keep a wireless keyboard awake.
+        if *on && (self.asleep || Instant::now() < *next) {
             return;
         }
         *on = true;
@@ -750,6 +765,15 @@ impl Worker {
                     self.schedule_save();
                 }
                 // Stock firmware writes every setting to flash: wait until the user stops.
+                let wait = if self.conn == Conn::Connected { 700 } else { 0 };
+                self.keyboard_due = Some(Instant::now() + Duration::from_millis(wait));
+                return;
+            }
+            Request::GlobalLight(global) => {
+                self.global = global;
+                if self.keyboard_saved {
+                    self.schedule_save();
+                }
                 let wait = if self.conn == Conn::Connected { 700 } else { 0 };
                 self.keyboard_due = Some(Instant::now() + Duration::from_millis(wait));
                 return;
@@ -1172,6 +1196,58 @@ impl Worker {
         }
     }
 
+    /// The factory firmware writes every change to its flash: there the lights never rest.
+    fn may_rest(&self) -> bool {
+        self.global.on
+            && self.global.idle_minutes > 0
+            && self.keyboard.forced.is_none()
+            && !(self.video_owner == VideoOwner::Game && self.game_frame.is_some())
+            && (self.is_project() || self.conn == Conn::Simulated)
+    }
+
+    /// The lights on the keyboard are not the user's: nothing may be saved in its memory.
+    fn resting(&self) -> bool {
+        self.asleep || self.waking.is_some()
+    }
+
+    fn dark(&self) -> bool {
+        self.asleep || !self.global.on
+    }
+
+    fn next_idle(&self) -> Option<Duration> {
+        if self.asleep {
+            return Some(Duration::from_millis(300));
+        }
+        let limit = Duration::from_secs(u64::from(self.global.idle_minutes) * 60);
+        self.may_rest().then(|| {
+            limit
+                .saturating_sub(crate::computer::idle())
+                .max(Duration::from_millis(500))
+        })
+    }
+
+    fn drive_idle(&mut self) {
+        let rest = self.may_rest() && self.global.rests(crate::computer::idle());
+        if rest == self.asleep {
+            return;
+        }
+        info!(rest, "lights and computer use");
+        self.asleep = rest;
+        self.waking = (!rest).then_some(0);
+        self.keyboard_due = Some(Instant::now());
+    }
+
+    /// After a rest the keyboard itself may be asleep: the lights are sent until they arrive.
+    fn note_waking(&mut self, ok: bool) {
+        if let Some(n) = self.waking {
+            self.waking = (!ok).then_some(n.saturating_add(1));
+            if !ok {
+                let wait = if n < 5 { 2 } else { 15 };
+                self.keyboard_due = Some(Instant::now() + Duration::from_secs(wait));
+            }
+        }
+    }
+
     fn drive_keyboard(&mut self) {
         if self.keyboard_due.is_none_or(|t| Instant::now() < t) || !self.can_show() {
             return;
@@ -1182,8 +1258,17 @@ impl Worker {
             self.conn,
             Conn::Project { lights: true, .. } | Conn::Simulated
         );
+        let global = self.global;
         let (light, colors, drawn) = match want.plan(frames) {
-            Plan::Direct { light, keys } => (light, keys, false),
+            Plan::Direct { light, keys } if want.forced.is_some() => (light, keys, false),
+            _ if self.dark() => {
+                let off = Lighting {
+                    effect: 0,
+                    ..Lighting::default()
+                };
+                (off, want.key_colors(), false)
+            }
+            Plan::Direct { light, keys } => (global.dim(light), keys, false),
             Plan::Composed => {
                 // Blended here: each layer already carries its own brightness.
                 let light = Lighting {
@@ -1193,7 +1278,7 @@ impl Worker {
                 };
                 (
                     light,
-                    crate::layers::compose(&want, crate::layers::clock()),
+                    global.dim_keys(crate::layers::compose(&want, crate::layers::clock())),
                     true,
                 )
             }
@@ -1201,15 +1286,25 @@ impl Worker {
         let new_light = want.lights_set && self.applied.lighting != Some(light);
         let new_colors =
             want.lights_set && light.effect == PER_KEY && self.applied.key_colors != Some(colors);
-        let side = want.side.light();
+        let side = if self.dark() {
+            SideLight {
+                mode: lighting::SIDE_OFF,
+                ..want.side.light()
+            }
+        } else {
+            global.dim_side(want.side.light())
+        };
+        let resting = self.resting();
+        let mut side_ok = true;
         let new_side = want.side.set && self.applied.side != Some(side);
         if new_side {
             // On the stock firmware, lights and side LED go in a single write.
-            let together = new_light && !self.is_project();
-            self.drive_side(side, together.then_some(light));
+            let together = new_light && !self.is_project() && light.effect != PER_KEY;
+            side_ok = self.drive_side(side, together.then_some(light));
         }
         let new_light = want.lights_set && self.applied.lighting != Some(light);
         if !new_light && !new_colors && want.remaps == self.applied.remaps {
+            self.note_waking(side_ok);
             return;
         }
         // Only a new frame of an app-drawn effect: not saved and not reported.
@@ -1248,7 +1343,7 @@ impl Worker {
             _ => Ok(()),
         };
         if result.is_ok() {
-            if !frame_only && self.keyboard_saved {
+            if !frame_only && self.keyboard_saved && !resting {
                 self.schedule_save();
             }
             if new_light {
@@ -1259,6 +1354,7 @@ impl Worker {
             }
             self.applied.remaps = want.remaps;
         }
+        self.note_waking(side_ok && result.is_ok());
         if let Err(e) = &result {
             warn!(error = %e, "lights or keys not applied");
             if drawn {
@@ -1268,13 +1364,17 @@ impl Worker {
         } else if frame_only {
             return;
         }
+        if resting {
+            // Not something the user asked for: no message.
+            return;
+        }
         self.emit(Event::Keyboard(result.map_err(|e| e.to_string())));
     }
 
     fn drive_frames(&mut self) {
         let lights = matches!(self.conn, Conn::Project { lights: true, .. });
         let composed = matches!(self.keyboard.plan(true), Plan::Composed);
-        if !lights || !self.keyboard.lights_set || !composed {
+        if !lights || !self.keyboard.lights_set || !composed || self.dark() {
             self.frame_due = None;
             return;
         }
@@ -1529,7 +1629,7 @@ impl Worker {
     }
 
     fn drive_save(&mut self) {
-        if self.save_due.is_none_or(|t| Instant::now() < t) {
+        if self.resting() || self.save_due.is_none_or(|t| Instant::now() < t) {
             return;
         }
         self.save_due = None;
@@ -1881,7 +1981,8 @@ impl Worker {
     }
 
     /// Stock firmware: goes in the same config write as `light`, so flash is written once.
-    fn drive_side(&mut self, side: SideLight, light: Option<Lighting>) {
+    /// Returns whether it arrived.
+    fn drive_side(&mut self, side: SideLight, light: Option<Lighting>) -> bool {
         let result = match self.conn {
             Conn::Project {
                 side: true,
@@ -1894,7 +1995,7 @@ impl Worker {
             }
             Conn::Project { .. } => {
                 debug!("side LED stored; this project firmware does not change it right away");
-                return;
+                return true;
             }
             Conn::Connected | Conn::Simulated => self
                 .with_keyboard(|kb| {
@@ -1908,11 +2009,11 @@ impl Worker {
                     })
                 })
                 .map(|_| ()),
-            _ => return,
+            _ => return true,
         };
         match &result {
             Ok(()) => {
-                if self.keyboard_saved {
+                if self.keyboard_saved && !self.resting() {
                     self.schedule_save();
                 }
                 info!(?side, "side LED applied");
@@ -1922,8 +2023,13 @@ impl Worker {
             }
             Err(e) => warn!(error = %e, "side LED not applied"),
         }
-        self.applied.side = Some(side);
-        self.emit(Event::Side(result.map_err(|e| e.to_string())));
+        let ok = result.is_ok();
+        // A light that did not change with the rest is sent again when it ends.
+        self.applied.side = (ok || !self.resting()).then_some(side);
+        if !self.resting() {
+            self.emit(Event::Side(result.map_err(|e| e.to_string())));
+        }
+        ok
     }
 
     fn drive_auto(&mut self) {

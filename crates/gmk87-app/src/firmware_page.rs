@@ -1,4 +1,4 @@
-//! Updates tab of the settings: versions on the keyboard and latest, update or install wizard, history.
+//! Updates tab of the settings: versions on the keyboard and latest, update or install wizard.
 
 use eframe::egui::{self, RichText};
 
@@ -137,7 +137,7 @@ impl GmkApp {
                     egui::Button::new(t("Flash another file…")),
                 )
                 .on_hover_text(t(
-                    "Pick a .bin file; the project versions are in the history below",
+                    "Pick a .bin file",
                 ))
                 .on_disabled_hover_text(hint)
                 .clicked()
@@ -233,73 +233,6 @@ impl GmkApp {
                         == Some(v.crc)
             }
             _ => false,
-        }
-    }
-
-    /// Summaries show on hover; with v8 any project version can be flashed from here.
-    fn history_list(&mut self, ui: &mut egui::Ui) {
-        theme::eyebrow(ui, t("Version history"));
-        ui.add_space(2.0);
-        let block = self.flash_block();
-        let mut chosen = None;
-        ui.spacing_mut().item_spacing.y = 3.0;
-        for v in &HISTORY {
-            let running = self.is_running(v);
-            let file = firmware_versions::locate(v);
-            let row = egui::Frame::new()
-                .fill(if running {
-                    theme::raised()
-                } else {
-                    theme::panel()
-                })
-                .corner_radius(6)
-                .inner_margin(egui::Margin::symmetric(12, 3));
-            let response = row
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        ui.set_height(22.0);
-                        ui.label(RichText::new(t(v.name)).strong());
-                        if ui.available_width() > 250.0 {
-                            ui.label(
-                                RichText::new(format!("{:08X}", v.crc))
-                                    .monospace()
-                                    .size(11.0)
-                                    .color(theme::muted()),
-                            );
-                        }
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if running {
-                                theme::chip(ui, t("on the keyboard"), green());
-                            } else if v.crc == 0xB890_4DD7 {
-                                theme::chip(ui, t("do not install"), red());
-                            } else if !v.factory() {
-                                let why = if file.is_none() {
-                                    Some(t("File not found in firmware\\project"))
-                                } else {
-                                    block
-                                };
-                                let button = egui::Button::new(RichText::new(t("Flash")).small())
-                                    .min_size(egui::vec2(0.0, 22.0));
-                                if ui
-                                    .add_enabled(why.is_none(), button)
-                                    .on_disabled_hover_text(why.unwrap_or_default())
-                                    .clicked()
-                                {
-                                    chosen = file.clone().map(|f| (f, v.crc));
-                                }
-                                if !v.tested {
-                                    theme::chip(ui, t("not tested"), orange());
-                                }
-                            }
-                        });
-                    });
-                })
-                .response;
-            response.on_hover_text(t(v.summary));
-        }
-        if let Some((file, crc)) = chosen {
-            self.prepare_flash(&file, Some(crc));
         }
     }
 
@@ -515,6 +448,8 @@ impl GmkApp {
                     });
                 });
             });
+            ui.add_space(8.0);
+            ui.label(RichText::new(t(latest.summary)).color(theme::muted()));
         });
     }
 
@@ -638,42 +573,24 @@ impl GmkApp {
         }
         self.updates_hero(ui);
         ui.add_space(16.0);
-        let gap = 18.0;
-        let total = ui.available_width();
-        let share = if total < 860.0 { 0.5 } else { 0.57 };
-        let left = ((total - gap) * share).floor();
-        ui.horizontal_top(|ui| {
-            let down = egui::Layout::top_down(egui::Align::Min);
-            ui.allocate_ui_with_layout(egui::vec2(left, 0.0), down, |ui| {
-                ui.set_width(left);
-                self.update_section(ui);
-            });
-            ui.add_space(gap);
-            ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 0.0), down, |ui| {
-                self.history_list(ui);
-                ui.add_space(8.0);
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(
-                        RichText::new(t("Backups:"))
-                            .small()
-                            .color(theme::muted()),
-                    );
-                    if ui.small_button(t("Open folder")).clicked() {
-                        let dir = firmware_backup::root();
-                        let _ = std::fs::create_dir_all(&dir);
-                        let _ = std::process::Command::new("explorer").arg(&dir).spawn();
-                    }
-                    if ui
-                        .small_button(t("Import…"))
-                        .on_hover_text(t(
-                            "Brings in the flash, firmwares and drawings from a folder of an existing backup",
-                        ))
-                        .clicked()
-                    {
-                        self.import_backup();
-                    }
-                });
-            });
+        self.update_section(ui);
+        ui.add_space(10.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new(t("Backups:")).small().color(theme::muted()));
+            if ui.small_button(t("Open folder")).clicked() {
+                let dir = firmware_backup::root();
+                let _ = std::fs::create_dir_all(&dir);
+                let _ = std::process::Command::new("explorer").arg(&dir).spawn();
+            }
+            if ui
+                .small_button(t("Import…"))
+                .on_hover_text(t(
+                    "Brings in the flash, firmwares and drawings from a folder of an existing backup",
+                ))
+                .clicked()
+            {
+                self.import_backup();
+            }
         });
     }
 

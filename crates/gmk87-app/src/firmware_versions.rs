@@ -15,6 +15,7 @@ pub struct Version {
 }
 
 impl Version {
+    #[cfg(test)]
     pub const fn factory(&self) -> bool {
         self.number.is_none()
     }
