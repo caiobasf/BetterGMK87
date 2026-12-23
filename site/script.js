@@ -3,478 +3,399 @@
 /* ---------- Language ---------- */
 
 const PT = {
-  "nav.demo": "Demonstração",
+  "nav.screen": "Tela",
   "nav.features": "Recursos",
-  "nav.how": "Como funciona",
-  "nav.start": "Começar",
-  "hero.eyebrow": "Código aberto · Windows · Rust",
-  "hero.title": "Seu GMK87, finalmente liberado.",
-  "hero.lead": "O BetterGMK87 substitui o software original do Zuoya GMK87 por um único <code>.exe</code> rápido: luzes RGB, troca de teclas, macros e uma tela que faz muito mais do que mostrar dois GIFs.",
-  "hero.cta1": "Começar",
-  "hero.cta2": "Ver funcionando",
-  "hero.f1": "quadros, divididos em quantas telas você quiser",
-  "hero.f2": "para trocar de tela, sem reenviar nada",
-  "hero.f3": "instalador, ou um .exe portátil",
-  "fx.wave": "Onda",
-  "fx.breathe": "Respiração",
-  "fx.rainbow": "Arco-íris",
-  "fx.static": "Fixa",
+  "nav.install": "Instalar",
+  "nav.lang": "Switch to English",
+  "nav.theme": "Alternar entre creme e preto",
+  "hero.title": "Seu GMK87, do seu jeito.",
+  "hero.lead": "Um app gratuito para Windows que cuida das luzes, das teclas e da tela do Zuoya GMK87, no lugar do programa do fabricante.",
+  "get.button": "Baixar para Windows",
+  "get.note": "Windows 10 ou 11, sem precisar de administrador",
+  "get.other": "O BetterGMK87 só funciona no Windows. Abra esta página no computador em que você usa o teclado.",
+  "board.label": "O GMK87 com as luzes acesas e um relógio na tela",
+  "fx.wave": "Onda com degradê",
+  "fx.equalizer": "Equalizador",
+  "fx.breathing": "Respiração",
+  "fx.solid": "Cor única",
   "fx.off": "Apagado",
-  "demo.title": "A tela acompanha o que você está fazendo",
-  "demo.sub": "Ligue ao Claude Code e o teclado mostra quando ele está trabalhando, quando precisa da sua permissão e quando terminou. Ou troque de tela você mesmo, por atalho, pela bandeja ou pelo app.",
-  "state.working": "Trabalhando",
-  "state.waiting": "Esperando você",
-  "state.idle": "Parado",
-  "state.status": "Uso",
-  "state.clock": "Relógio",
-  "demo.auto": "Tocar sozinho",
-  "feat.title": "Tudo o que o teclado sabe fazer, num lugar só",
-  "feat.screens.t": "Telas sem limite",
-  "feat.screens.d": "Arraste GIFs, PNGs, JPGs ou BMPs. Corte, aproxime, gire, recorte GIFs e encaixe tudo nos 90 quadros do teclado. Cinco GIFs, uma foto e um status? Pode.",
-  "feat.switch.t": "Troca na hora",
-  "feat.switch.d": "O teclado só conhece dois slots. O BetterGMK87 move os dois pelos quadros gravados, então qualquer tela aparece em cerca de 0,1 s, sem enviar nada.",
+  "screen.title": "Uma tela pequena com muito para mostrar",
+  "screen.lead": "Relógios, GIFs, fotos, a música que está tocando ou o que o Claude Code está fazendo. Escolha uma e veja também no teclado.",
+  "memory.title": "Troca em cerca de 0,1 s",
+  "memory.text": "O teclado tem espaço para 90 quadros e só conhece duas imagens. O app guarda todas as suas telas em sequência e só diz ao teclado onde começar, sem enviar nada de novo. Clique numa tela:",
+  "feat.title": "Tudo num app só",
+  "feat.shot": "A página Iluminação do app, com o teclado, os efeitos e a roda de cores",
   "feat.light.t": "Iluminação",
-  "feat.light.d": "Empilhe efeitos em camadas, cada uma com olho, opacidade e velocidade; a de cima prevalece. Os 18 efeitos com prévia animada, uma onda com degradê nas cores que você quiser e um efeito de som que segue o áudio do computador, de barras contínuas a um equalizador por frequência. Roda de cor com barra de claridade e RGB, cores prontas e guardadas, cor única e por tecla, e o LED lateral.",
+  "feat.light.d": "Empilhe efeitos em camadas, cada uma com sua opacidade e velocidade. Faça uma onda com as suas cores, pinte tecla por tecla ou deixe as luzes seguirem o som do computador.",
   "feat.keys.t": "Teclas e macros",
-  "feat.keys.d": "Troque a função de qualquer tecla e do botão giratório, com e sem Fn, num teclado desenhado como o de verdade. Guarde até 16 macros de texto e salve perfis, cada um com seu ícone.",
-  "feat.claude.t": "Integração com o Claude Code",
-  "feat.claude.d": "Um clique instala os hooks. Uma tela de status mostra o contexto usado e os limites de 5 horas e 7 dias em barras, no próprio teclado. Um hook do Spotify mostra a música tocando, com a capa e a linha de reprodução. Um hook funciona por vez.",
+  "feat.keys.d": "Mude o que qualquer tecla e o botão giratório fazem, com e sem Fn. Guarde até 16 macros de texto e salve cada configuração como um perfil.",
+  "feat.screens.t": "Imagens e GIFs",
+  "feat.screens.d": "Arraste arquivos GIF, PNG, JPG ou BMP. Corte, aproxime, gire, encurte os GIFs e troque entre eles com um atalho.",
   "feat.clock.t": "Relógios",
-  "feat.clock.d": "Oito visuais para o relógio do próprio teclado e cinco ao vivo, com segundos, processador e memória. Escolha o que mostrar e sincronize a hora com o PC.",
-  "feat.hotkeys.t": "Atalhos e bandeja",
-  "feat.hotkeys.d": "Atalhos globais para a próxima tela, a anterior ou uma específica. O app fica quietinho na bandeja e, uma vez por dia, avisa se saiu uma versão nova (é opcional e dá para desligar).",
+  "feat.clock.d": "Oito visuais que ficam no teclado e cinco ao vivo, com segundos, processador e memória. A hora acompanha o seu PC.",
+  "feat.hooks.t": "Hooks",
+  "feat.hooks.d": "Veja quando o Claude Code está trabalhando ou esperando você, quanto resta dos seus limites ou a música que está tocando no Spotify.",
   "feat.extras.t": "Extras",
-  "feat.extras.d": "Um teste de teclas que acende cada tecla apertada, um typing test com WPM e recordes, o GMblocK (minigame de blocos caindo, jogado no teclado e mostrado na tela dele), temas claro e escuro, português, inglês e chinês.",
-  "feat.wireless.t": "Sem fio, com o firmware do projeto",
-  "feat.wireless.d": "Um firmware modificado opcional traz troca de tela e envio pelo receptor 2.4 GHz, nível da bateria, ajustes salvos no teclado e atualização segura, com volta.",
-  "how.title": "Como funciona",
-  "how.flow.t": "Uma thread só fala com o teclado",
-  "how.flow.1": "Você (janela, atalhos, bandeja) e o Claude Code (hooks, por um named pipe) mandam pedidos ao app.",
-  "how.flow.2": "Uma única thread transforma os pedidos em pacotes USB HID, um de cada vez.",
-  "how.flow.3": "Toda gravação de configuração é ler → modificar → gravar: bytes desconhecidos ficam como estavam.",
-  "how.flow.4": "Com o firmware original, só são enviadas sequências capturadas do app oficial, e os testes comparam byte a byte com capturas reais.",
-  "how.mem.t": "Trocar de tela sem reenviar",
-  "how.mem.d": "Cada imagem ou quadro de GIF vira um quadro 240×135 em RGB565. Todas as telas ficam em sequência nos 90 quadros de memória do teclado. Para mostrar uma, o app só muda onde o slot começa e quantos quadros ele tem. Clique numa tela:",
-  "start.title": "Começar",
-  "start.req.t": "Requisitos",
-  "start.req.1": "Windows 10 ou 11, 64 bits.",
-  "start.req.2": "Um Zuoya GMK87 no cabo USB (firmware original até a V0105). Com o firmware do projeto, também pelo receptor 2.4 GHz.",
-  "start.req.3": "Feche o app oficial antes: os dois falariam com a mesma interface.",
-  "start.build.t": "Compilar do código",
-  "start.build.c1": "# Rust estável + Visual Studio Build Tools (C++ e Windows SDK)",
-  "start.build.c2": "# experimente sem teclado",
-  "start.build.note": 'Prefere pronto? O instalador e o .exe portátil estão na <a href="https://github.com/caiobasf/BetterGMK87/releases/latest">página de versões</a>. Nada é coletado automaticamente: os relatórios de falha são opcionais, e você vê cada um antes de enviar.',
-  "start.warn": "Enviar imagens apaga as imagens gravadas no teclado, e o teclado não deixa ler de volta: guarde seus arquivos. O firmware do projeto é opcional e experimental; gravar firmware pode inutilizar um teclado.",
-  "foot.1": "O BetterGMK87 é um projeto independente, sem afiliação com a Zuoya ou a Anthropic. Claude Code é marca da Anthropic.",
+  "feat.extras.d": "Um teste de teclas, um teste de digitação com seus recordes e o GMblocK, um jogo de blocos caindo que você joga na tela do próprio teclado.",
+  "feat.firmware": "Alguns recursos precisam do firmware do projeto, que é opcional e experimental: os visuais que ficam no teclado, as telas ao vivo, o jogo, as luzes que seguem o som, os efeitos em camadas ou com degradê próprio e o uso da tela pelo receptor 2.4 GHz. O app avisa quais são. O resto funciona com o firmware original (até a V0105), pelo cabo USB.",
+  "install.title": "Instale em um minuto",
+  "install.1": "<b>Baixe e abra o instalador.</b> Ele instala só para o seu usuário e vem com desinstalador.",
+  "install.2": "<b>Se o Windows mostrar um aviso,</b> clique em “Mais informações” e depois em “Executar assim mesmo”. Ele aparece porque o instalador não tem uma assinatura digital paga.",
+  "install.3": "<b>Feche o programa do fabricante</b> e ligue o teclado pelo cabo USB.",
+  "install.portable": "Versão portátil, sem instalar",
+  "install.sums": "Somas SHA-256",
+  "install.all": "Todas as versões",
+  "know.images.t": "Enviar imagens apaga as que estão no teclado",
+  "know.images.d": "O teclado não deixa ler as imagens de volta, então guarde seus arquivos. Trocar entre telas já enviadas não apaga nada.",
+  "know.privacy.t": "Nada é coletado automaticamente",
+  "know.privacy.d": "O projeto não tem servidor. Uma vez por dia o app pergunta ao GitHub se há versão nova, e dá para desligar isso. Os relatórios de falha são opcionais, e você lê cada um antes de enviar.",
+  "know.firmware.t": "Gravar firmware tem risco",
+  "know.firmware.d": "O app funciona sem isso. O firmware do projeto é experimental, e uma gravação ruim pode inutilizar o teclado.",
+  "know.build.t": "Compilar a partir do código",
+  "know.build.d": "Você precisa do Rust estável e do Visual Studio Build Tools (C++ e Windows SDK). A última linha abre o app com um teclado simulado.",
+  "foot.text": "O BetterGMK87 é um projeto independente e acadêmico, sem afiliação com a Zuoya, a BOYI ou a Anthropic. Os nomes dos produtos pertencem aos seus donos.",
+  "foot.code": "Código-fonte, licença MIT",
+  "started.title": "Seu download está começando",
+  "started.1": "Abra o <b>BetterGMK87-setup.exe</b> nos seus downloads.",
+  "started.2": "Se o Windows mostrar um aviso, clique em <b>Mais informações</b> e depois em <b>Executar assim mesmo</b>.",
+  "started.3": "Aceite os termos, instale e ligue o teclado pelo cabo USB.",
+  "started.close": "Entendi",
+  "started.again": "Não aconteceu nada? Baixe de novo",
 };
 
-/* Texts drawn inside the demo (screen, terminal, memory strip). */
+/* Texts made by this script. */
 const TEXT = {
   en: {
-    working: "WORKING", waiting: "NEEDS YOU", idle: "ALL DONE", allow: "Allow?",
-    context: "CONTEXT", resets: "resets",
-    screens: { cat: "Cat GIF", logo: "Logo", waves: "Waves GIF", status: "Status", photo: "Photo" },
-    free: "free",
-    info: (s, start, n) => `${s}: slot 1 starts at frame ${start}, ${n} frame${n > 1 ? "s" : ""}. Switch: ~0.1 s, nothing uploaded.`,
-    term: {
-      prompt: "refactor the upload worker",
-      read: "Reading crates/gmk87-app/src/worker.rs",
-      edit: "Editing worker.rs (+42 −18)",
-      ask: "Allow Bash(cargo test)?  1. Yes  2. No",
-      yes: "1",
-      run: "Running cargo test",
-      pass: "214 passed, 0 failed",
-      done: "Done. The upload worker now resends only changed frames.",
-      hotkey: "# Ctrl+Alt+K: next screen",
-      manual: "# you picked a screen in the app",
-    },
+    version: (v, mb) => `Version ${v}, ${mb} MB`,
+    stays: "Stays on the keyboard, even with the app closed. Needs the project's firmware.",
+    live: "Live, with the app open and the USB cable. Needs the project's firmware.",
+    working: "Claude Code is working",
+    idle: "Claude Code is idle",
+    hook: "The screen changes by itself, through a hook the app installs with one click.",
+    clock: (n) => `Clock ${n}`,
+    liveClock: (n) => `Live clock ${n}`,
+    stored: { cat: "Cat GIF", logo: "Logo", waves: "Waves GIF", status: "Status", photo: "Photo" },
+    info: (start, n) => `Starts at frame ${start} and has ${n} ${n > 1 ? "frames" : "frame"}. Nothing was sent.`,
   },
   pt: {
-    working: "TRABALHANDO", waiting: "TE ESPERANDO", idle: "PRONTO", allow: "Permitir?",
-    context: "CONTEXTO", resets: "zera",
-    screens: { cat: "GIF do gato", logo: "Logo", waves: "GIF de ondas", status: "Status", photo: "Foto" },
-    free: "livre",
-    info: (s, start, n) => `${s}: slot 1 começa no quadro ${start}, ${n} quadro${n > 1 ? "s" : ""}. Troca: ~0,1 s, nada enviado.`,
-    term: {
-      prompt: "refatore o worker de envio",
-      read: "Lendo crates/gmk87-app/src/worker.rs",
-      edit: "Editando worker.rs (+42 −18)",
-      ask: "Permitir Bash(cargo test)?  1. Sim  2. Não",
-      yes: "1",
-      run: "Rodando cargo test",
-      pass: "214 passaram, 0 falharam",
-      done: "Pronto. O worker agora reenvia só os quadros que mudaram.",
-      hotkey: "# Ctrl+Alt+K: próxima tela",
-      manual: "# você escolheu uma tela no app",
-    },
+    version: (v, mb) => `Versão ${v}, ${mb.replace(".", ",")} MB`,
+    stays: "Fica no teclado, mesmo com o app fechado. Precisa do firmware do projeto.",
+    live: "Ao vivo, com o app aberto e o cabo USB. Precisa do firmware do projeto.",
+    working: "Claude Code trabalhando",
+    idle: "Claude Code parado",
+    hook: "A tela muda sozinha, por um hook que o app instala com um clique.",
+    clock: (n) => `Relógio ${n}`,
+    liveClock: (n) => `Relógio ao vivo ${n}`,
+    stored: { cat: "GIF do gato", logo: "Logo", waves: "GIF de ondas", status: "Status", photo: "Foto" },
+    info: (start, n) => `Começa no quadro ${start} e tem ${n} ${n > 1 ? "quadros" : "quadro"}. Nada foi enviado.`,
   },
 };
 
+const $ = (id) => document.getElementById(id);
+const root = document.documentElement;
 const EN = {};
 let lang = "en";
-const L = () => TEXT[lang];
+
+function store(key, value) {
+  try { localStorage.setItem(key, value); } catch (_) { /* private mode */ }
+}
+
+function stored(key) {
+  try { return localStorage.getItem(key); } catch (_) { return null; }
+}
+
+/** The English text is the one in the page; it is kept the first time it is replaced. */
+function translate(attribute, read, write) {
+  document.querySelectorAll(`[${attribute}]`).forEach((el) => {
+    const key = el.getAttribute(attribute);
+    if (!(key in EN)) EN[key] = read(el);
+    write(el, lang === "pt" ? PT[key] : EN[key]);
+  });
+}
 
 function applyLanguage(next) {
   lang = next;
-  document.documentElement.lang = next === "pt" ? "pt-BR" : "en";
-  document.querySelectorAll("[data-i18n]").forEach((el) => {
-    const key = el.dataset.i18n;
-    if (!(key in EN)) EN[key] = el.innerHTML;
-    el.innerHTML = next === "pt" && PT[key] ? PT[key] : EN[key];
-  });
-  document.getElementById("lang").textContent = next === "pt" ? "EN" : "PT";
-  try { localStorage.setItem("lang", next); } catch (_) { /* private mode */ }
+  root.lang = next === "pt" ? "pt-BR" : "en";
+  translate("data-i18n", (el) => el.innerHTML, (el, text) => { el.innerHTML = text; });
+  translate("data-i18n-label", (el) => el.getAttribute("aria-label"), (el, text) => el.setAttribute("aria-label", text));
+  translate("data-i18n-alt", (el) => el.alt, (el, text) => { el.alt = text; });
+  $("lang").textContent = next === "pt" ? "EN" : "PT";
+  for (const theme of ["light", "dark"]) $(`shot-${theme}`).src = `img/app-lights-${theme}-${next}.webp`;
+  showRelease();
+  nameScreens();
   buildStrip();
-  restartScript();
 }
 
-/* ---------- Drawn keyboard and lighting ---------- */
+/* ---------- Download ---------- */
 
-// [label, width in units, gap before in units]
+let release = null;
+
+function showRelease() {
+  if (!release) return;
+  document.querySelectorAll("[data-release]").forEach((el) => {
+    el.textContent = TEXT[lang].version(release.version, release.size);
+  });
+}
+
+// The button always points to the latest release; this only tells which one it is.
+fetch("https://api.github.com/repos/caiobasf/BetterGMK87/releases/latest")
+  .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+  .then((r) => {
+    const setup = r.assets.find((a) => a.name === "BetterGMK87-setup.exe");
+    if (!setup) return;
+    release = { version: r.tag_name.replace(/^v/, ""), size: (setup.size / 1048576).toFixed(1) };
+    showRelease();
+  })
+  .catch(() => { /* offline or over the limit: the button works without it */ });
+
+const onWindows = /Windows/.test(navigator.userAgent);
+document.querySelectorAll(".other-system").forEach((el) => { el.hidden = onWindows; });
+document.querySelectorAll("[data-download]").forEach((el) => {
+  el.addEventListener("click", () => { if (onWindows) $("started").showModal(); });
+});
+
+/* ---------- Stripes: same path as `theme::stripes` in the app ---------- */
+
+const STRIPES = ["--green", "--yellow", "--orange", "--red", "--violet", "--blue"];
+
+function drawStripes(svg) {
+  const { width, height } = svg.getBoundingClientRect();
+  const each = Math.min(27, Math.max(13, width / 52));
+  const top = height * Number(svg.dataset.top);
+  const band = each * STRIPES.length;
+  const bend = width - Math.min(230, width * 0.16);
+  const angle = 0.55;
+  const inner = each * 3;
+  const cy = top + band + inner;
+  if (!svg.children.length) {
+    for (const color of STRIPES) {
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.setAttribute("pathLength", "1");
+      path.style.stroke = `var(${color})`;
+      path.style.animationDelay = `${svg.children.length * 60}ms`;
+      svg.append(path);
+    }
+  }
+  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  [...svg.children].forEach((path, i) => {
+    const d = (i + 0.5) * each;
+    const r = band + inner - d;
+    const x = bend + Math.sin(angle) * r;
+    const y = cy - Math.cos(angle) * r;
+    const far = width - bend + band * 2;
+    path.style.strokeWidth = each + 0.8;
+    path.setAttribute("d", `M-4 ${top + d}H${bend}A${r} ${r} 0 0 1 ${x} ${y}l${Math.cos(angle) * far} ${Math.sin(angle) * far}`);
+  });
+}
+
+const resized = new ResizeObserver((entries) => entries.forEach((e) => drawStripes(e.target)));
+document.querySelectorAll(".stripes").forEach((svg) => resized.observe(svg));
+
+/* ---------- Keyboard lights ---------- */
+
+// Places in the 2016x833 picture of the keyboard: x of the first key, y, widths in key units.
+const UNIT = 100.6;
+const ones = (n) => Array(n).fill(1);
 const ROWS = [
-  [["Esc", 1], ["F1", 1, .25], ["F2", 1], ["F3", 1], ["F4", 1], ["F5", 1, .25], ["F6", 1], ["F7", 1], ["F8", 1],
-    ["F9", 1, .25], ["F10", 1], ["F11", 1], ["F12", 1], ["PrtSc", 1, .25]],
-  [["`", 1], ["1", 1], ["2", 1], ["3", 1], ["4", 1], ["5", 1], ["6", 1], ["7", 1], ["8", 1], ["9", 1], ["0", 1],
-    ["-", 1], ["=", 1], ["Backspace", 2], ["Ins", 1, .25], ["Home", 1], ["PgUp", 1]],
-  [["Tab", 1.5], ["Q", 1], ["W", 1], ["E", 1], ["R", 1], ["T", 1], ["Y", 1], ["U", 1], ["I", 1], ["O", 1], ["P", 1],
-    ["[", 1], ["]", 1], ["\\", 1.5], ["Del", 1, .25], ["End", 1], ["PgDn", 1]],
-  [["Caps", 1.75], ["A", 1], ["S", 1], ["D", 1], ["F", 1], ["G", 1], ["H", 1], ["J", 1], ["K", 1], ["L", 1], [";", 1],
-    ["'", 1], ["Enter", 2.25]],
-  [["Shift", 2.25], ["Z", 1], ["X", 1], ["C", 1], ["V", 1], ["B", 1], ["N", 1], ["M", 1], [",", 1], [".", 1], ["/", 1],
-    ["Shift", 2.75], ["↑", 1, 1.25]],
-  [["Ctrl", 1.25], ["Win", 1.25], ["Alt", 1.25], ["", 6.25], ["AltGr", 1.25], ["Fn", 1.25], ["Menu", 1.25], ["Ctrl", 1.25],
-    ["←", 1, .25], ["↓", 1], ["→", 1]],
+  [95, 95, [1]], [220.5, 95, ones(4)], [648, 95, ones(4)], [1075.5, 95, ones(4)], [1503, 95, [1]],
+  [95, 221, [...ones(13), 2]], [95, 321, [1.5, ...ones(12), 1.5]], [95, 422, [1.75, ...ones(11), 2.25]],
+  [95, 522, [2.25, ...ones(10), 2.75]], [95, 623, [1.25, 1.25, 1.25, 6.25, 1.25, 1.25, 1.25, 1.25]],
+  [1629, 221, ones(3)], [1629, 321, ones(3)], [1729.5, 522, [1]], [1629, 623, ones(3)],
 ];
-const LIGHT_KEYS = new Set(["Esc", "Enter"]);
-const keys = [];
+const KEYS = ROWS.flatMap(([x, y, widths]) => widths.map((w) => {
+  const key = { x, y, w: w * UNIT - 9 };
+  x += w * UNIT;
+  return key;
+}));
+
+const glow = $("glow").getContext("2d");
+const legends = $("legends").getContext("2d");
+const SCALE = glow.canvas.width / 2016;
+
+function mask(draw) {
+  const canvas = document.createElement("canvas");
+  canvas.width = glow.canvas.width;
+  canvas.height = glow.canvas.height;
+  const c = canvas.getContext("2d");
+  c.scale(SCALE, SCALE);
+  c.fillStyle = "#fff";
+  draw(c);
+  return canvas;
+}
+
+const face = (c, k) => c.roundRect(k.x + 7, k.y + 5, k.w - 14, 75, 13);
+
+// The rim of each key and the light around it; the top stays clear, so the letters can be read.
+const rims = mask((c) => {
+  c.shadowColor = "#fff";
+  c.shadowBlur = 22 * SCALE;
+  for (const k of KEYS) { c.beginPath(); c.roundRect(k.x, k.y, k.w, 91, 18); c.fill(); }
+  c.shadowBlur = 0;
+  c.globalCompositeOperation = "destination-out";
+  for (const k of KEYS) { c.beginPath(); face(c, k); c.fill(); }
+});
+const faces = mask((c) => {
+  for (const k of KEYS) { c.beginPath(); face(c, k); c.fill(); }
+});
+
+const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 let effect = "wave";
 
-function buildKeyboard() {
-  const host = document.getElementById("keys");
-  ROWS.forEach((row, r) => {
-    let x = 0.3;
-    const y = r === 0 ? 0.3 : 0.55 + r;
-    row.forEach(([label, w, gap = 0]) => {
-      x += gap;
-      const el = document.createElement("div");
-      el.className = "key" + (LIGHT_KEYS.has(label) ? " light" : "");
-      el.textContent = label;
-      el.style.left = `calc(var(--u) * ${x} + 1.5px)`;
-      el.style.top = `calc(var(--u) * ${y} + 1.5px)`;
-      el.style.width = `calc(var(--u) * ${w} - 3px)`;
-      el.style.height = `calc(var(--u) - 3px)`;
-      host.appendChild(el);
-      keys.push({ el, cx: x + w / 2, cy: y + 0.5, light: LIGHT_KEYS.has(label) });
-      x += w;
-    });
-  });
-  document.querySelectorAll("#effects button").forEach((b) => {
-    b.addEventListener("click", () => {
-      effect = b.dataset.fx;
-      document.querySelectorAll("#effects button").forEach((o) => o.classList.toggle("on", o === b));
-    });
-  });
+/** Paints the canvas with the colors of the moment; the masks then cut the keys out. */
+function paintLight(c, t, lightness) {
+  const { width: w, height: h } = c.canvas;
+  if (effect === "wave" || effect === "equalizer") {
+    const g = c.createLinearGradient(0, 0, w, 0);
+    const shift = effect === "wave" ? t * 70 : 0;
+    for (let i = 0; i <= 18; i++) g.addColorStop(i / 18, `hsl(${(((i * 20 - shift) % 360) + 360) % 360} 100% ${lightness}%)`);
+    c.fillStyle = g;
+  } else {
+    c.fillStyle = `hsl(193 100% ${lightness}%)`;
+  }
+  if (effect !== "equalizer") {
+    c.fillRect(0, 0, w, h);
+    return;
+  }
+  for (const k of KEYS) {
+    const x = (k.x + k.w / 2) / UNIT;
+    const level = 0.5 + 0.28 * Math.sin(t * 5.1 + x * 1.7) + 0.22 * Math.sin(t * 8.3 - x * 0.9);
+    if ((714 - k.y) / UNIT > 1 + level * 5.5) continue;
+    c.fillRect((k.x - 5) * SCALE, (k.y - 5) * SCALE, (k.w + 10) * SCALE, 101 * SCALE);
+  }
 }
 
 function paintKeys(t) {
-  for (const k of keys) {
-    let hue = 168, sat = 70, on = 1;
-    switch (effect) {
-      case "wave": hue = (k.cx * 22 + k.cy * 8 - t * 90) % 360; break;
-      case "breathe": on = 0.15 + 0.85 * (0.5 + 0.5 * Math.sin(t * 2.2)); break;
-      case "rainbow": hue = (t * 60) % 360; break;
-      case "static": break;
-      case "off": on = 0; break;
-    }
-    if (hue < 0) hue += 360;
-    if (on === 0) {
-      k.el.style.background = "";
-      k.el.style.setProperty("--glow", "transparent");
-      k.el.style.color = "";
-      continue;
-    }
-    const glow = `hsl(${hue} 95% 58% / ${0.75 * on})`;
-    k.el.style.setProperty("--glow", glow);
-    if (!k.light) {
-      k.el.style.background = `hsl(${hue} ${sat}% ${12 + 16 * on}%)`;
-      k.el.style.color = `hsl(${hue} 90% ${70 + 15 * on}%)`;
-    }
+  const lit = effect === "off" ? 0 : effect === "breathing" ? 0.55 + 0.45 * Math.sin(t * 2) : 1;
+  // The letters need contrast with the key they are on.
+  const onDark = root.dataset.theme === "dark";
+  for (const [c, cut] of [[glow, rims], [legends, faces]]) {
+    c.globalCompositeOperation = "source-over";
+    c.clearRect(0, 0, c.canvas.width, c.canvas.height);
+    c.canvas.style.opacity = lit * (cut === rims ? 0.92 : 0.8);
+    if (!lit) continue;
+    paintLight(c, t, cut === rims ? 50 : onDark ? 64 : 34);
+    c.globalCompositeOperation = "destination-in";
+    c.drawImage(cut, 0, 0);
   }
 }
 
-/* ---------- The 240×135 screen ---------- */
+let boardSeen = true;
+new IntersectionObserver(([e]) => { boardSeen = e.isIntersecting; }).observe($("board"));
 
-const W = 240, H = 135;
-const big = document.getElementById("tft-big").getContext("2d");
-const small = document.getElementById("tft-small").getContext("2d");
-let screen = "working";
-
-function text(ctx, s, x, y, size, color, align = "left") {
-  ctx.font = `bold ${size}px Consolas, "Cascadia Mono", monospace`;
-  ctx.fillStyle = color;
-  ctx.textAlign = align;
-  ctx.textBaseline = "alphabetic";
-  ctx.fillText(s, x, y);
-}
-
-function rect(ctx, x, y, w, h, c) {
-  ctx.fillStyle = c;
-  ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
-}
-
-// Pseudo-random but stable sparks for each strike.
-function sparks(ctx, x, y, age, seed) {
-  for (let i = 0; i < 9; i++) {
-    const a = Math.PI * (1.05 + 0.9 * ((seed * 13 + i * 7) % 10) / 10);
-    const v = 38 + ((seed + i * 11) % 7) * 6;
-    const px = x + Math.cos(a) * v * age;
-    const py = y + Math.sin(a) * v * age + 70 * age * age;
-    rect(ctx, px, py, 3, 3, i % 3 ? "#ffd166" : "#fff3b0");
+let last = 0;
+function frame(ms) {
+  if (boardSeen && !reduced.matches && ms - last > 32) {
+    last = ms;
+    paintKeys(ms / 1000);
   }
+  requestAnimationFrame(frame);
 }
 
-function drawWorking(ctx, t) {
-  rect(ctx, 0, 0, W, H, "#0d1117");
-  // anvil
-  rect(ctx, 92, 100, 72, 9, "#8a949e");
-  rect(ctx, 80, 100, 14, 5, "#8a949e");
-  rect(ctx, 108, 109, 40, 8, "#5f6973");
-  rect(ctx, 98, 117, 60, 8, "#4b545c");
-  // hammer: raise slowly, strike fast
-  const period = 0.9;
-  const p = (t % period) / period;
-  const lift = p < 0.75 ? Math.sin((p / 0.75) * Math.PI / 2) : 1 - (p - 0.75) / 0.25;
-  const angle = -0.15 - lift * 1.0;
-  ctx.save();
-  ctx.translate(176, 96);
-  ctx.rotate(angle);
-  rect(ctx, -62, -4, 58, 7, "#9a5b2c");
-  rect(ctx, -76, -16, 18, 30, "#f0a23c");
-  rect(ctx, -76, -16, 18, 5, "#ffc46b");
-  ctx.restore();
-  const strike = Math.floor(t / period);
-  const age = (t % period) / period;
-  if (age < 0.35) sparks(ctx, 120, 98, age * 2.2, strike);
-  const dots = ".".repeat(1 + (Math.floor(t * 2.5) % 3));
-  text(ctx, L().working + dots, 12, 26, 15, "#6fd6c4");
+$("effects").addEventListener("click", (e) => {
+  const button = e.target.closest("button");
+  if (!button) return;
+  effect = button.dataset.fx;
+  press($("effects"), button);
+  paintKeys(reduced.matches ? 0.8 : performance.now() / 1000);
+});
+
+function press(group, button) {
+  group.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === button)));
 }
 
-function drawWaiting(ctx, t) {
-  const pulse = 0.5 + 0.5 * Math.sin(t * 5);
-  rect(ctx, 0, 0, W, H, "#16110a");
-  ctx.strokeStyle = `rgba(255, 209, 102, ${0.25 + 0.5 * pulse})`;
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.arc(W / 2, 62, 30 + pulse * 6, 0, Math.PI * 2);
-  ctx.stroke();
-  rect(ctx, W / 2 - 4, 42, 8, 26, "#ffd166");
-  rect(ctx, W / 2 - 4, 74, 8, 8, "#ffd166");
-  text(ctx, L().waiting, W / 2, 122, 15, "#ffd166", "center");
+/* ---------- Keyboard screen ---------- */
+
+// The 13 clocks are in img/clocks.webp, four per line: `BetterGMK87 export-clocks` draws them.
+const clock = (i, name, note) => ({
+  background: `url("img/clocks.webp") ${(i % 4) / 3 * 100}% ${Math.floor(i / 4) / 3 * 100}% / 400% 400%`,
+  name, note,
+});
+const gif = (file, name) => ({ background: `url("img/${file}") center / 100% 100%`, name: () => TEXT[lang][name], note: "hook" });
+const SCREENS = [
+  ...Array.from({ length: 8 }, (_, i) => clock(i, () => TEXT[lang].clock(i + 1), "stays")),
+  ...Array.from({ length: 5 }, (_, i) => clock(i + 8, () => TEXT[lang].liveClock(i + 1), "live")),
+  gif("claude-hammering.gif", "working"),
+  gif("claude-idle.gif", "idle"),
+];
+let shown = 0;
+
+function showScreen(i) {
+  shown = i;
+  document.querySelectorAll("[data-tft]").forEach((el) => { el.style.background = SCREENS[i].background; });
+  press($("choices"), $("choices").children[i]);
+  $("screen-name").textContent = SCREENS[i].name();
+  $("screen-note").textContent = TEXT[lang][SCREENS[i].note];
 }
 
-function drawIdle(ctx, t) {
-  rect(ctx, 0, 0, W, H, "#0b1410");
-  const s = 1 + 0.04 * Math.sin(t * 2);
-  ctx.save();
-  ctx.translate(W / 2, 58);
-  ctx.scale(s, s);
-  ctx.strokeStyle = "#7bd88f";
-  ctx.lineWidth = 9;
-  ctx.lineCap = "square";
-  ctx.beginPath();
-  ctx.moveTo(-26, 0);
-  ctx.lineTo(-8, 18);
-  ctx.lineTo(28, -20);
-  ctx.stroke();
-  ctx.restore();
-  text(ctx, L().idle, W / 2, 118, 15, "#7bd88f", "center");
-  for (let i = 0; i < 3; i++) {
-    const on = Math.floor(t * 1.5) % 3 === i;
-    rect(ctx, W / 2 - 14 + i * 12, 126, 5, 5, on ? "#7bd88f" : "#2c4a35");
-  }
-}
+SCREENS.forEach((screen, i) => {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.style.background = screen.background;
+  button.addEventListener("click", () => showScreen(i));
+  $("choices").append(button);
+});
 
-function barColor(v) {
-  return v < 70 ? "#7bd88f" : v < 90 ? "#ffd166" : "#ef6461";
-}
-
-function drawStatus(ctx, t) {
-  rect(ctx, 0, 0, W, H, "#0d1117");
-  const now = new Date();
-  const later = new Date(now.getTime() + 3.2 * 3600e3);
-  const hhmm = `${String(later.getHours()).padStart(2, "0")}:${String(later.getMinutes()).padStart(2, "0")}`;
-  const rows = [
-    [L().context, 42 + Math.round(3 * Math.sin(t / 2)), ""],
-    ["5H", 13, `${L().resets} ${hhmm}`],
-    ["7D", 74, `${L().resets} ${lang === "pt" ? "sex" : "Fri"}`],
-  ];
-  rows.forEach(([label, v, sub], i) => {
-    const y = 16 + i * 40;
-    text(ctx, label, 12, y + 10, 12, "#cfd6dc");
-    text(ctx, `${v}%`, W - 12, y + 10, 12, barColor(v), "right");
-    rect(ctx, 12, y + 15, W - 24, 10, "#252c33");
-    rect(ctx, 12, y + 15, (W - 24) * v / 100, 10, barColor(v));
-    if (sub) text(ctx, sub, 12, y + 36, 10, "#7d8891");
-  });
-}
-
-function drawClock(ctx, t) {
-  rect(ctx, 0, 0, W, H, "#06121c");
-  const d = new Date();
-  const colon = Math.floor(t * 2) % 2 ? " " : ":";
-  const s = `${String(d.getHours()).padStart(2, "0")}${colon}${String(d.getMinutes()).padStart(2, "0")}`;
-  text(ctx, s, W / 2, 82, 52, "#e6f4ff", "center");
-  const date = d.toLocaleDateString(lang === "pt" ? "pt-BR" : "en-US", { weekday: "short", day: "numeric", month: "short" });
-  text(ctx, date.toUpperCase(), W / 2, 112, 13, "#5fa8d3", "center");
-}
-
-const SCENES = { working: drawWorking, waiting: drawWaiting, idle: drawIdle, status: drawStatus, clock: drawClock };
-
-function drawScreen(t) {
-  big.imageSmoothingEnabled = false;
-  SCENES[screen](big, t);
-  small.imageSmoothingEnabled = false;
-  small.drawImage(big.canvas, 0, 0);
-}
-
-function setScreen(name) {
-  screen = name;
-  document.querySelectorAll("#states button").forEach((b) => b.classList.toggle("on", b.dataset.state === name));
-}
-
-/* ---------- Terminal script ---------- */
-
-const term = document.getElementById("term");
-const autoBox = document.getElementById("auto");
-let timers = [];
-
-function line(html) {
-  term.insertAdjacentHTML("beforeend", html + "\n");
-  const all = term.innerHTML.split("\n");
-  if (all.length > 15) term.innerHTML = all.slice(-15).join("\n");
-}
-
-function esc(s) {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
-}
-
-function hook(state) {
-  line(`<span class="dim">  hook → BetterGMK87 event ${state}</span>`);
-}
-
-function steps() {
-  const m = L().term;
-  return [
-    [0, () => { term.innerHTML = ""; line(`<span class="p">&gt;</span> ${esc(m.prompt)}`); setScreen("working"); hook("working"); }],
-    [900, () => line(`<span class="ok">●</span> ${esc(m.read)}`)],
-    [1900, () => line(`<span class="ok">●</span> ${esc(m.edit)}`)],
-    [3300, () => { line(`<span class="ask">? ${esc(m.ask)}</span>`); setScreen("waiting"); hook("waiting"); }],
-    [6200, () => { line(`<span class="p">&gt;</span> ${m.yes}`); setScreen("working"); hook("working"); }],
-    [7000, () => line(`<span class="ok">●</span> ${esc(m.run)}`)],
-    [8600, () => line(`  <span class="ok">✓</span> ${esc(m.pass)}`)],
-    [9400, () => { line(`<span class="ok">✓</span> ${esc(m.done)}`); setScreen("idle"); hook("idle"); }],
-    [12400, () => { line(`<span class="dim">${esc(m.hotkey)}</span>`); setScreen("status"); }],
-    [15000, () => { line(`<span class="dim">${esc(m.hotkey)}</span>`); setScreen("clock"); }],
-    [18000, () => restartScript()],
-  ];
-}
-
-function stopScript() {
-  timers.forEach(clearTimeout);
-  timers = [];
-}
-
-function restartScript() {
-  stopScript();
-  if (!autoBox.checked) return;
-  for (const [at, fn] of steps()) timers.push(setTimeout(fn, at));
-}
-
-function setupDemo() {
-  document.querySelectorAll("#states button").forEach((b) => {
-    b.addEventListener("click", () => {
-      autoBox.checked = false;
-      stopScript();
-      const s = b.dataset.state;
-      setScreen(s);
-      if (s === "working" || s === "waiting" || s === "idle") hook(s);
-      else line(`<span class="dim">${esc(L().term.manual)}</span>`);
-    });
-  });
-  autoBox.addEventListener("change", restartScript);
+function nameScreens() {
+  SCREENS.forEach((screen, i) => $("choices").children[i].setAttribute("aria-label", screen.name()));
+  showScreen(shown);
 }
 
 /* ---------- Memory strip ---------- */
 
 const STORED = [
-  ["cat", 18, "#f0a23c"],
-  ["logo", 1, "#6fd6c4"],
-  ["waves", 24, "#5fa8d3"],
-  ["status", 1, "#7bd88f"],
-  ["photo", 1, "#c792ea"],
+  ["cat", 18, "--orange"], ["logo", 1, "--red"], ["waves", 24, "--blue"], ["status", 1, "--green"], ["photo", 1, "--violet"],
 ];
-let picked = "logo";
+let picked = "waves";
 
 function buildStrip() {
-  const strip = document.getElementById("strip");
-  const legend = document.getElementById("strip-legend");
-  strip.innerHTML = "";
-  legend.innerHTML = "";
-  let frame = 0;
-  const ranges = {};
-  for (const [id, n, color] of STORED) {
-    ranges[id] = [frame, n];
-    for (let i = 0; i < n; i++) {
-      const c = document.createElement("i");
-      c.style.setProperty("--c", color);
-      c.dataset.id = id;
-      c.title = `${L().screens[id]} · ${frame + i}`;
-      c.addEventListener("click", () => pick(id));
-      strip.appendChild(c);
-    }
-    frame += n;
-    const b = document.createElement("button");
-    b.dataset.id = id;
-    b.style.setProperty("--c", color);
-    b.innerHTML = `<b></b>${L().screens[id]} <small style="color:var(--muted)">${n}</small>`;
-    b.addEventListener("click", () => pick(id));
-    legend.appendChild(b);
-  }
-  for (; frame < 90; frame++) {
-    const c = document.createElement("i");
-    c.className = "free";
-    c.title = `${L().free} · ${frame}`;
-    strip.appendChild(c);
-  }
-  function pick(id) {
+  const strip = $("strip");
+  const legend = $("legend");
+  strip.replaceChildren();
+  legend.replaceChildren();
+  const pick = (id) => {
     picked = id;
-    strip.querySelectorAll("i").forEach((c) => c.classList.toggle("on", c.dataset.id === id));
-    legend.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.id === id));
-    const [start, n] = ranges[id];
-    document.getElementById("strip-info").textContent = L().info(L().screens[id], start, n);
+    const cells = [...strip.children];
+    cells.forEach((c) => c.classList.toggle("on", c.dataset.id === id));
+    [...legend.children].forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.id === id)));
+    const start = cells.findIndex((c) => c.dataset.id === id);
+    $("strip-info").textContent = TEXT[lang].info(start, STORED.find(([s]) => s === id)[1]);
+  };
+  for (const [id, count, color] of STORED) {
+    for (let i = 0; i < count; i++) {
+      const cell = document.createElement("i");
+      cell.style.setProperty("--c", `var(${color})`);
+      cell.dataset.id = id;
+      cell.addEventListener("click", () => pick(id));
+      strip.append(cell);
+    }
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.id = id;
+    button.style.setProperty("--c", `var(${color})`);
+    button.textContent = TEXT[lang].stored[id];
+    button.addEventListener("click", () => pick(id));
+    legend.append(button);
+  }
+  while (strip.children.length < 90) {
+    const cell = document.createElement("i");
+    cell.className = "free";
+    strip.append(cell);
   }
   pick(picked);
 }
 
 /* ---------- Start ---------- */
 
-buildKeyboard();
-setupDemo();
-document.getElementById("lang").addEventListener("click", () => applyLanguage(lang === "pt" ? "en" : "pt"));
-let saved = null;
-try { saved = localStorage.getItem("lang"); } catch (_) { /* private mode */ }
-applyLanguage(saved || ((navigator.language || "").toLowerCase().startsWith("pt") ? "pt" : "en"));
-setScreen("working");
+$("theme").addEventListener("click", () => {
+  root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
+  store("theme", root.dataset.theme);
+  paintKeys(reduced.matches ? 0.8 : performance.now() / 1000);
+});
+$("lang").addEventListener("click", () => {
+  applyLanguage(lang === "pt" ? "en" : "pt");
+  store("lang", lang);
+});
 
-const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-let last = 0;
-function frame(ms) {
-  if (ms - last > 33) {
-    last = ms;
-    const t = ms / 1000;
-    paintKeys(reduced ? 0 : t);
-    drawScreen(reduced ? 0 : t);
-  }
-  requestAnimationFrame(frame);
-}
+applyLanguage(stored("lang") || ((navigator.language || "").toLowerCase().startsWith("pt") ? "pt" : "en"));
+paintKeys(0.8);
 requestAnimationFrame(frame);
