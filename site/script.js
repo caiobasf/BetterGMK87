@@ -14,7 +14,7 @@ const PT = {
   "hero.cta2": "Ver funcionando",
   "hero.f1": "quadros, divididos em quantas telas você quiser",
   "hero.f2": "para trocar de tela, sem reenviar nada",
-  "hero.f3": ".exe portátil, sem instalador",
+  "hero.f3": "instalador, ou um .exe portátil",
   "fx.wave": "Onda",
   "fx.breathe": "Respiração",
   "fx.rainbow": "Arco-íris",
@@ -63,7 +63,7 @@ const PT = {
   "start.build.t": "Compilar do código",
   "start.build.c1": "# Rust estável + Visual Studio Build Tools (C++ e Windows SDK)",
   "start.build.c2": "# experimente sem teclado",
-  "start.build.note": "Downloads prontos chegam com a primeira versão.",
+  "start.build.note": 'Prefere pronto? O instalador e o .exe portátil estão na <a href="https://github.com/caiobasf/BetterGMK87/releases/latest">página de versões</a>. Nada é coletado automaticamente: os relatórios de falha são opcionais, e você vê cada um antes de enviar.',
   "start.warn": "Enviar imagens apaga as imagens gravadas no teclado, e o teclado não deixa ler de volta: guarde seus arquivos. O firmware do projeto é opcional e experimental; gravar firmware pode inutilizar um teclado.",
   "foot.1": "O BetterGMK87 é um projeto independente, sem afiliação com a Zuoya ou a Anthropic. Claude Code é marca da Anthropic.",
 };

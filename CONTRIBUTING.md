@@ -72,6 +72,7 @@ The simulator keeps its own settings (`settings-sim.json`, `sent-sim`) apart fro
 | `crates/gmk87-cli` | The `BetterGMK87-cli` command-line tool. |
 | `crates/gmk87-app` | The egui desktop app. One worker thread is the only code that talks to the keyboard. |
 | `firmware/` | The optional modified firmware: patches, build script, flasher and CPU simulator. |
+| `installer/` | The installer script (Inno Setup) and the terms it shows, in English and Portuguese. |
 | `site/` | The project web page (plain HTML, CSS and JS), published with GitHub Pages. |
 
 ## Rules for the protocol and the keyboard
@@ -149,7 +150,7 @@ change the version; maintainers do that when they cut a release.
 1. Bump `version` in the root `Cargo.toml` and commit it.
 2. Tag the commit with the same number and a `v`: `git tag v0.2.0 && git push origin v0.2.0`.
 3. The *Release* workflow checks that the tag matches `Cargo.toml`, runs the tests, builds the
-   `.exe` files and publishes the GitHub Release with checksums.
+   `.exe` files and the installer, and publishes the GitHub Release with checksums.
 
 A tag with a suffix (`v0.2.0-beta.1`, `v1.0.0-rc.1`) is published as a **pre-release**. The app's
 update notice ignores pre-releases and only announces final versions.

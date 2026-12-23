@@ -85,6 +85,24 @@ pub fn send(message: &Message, wait: Duration) -> io::Result<bool> {
     }
 }
 
+/// The installer and the uninstaller wait while this mutex exists (`AppMutex` in
+/// `installer/BetterGMK87.iss`): closing the app by force could interrupt a firmware flash.
+#[cfg(windows)]
+pub fn mark_running() {
+    let name: Vec<u16> = "BetterGMK87-running\0".encode_utf16().collect();
+    // SAFETY: the name is zero-terminated. The handle is left open on purpose: Windows closes it
+    // with the process.
+    let handle = unsafe {
+        windows_sys::Win32::System::Threading::CreateMutexW(std::ptr::null(), 0, name.as_ptr())
+    };
+    if handle.is_null() {
+        tracing::warn!(error = %io::Error::last_os_error(), "the installer will not see the app open");
+    }
+}
+
+#[cfg(not(windows))]
+pub fn mark_running() {}
+
 pub enum Server {
     /// This process owns the pipe; the callback runs on the pipe thread.
     Started,

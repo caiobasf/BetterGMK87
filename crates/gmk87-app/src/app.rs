@@ -219,6 +219,9 @@ pub struct GmkApp {
     pub keyboard_override: Option<KeyboardSettings>,
     edge: Option<(egui::viewport::ResizeDirection, egui::CursorIcon)>,
     pub report_text: String,
+    /// Left by a crash, waiting for the user to send or delete it.
+    pub crash_report: Option<String>,
+    splash: Option<crate::splash::Splash>,
     /// "Profiles" page: name of the new one, which one is being renamed and the last notice.
     pub profile_editor: Option<crate::profiles_page::ProfileEditor>,
     /// Language the default profile names are written in.
@@ -347,6 +350,7 @@ impl GmkApp {
             crate::clock_live::spawn(worker.sender(), settings.clock.running(), spotify.clone());
         worker.send(Request::GlobalLight(settings.global_light));
         let stored_keyboard = settings.keyboard.clone();
+        let crash_report = settings.crash_reports.then(crate::crash::pending).flatten();
         let mut app = Self {
             worker,
             settings,
@@ -368,6 +372,8 @@ impl GmkApp {
             keyboard_override: None,
             edge: None,
             report_text: String::new(),
+            crash_report,
+            splash: (!background).then(Default::default),
             profile_editor: None,
             named_in: None,
             profile_note: None,
@@ -2093,8 +2099,15 @@ impl eframe::App for GmkApp {
         self.editor_dialog(&ctx);
         self.remap_dialog(&ctx);
         self.close_dialog(&ctx);
+        if self.splash.is_none() {
+            self.crash_dialog(&ctx);
+        }
         self.toast(&ctx);
         theme::sweep(&ctx);
+        let searched = self.conn != Conn::Unknown;
+        if self.splash.as_mut().is_some_and(|s| !s.show(&ctx, searched)) {
+            self.splash = None;
+        }
         self.drive_keyboard(&ctx);
         self.resize_window(&ctx);
 
@@ -2307,7 +2320,8 @@ impl GmkApp {
         let id = egui::Id::unique("livery");
         // Runs in once, when the app opens.
         let started = id.with("drawn");
-        if ctx.data(|d| d.get_temp::<f32>(started)).is_none() {
+        let covered = self.splash.as_ref().is_some_and(|s| s.covers());
+        if covered || ctx.data(|d| d.get_temp::<f32>(started)).is_none() {
             ctx.data_mut(|d| d.insert_temp(started, 0.0_f32));
         }
         let drawn = theme::glide(&ctx, started, 1.0, 3.2);

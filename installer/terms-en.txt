@@ -1,0 +1,49 @@
+﻿BetterGMK87 - Terms of use and privacy
+Version 1, December 23, 2026
+
+1. THE PROGRAM
+
+BetterGMK87 is a free, open-source program (MIT license) made for academic and educational purposes. It is not affiliated with, endorsed by or sponsored by Zuoya, BOYI or Anthropic.
+
+2. USE AT YOUR OWN RISK
+
+The program is provided "as is", without warranty of any kind. Sending images to the keyboard erases the ones stored on it. Flashing firmware is optional and can leave the keyboard unusable. To the extent the law allows, the authors are not responsible for damage to your keyboard, your data or anything else.
+
+3. WHAT STAYS ON YOUR COMPUTER
+
+The program keeps its settings, profiles, images, keyboard backups and activity logs in %APPDATA%\BetterGMK87. The logs record what the program did and its errors, and may contain folder names from your computer. None of it is sent to the authors, who run no server and receive no data automatically.
+
+Some functions read the keys you press (keyboard test, typing test, minigame), the sound being played (Sound effect) or the song playing (Spotify hook). This happens only on your computer, while you use the function. The keys and the sound are not recorded.
+
+4. CRASH REPORTS (OPTIONAL)
+
+If you agree on the next page, the program writes a report when it crashes. The report has:
+
+- the program's version;
+- the operating system and the processor type;
+- the date and time;
+- the part of the program that failed and the error message.
+
+The path of your user folder is removed from the report. The purpose is only to find and fix errors.
+
+The report stays on your computer. The next time the program opens, it shows you the full text and you choose: open it on GitHub, delete it or decide later. If you open it, the text goes to GitHub in the address of the page, and it is published only when you submit it there.
+
+You can use the program without agreeing to this.
+
+5. CONTACT INFORMATION
+
+The program does not ask for your name, e-mail or phone number. If you submit a report, it is published from your own GitHub account: it is public and shows your user name. The authors may reply to you there. Do not write personal information in a report.
+
+6. INTERNET ACCESS
+
+Once a day the program asks GitHub which is the latest version. Like any website, GitHub receives your IP address. You can turn this off in Settings > Updates. GitHub handles data under its own privacy statement.
+
+7. YOUR CHOICES
+
+You can withdraw your consent at any time in Settings > General > Privacy. Turning the option off also deletes a report that is waiting. Uninstalling deletes the waiting report too, and keeps your settings, images and keyboard backups; to erase everything, delete the folder %APPDATA%\BetterGMK87.
+
+You can edit or close a report you published on GitHub. To have it removed, or for any other question about your data, contact the project's maintainer: https://github.com/caiobasf
+
+8. CHANGES
+
+If these terms change, the new text comes with the new version of the installer. Data beyond what is described here will not be collected without asking you again.

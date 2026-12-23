@@ -54,6 +54,7 @@ enum Media {
     /// The new clocks, passing by.
     Clocks,
     Icons,
+    Splash,
 }
 
 struct Entry {
@@ -70,7 +71,21 @@ struct Entry {
 }
 
 /// Newest to oldest; the texts are keys of the i18n tables.
-const ENTRIES: [Entry; 6] = [
+const ENTRIES: [Entry; 7] = [
+    Entry {
+        version: "0.3.0",
+        title: "A proper start",
+        date: (2026, 12, 23),
+        channel: Channel::Stable,
+        media: Media::Splash,
+        summary: "The app now has an installer and an opening screen.",
+        changes: &[
+            "The app always opens maximized, on the main monitor.",
+            "The installer adds the Start menu shortcut and an uninstaller. The portable .exe is still available.",
+            "If you agree, a crash leaves a report on your computer, and you decide whether to send it. You can change your mind in Settings.",
+        ],
+        tags: &[Tag::Feature],
+    },
     Entry {
         version: "0.2.0",
         title: "Clocks worth looking at",
@@ -385,6 +400,7 @@ impl View {
                 clocks(ui, rect, &self.clocks, now);
             }
             Media::Icons => icons(ui, rect, now),
+            Media::Splash => crate::splash::paint(ui.painter(), rect, now % 4.0),
             _ => scene(ui, rect, media, now),
         }
         let edge = Stroke::new(1.0, theme::line());

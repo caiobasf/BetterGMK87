@@ -152,6 +152,28 @@ pub const TABLE: &[(&str, &str, &str)] = &[
     ("\"hooks\" in settings.json is not an object", "\"hooks\" em settings.json não é um objeto", "settings.json 中的 \"hooks\" 不是对象"),
     ("hooks.{event} is not a list", "hooks.{event} não é uma lista", "hooks.{event} 不是列表"),
     ("{path} is not valid JSON ({error}); nothing was changed", "{path} não é um JSON válido ({error}); nada foi alterado", "{path} 不是有效的 JSON（{error}）；未做任何修改"),
+    // --- Privacy and crash reports ---
+    ("Privacy", "Privacidade", "隐私"),
+    ("Keep a report when the app crashes", "Guardar um relatório quando o app travar", "应用崩溃时保存报告"),
+    ("It stays on this computer. The next time the app opens, it shows you the report and you decide whether to send it.", "Ele fica neste computador. Na próxima vez que o app abrir, ele mostra o relatório e você decide se quer enviar.", "报告保存在本机。下次打开应用时会显示报告，由你决定是否发送。"),
+    ("Terms and privacy", "Termos e privacidade", "条款与隐私"),
+    ("The app crashed last time", "O app travou da última vez", "应用上次崩溃了"),
+    ("Want to report it? This is everything the report has:", "Quer relatar o problema? O relatório contém somente isto:", "要报告这个问题吗？报告的全部内容如下："),
+    ("It opens on GitHub, in your browser, already filled in. You can edit it there, and it is only published when you submit it. Reports on GitHub are public and show your user name.", "Ele abre no GitHub, no seu navegador, já preenchido. Você pode editar lá, e ele só é publicado quando você enviar. Relatos no GitHub são públicos e mostram seu nome de usuário.", "它会在浏览器中打开 GitHub，内容已填好。你可以在那里修改，只有提交后才会发布。GitHub 上的报告是公开的，并会显示你的用户名。"),
+    ("Delete report", "Excluir relatório", "删除报告"),
+    ("Later", "Depois", "稍后"),
+    // --- Last screen of the uninstaller ---
+    ("See you!", "Até mais!", "再见！"),
+    ("BetterGMK87 was uninstalled. Thank you for using it.", "O BetterGMK87 foi desinstalado. Obrigado por usar.", "BetterGMK87 已卸载。感谢使用。"),
+    ("Your settings, images and keyboard backups are still on this computer, in case you come back. To erase them, delete the settings folder.", "Seus ajustes, imagens e cópias de segurança do teclado continuam neste computador, caso você volte. Para apagar, exclua a pasta de configurações.", "你的设置、图片和键盘备份仍保留在本机，方便以后继续使用。如需清除，请删除设置文件夹。"),
+    ("Was something missing? Tell us on GitHub. What you write there is public.", "Faltou alguma coisa? Conte no GitHub. O que você escrever lá é público.", "有什么不足吗？请在 GitHub 上告诉我们。你在那里写的内容是公开的。"),
+    ("Tell us why", "Contar o motivo", "告诉我们原因"),
+    // --- Changelog ---
+    ("The app always opens maximized, on the main monitor.", "O app sempre abre maximizado, na tela principal.", "应用始终在主显示器上最大化打开。"),
+    ("A proper start", "Um começo de verdade", "全新的开始"),
+    ("The app now has an installer and an opening screen.", "O app agora tem instalador e tela de abertura.", "应用现在有了安装程序和启动画面。"),
+    ("The installer adds the Start menu shortcut and an uninstaller. The portable .exe is still available.", "O instalador cria o atalho no menu Iniciar e o desinstalador. O .exe portátil continua disponível.", "安装程序会添加开始菜单快捷方式和卸载程序。便携版 .exe 仍然提供。"),
+    ("If you agree, a crash leaves a report on your computer, and you decide whether to send it. You can change your mind in Settings.", "Se você concordar, uma falha deixa um relatório no seu computador, e você decide se quer enviar. Dá para mudar de ideia em Configurações.", "如果你同意，崩溃时会在你的电脑上留下报告，由你决定是否发送。可以随时在设置中更改。"),
     ("Project v9", "Projeto v9", "项目 v9"),
     ("Same as v8, plus the battery: the app shows the percentage and whether it is charging.", "Igual à v8, mais a bateria: o app mostra a porcentagem e se está carregando.", "与 v8 相同，并增加电池信息：应用会显示电量百分比以及是否正在充电。"),
 ];

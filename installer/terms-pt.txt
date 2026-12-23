@@ -1,0 +1,49 @@
+﻿BetterGMK87 - Termos de uso e privacidade
+Versão 1, 23 de dezembro de 2026
+
+1. O PROGRAMA
+
+O BetterGMK87 é um programa gratuito e de código aberto (licença MIT), feito para fins acadêmicos e educacionais. Ele não é afiliado, endossado nem patrocinado pela Zuoya, pela BOYI ou pela Anthropic.
+
+2. USO POR SUA CONTA E RISCO
+
+O programa é fornecido "como está", sem garantia de nenhum tipo. Enviar imagens ao teclado apaga as que estão gravadas nele. Gravar firmware é opcional e pode inutilizar o teclado. Até onde a lei permite, os autores não se responsabilizam por danos ao teclado, aos seus dados ou a qualquer outra coisa.
+
+3. O QUE FICA NO SEU COMPUTADOR
+
+O programa guarda ajustes, perfis, imagens, cópias de segurança do teclado e registros de atividade em %APPDATA%\BetterGMK87. Os registros anotam o que o programa fez e os erros dele, e podem conter nomes de pastas do seu computador. Nada disso é enviado aos autores, que não mantêm servidor e não recebem dados automaticamente.
+
+Algumas funções leem as teclas apertadas (teste de teclado, teste de digitação, minigame), o som que está tocando (efeito Som) ou a música atual (hook do Spotify). Isso acontece só no seu computador, enquanto você usa a função. As teclas e o som não são gravados.
+
+4. RELATÓRIOS DE FALHA (OPCIONAL)
+
+Se você concordar na próxima página, o programa grava um relatório quando trava. O relatório contém:
+
+- a versão do programa;
+- o sistema operacional e o tipo de processador;
+- a data e a hora;
+- a parte do programa que falhou e a mensagem de erro.
+
+O caminho da sua pasta de usuário é retirado do relatório. A finalidade é somente encontrar e corrigir erros.
+
+O relatório fica no seu computador. Na próxima vez que o programa abrir, ele mostra o texto completo e você escolhe: abrir no GitHub, excluir ou decidir depois. Se você abrir, o texto vai para o GitHub no endereço da página, e só é publicado quando você enviar por lá.
+
+Você pode usar o programa sem concordar com isto.
+
+5. DADOS DE CONTATO
+
+O programa não pede seu nome, e-mail ou telefone. Se você enviar um relatório, ele é publicado pela sua própria conta do GitHub: é público e mostra seu nome de usuário. Os autores podem responder a você por lá. Não escreva dados pessoais em um relatório.
+
+6. ACESSO À INTERNET
+
+Uma vez por dia o programa pergunta ao GitHub qual é a versão mais recente. Como qualquer site, o GitHub recebe seu endereço IP. Você pode desligar isso em Configurações > Atualizações. O GitHub trata os dados conforme a própria política de privacidade.
+
+7. SUAS ESCOLHAS
+
+Você pode retirar o consentimento quando quiser em Configurações > Geral > Privacidade. Desligar a opção também exclui um relatório que esteja esperando. Desinstalar também exclui esse relatório, e mantém seus ajustes, imagens e cópias de segurança do teclado; para apagar tudo, exclua a pasta %APPDATA%\BetterGMK87.
+
+Você pode editar ou fechar um relatório que publicou no GitHub. Para pedir a remoção dele, ou para qualquer outra questão sobre seus dados, fale com o mantenedor do projeto: https://github.com/caiobasf
+
+8. MUDANÇAS
+
+Se estes termos mudarem, o novo texto vem com a nova versão do instalador. Dados além dos descritos aqui não serão coletados sem perguntar a você de novo.

@@ -18,8 +18,8 @@
 </p>
 
 An independent, open-source Windows app for the **Zuoya GMK87** keyboard: RGB lighting, key remapping,
-macros and a 240×135 TFT screen that does a lot more than show two GIFs. It is one portable `.exe`
-(written in Rust) that replaces the manufacturer's software.
+macros and a 240×135 TFT screen that does a lot more than show two GIFs. It is a single `.exe`
+(written in Rust), with an installer or portable, that replaces the manufacturer's software.
 
 This repository holds two separate things. Please read [Software vs. firmware](#software-vs-firmware)
 before flashing anything.
@@ -40,6 +40,7 @@ before flashing anything.
 - [Getting started](#getting-started)
 - [Using the app](#using-the-app)
 - [Updates and versions](#updates-and-versions)
+- [Crash reports and privacy](#crash-reports-and-privacy)
 - [Resource usage](#resource-usage)
 - [Command-line tool](#command-line-tool)
 - [Claude Code integration](#claude-code-integration)
@@ -110,8 +111,14 @@ that **you** provide and applies the project patches to it.
 
 ## Getting started
 
-Download `BetterGMK87.exe` from the [releases page](https://github.com/caiobasf/BetterGMK87/releases/latest),
-or build it yourself:
+Download one of these from the [releases page](https://github.com/caiobasf/BetterGMK87/releases/latest):
+
+- `BetterGMK87-setup.exe`, the installer (from version 0.3.0 on). It shows the
+  [terms](installer/terms-en.txt), asks about [crash reports](#crash-reports-and-privacy), and adds the
+  Start menu shortcut and an uninstaller, which ends with a goodbye screen. It installs for your user only, without administrator rights.
+- `BetterGMK87.exe`, the portable version: just open it.
+
+Or build it yourself:
 
 ```
 git clone <this repository>
@@ -131,7 +138,7 @@ Plug the keyboard in by cable, close the official software and start the app wit
 
 ## Using the app
 
-The app comes in black and in cream, with the stripes of the banner running behind the panels. The
+The app always opens maximized on the main monitor. It comes in black and in cream, with the stripes of the banner running behind the panels. The
 tabs of each page are at the top of the window, and a red dot on *Settings* means there is an update
 to install. The menu has these pages:
 
@@ -144,7 +151,7 @@ to install. The menu has these pages:
   adding another replaces it.
 - **Extras.** Key tester, typing test and the GMblocK minigame.
 - **Settings.** Four tabs: *General* (keyboard details, overall lights and rest, factory settings,
-  about), *Interface* (theme, accent color, language), *Updates* (the latest firmware, its wizard, and a
+  privacy, about), *Interface* (theme, accent color, language), *Updates* (the latest firmware, its wizard, and a
   notice when a newer app release exists) and *Changelog* (what changed in the app, with pictures,
   search and filters by channel and tag).
 - **Help.** Answers to common questions, and a form that collects the information for a bug report.
@@ -171,6 +178,19 @@ The app can tell you when a newer release exists:
 - Pre-releases are ignored, so testers of a beta are not nagged about an older final version.
 - It is the only network access the app makes. Turn it off in **Settings > Updates**.
 - The keyboard firmware has its own version numbers (v1, v2, ...) and is checked separately.
+
+## Crash reports and privacy
+
+The project has no server and collects nothing automatically. Crash reports are **off** until you agree,
+in the installer or in **Settings > General > Privacy**:
+
+- When the app crashes, it writes a text file on your computer with the app version, the system, the
+  time, and the place and message of the error. The path of your user folder is left out.
+- The next time it opens, the app shows you the whole text. You open it on GitHub, delete it or leave it
+  for later. It is only published when you submit it there, from your own account, and it is public.
+- The app does not ask for your name, e-mail or any other contact.
+
+The full text is in [English](installer/terms-en.txt) and in [Portuguese](installer/terms-pt.txt).
 
 ## Resource usage
 
@@ -277,6 +297,7 @@ crates/gmk87-proto   keyboard protocol library, no GUI (everything goes through 
 crates/gmk87-cli     the BetterGMK87-cli command-line tool
 crates/gmk87-app     the desktop app (egui): a single worker thread talks to the keyboard
 firmware/            the modified firmware: patches, flasher, simulator, version list
+installer/           the installer script (Inno Setup) and the terms it shows
 assets/              icons and test images
 site/                the project web page (GitHub Pages)
 ```
@@ -290,6 +311,10 @@ cargo clippy --all-targets -- -D warnings
 cargo run -p gmk87-cli -- --sim info
 cargo run -p gmk87-app -- --sim
 ```
+
+To build the installer, install [Inno Setup 6](https://jrsoftware.org/isinfo.php), run
+`cargo build --release -p gmk87-app` and then `ISCC installer\BetterGMK87.iss`. The result is
+`target\installer\BetterGMK87-setup.exe`.
 
 Tests in `crates/gmk87-proto/tests/` compare the generated packets with real captures in
 `tests/fixtures/`. They must keep passing, and the fixtures are not edited to make a test pass.

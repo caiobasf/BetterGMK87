@@ -210,6 +210,8 @@ pub struct AppSettings {
     pub sidebar_collapsed: bool,
     pub games: crate::games_page::GameSettings,
     pub spotify: bool,
+    /// Consent to write crash reports; the installer looks for this name in the file.
+    pub crash_reports: bool,
     pub check_app_updates: bool,
     /// Unix seconds of the last automatic check.
     pub last_app_check: Option<i64>,
@@ -263,6 +265,7 @@ impl Default for AppSettings {
             board_color: crate::board::BoardColor::default(),
             games: crate::games_page::GameSettings::default(),
             spotify: false,
+            crash_reports: false,
             check_app_updates: true,
             last_app_check: None,
             dismissed_app_version: None,
@@ -355,6 +358,10 @@ mod tests {
         let round: AppSettings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
         assert_eq!(round, s);
         assert_eq!(s.shortcuts, [Shortcut::default()]);
+        assert!(!s.crash_reports, "only with consent");
+        let on = AppSettings { crash_reports: true, ..s };
+        let text = serde_json::to_string_pretty(&on).unwrap();
+        assert!(text.contains("\"crash_reports\": true"), "read by the installer");
     }
 
     #[test]

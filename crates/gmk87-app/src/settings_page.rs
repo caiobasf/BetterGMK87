@@ -110,6 +110,8 @@ impl GmkApp {
             },
             |app, ui| {
                 app.about_sheet(ui);
+                ui.add_space(12.0);
+                app.privacy_sheet(ui);
                 if app.keyboard_ready() {
                     ui.add_space(12.0);
                     app.reset_sheet(ui);
@@ -427,6 +429,39 @@ impl GmkApp {
                         .spawn();
                 }
             });
+        });
+    }
+
+    fn privacy_sheet(&mut self, ui: &mut egui::Ui) {
+        sheet().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            theme::eyebrow(ui, t("Privacy"));
+            let mut on = self.settings.crash_reports;
+            if ui
+                .checkbox(&mut on, t("Keep a report when the app crashes"))
+                .changed()
+            {
+                self.settings.crash_reports = on;
+                crate::crash::set_enabled(on);
+                self.save_settings();
+            }
+            ui.label(
+                RichText::new(t(
+                    "It stays on this computer. The next time the app opens, it shows you the report and you decide whether to send it.",
+                ))
+                .small()
+                .color(theme::muted()),
+            );
+            ui.add_space(4.0);
+            if ui.button(t("Terms and privacy")).clicked() {
+                let file = match self.settings.language {
+                    crate::i18n::Language::Pt => "terms-pt.txt",
+                    _ => "terms-en.txt",
+                };
+                let _ = std::process::Command::new("explorer")
+                    .arg(format!("{REPOSITORY}/blob/main/installer/{file}"))
+                    .spawn();
+            }
         });
     }
 

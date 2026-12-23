@@ -135,14 +135,7 @@ impl GmkApp {
                 ))
                 .clicked()
             {
-                let url = format!(
-                    "{ISSUES}?title={}&body={}",
-                    encode(title.trim()),
-                    encode(&body)
-                );
-                if let Err(e) = std::process::Command::new("explorer").arg(&url).spawn() {
-                    tracing::warn!(error = %e, "could not open the browser");
-                }
+                open_issue(title.trim(), &body);
             }
             if ui.button(t("Copy text")).clicked() {
                 ui.ctx().copy_text(body.clone());
@@ -157,6 +150,14 @@ impl GmkApp {
                 let _ = std::process::Command::new("explorer").arg(&dir).spawn();
             }
         });
+    }
+}
+
+/// Opens the browser on a new issue, already filled in; the user is the one who submits it.
+pub fn open_issue(title: &str, body: &str) {
+    let url = format!("{ISSUES}?title={}&body={}", encode(title), encode(body));
+    if let Err(e) = std::process::Command::new("explorer").arg(&url).spawn() {
+        tracing::warn!(error = %e, "could not open the browser");
     }
 }
 

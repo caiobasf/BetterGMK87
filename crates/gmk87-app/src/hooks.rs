@@ -85,6 +85,15 @@ pub fn status(settings: &Value, exe: &Path) -> Status {
     }
 }
 
+/// Whether any of our hooks runs this very executable.
+pub fn calls(settings: &Value, exe: &Path) -> bool {
+    let exe = exe.display().to_string().replace('\\', "/").to_lowercase();
+    handlers(settings)
+        .filter(|h| is_ours(h))
+        .filter_map(|h| h.get("command").and_then(Value::as_str))
+        .any(|c| c.trim_start_matches('"').to_lowercase().starts_with(&exe))
+}
+
 fn handlers(settings: &Value) -> impl Iterator<Item = &Value> {
     settings
         .get("hooks")
@@ -254,6 +263,9 @@ mod tests {
             status(&s, Path::new(r"D:\other\BetterGMK87.exe")),
             Status::Outdated
         );
+
+        assert!(calls(&s, Path::new(r"c:\apps\GMK87\BetterGMK87.exe")));
+        assert!(!calls(&s, Path::new(r"D:\other\BetterGMK87.exe")));
 
         remove(&mut s);
         assert_eq!(status(&s, &exe()), Status::Missing);

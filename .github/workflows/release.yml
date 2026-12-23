@@ -32,11 +32,18 @@ jobs:
       - run: cargo test
       - run: cargo build --release -p gmk87-app -p gmk87-cli
 
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          choco upgrade innosetup --yes --no-progress
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer\BetterGMK87.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Collect files and checksums
         shell: pwsh
         run: |
           New-Item -ItemType Directory dist | Out-Null
-          Copy-Item target/release/BetterGMK87.exe, target/release/BetterGMK87-cli.exe dist/
+          Copy-Item target/release/BetterGMK87.exe, target/release/BetterGMK87-cli.exe, target/installer/BetterGMK87-setup.exe dist/
           Get-ChildItem dist/*.exe | ForEach-Object {
             "$((Get-FileHash $_ -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
           } | Set-Content dist/SHA256SUMS.txt
@@ -49,5 +56,5 @@ jobs:
           $tag = "${{ github.ref_name }}"
           $flags = @()
           if ($tag.Contains('-')) { $flags += '--prerelease' }
-          gh release create $tag dist/BetterGMK87.exe dist/BetterGMK87-cli.exe dist/SHA256SUMS.txt `
+          gh release create $tag dist/BetterGMK87-setup.exe dist/BetterGMK87.exe dist/BetterGMK87-cli.exe dist/SHA256SUMS.txt `
             --title "BetterGMK87 $tag" --generate-notes @flags

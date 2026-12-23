@@ -29,7 +29,29 @@ impl Tray {
     }
 }
 
-/// Shows the window (from any thread).
+/// A place in the main monitor, for the window to be maximized there.
+pub const MAIN_MONITOR: egui::Pos2 = egui::pos2(40.0, 40.0);
+
+/// The app was opened again while running: as on a fresh start, it fills the main monitor.
+pub fn start_window(ctx: &egui::Context) {
+    let filling = ctx.input(|i| {
+        let v = i.viewport();
+        // A maximized window starts at its monitor's corner, or a few pixels outside it.
+        v.maximized == Some(true) && v.outer_rect.is_some_and(|r| fills_main_monitor(r.min))
+    });
+    show_window(ctx);
+    if !filling {
+        ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(false));
+        ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(MAIN_MONITOR));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
+    }
+}
+
+fn fills_main_monitor(corner: egui::Pos2) -> bool {
+    corner.x.abs() < 20.0 && corner.y.abs() < 20.0
+}
+
+/// Shows the window as it was left (from any thread).
 pub fn show_window(ctx: &egui::Context) {
     ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
     ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
@@ -92,4 +114,16 @@ pub fn create(
         exit,
         language: i18n::current(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_main_monitor_is_at_the_origin() {
+        assert!(fills_main_monitor(egui::pos2(-8.0, -8.0)));
+        assert!(!fills_main_monitor(egui::pos2(-1928.0, -8.0)));
+        assert!(!fills_main_monitor(egui::pos2(0.0, 1072.0)));
+    }
 }

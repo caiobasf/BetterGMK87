@@ -17,6 +17,7 @@ mod clock_face;
 mod clock_live;
 mod clocks_page;
 mod computer;
+mod crash;
 mod editor;
 mod effects;
 mod extras_page;
@@ -27,6 +28,7 @@ mod firmware_versions;
 mod font;
 mod games_page;
 mod gmblock;
+mod goodbye;
 mod gradient;
 mod hooks;
 mod hooks_page;
@@ -57,6 +59,7 @@ mod shortcuts;
 mod slot;
 mod sound;
 mod spectrum;
+mod splash;
 mod status;
 mod statusline;
 mod theme;
@@ -126,6 +129,16 @@ fn main() -> eframe::Result {
                 }
             });
         }
+        // For the installer: the answer given there, and the cleanup before the files go away.
+        Some("crash-reports") => {
+            args.next();
+            std::process::exit(set_crash_reports(args.next().as_deref()));
+        }
+        Some("uninstall") => std::process::exit(forget_this_app()),
+        Some("goodbye") => {
+            args.next();
+            std::process::exit(goodbye::run(args.next().as_deref(), window_icon()));
+        }
         Some("statusline") => {
             args.next();
             let code = match args.next() {
@@ -188,7 +201,7 @@ fn main() -> eframe::Result {
             }
             Message::Show => {
                 if let Some(ctx) = ctx_slot.get() {
-                    tray::show_window(ctx);
+                    tray::start_window(ctx);
                 }
             }
             Message::Usage { usage } => {
@@ -218,7 +231,11 @@ fn main() -> eframe::Result {
     };
     tracing::info!(simulated, background, owns_pipe, "opening the app");
 
+    if !simulated {
+        ipc::mark_running();
+    }
     let settings = AppSettings::load();
+    crash::watch(settings.crash_reports);
     let notify_slot = ctx_slot.clone();
     let worker = worker::spawn(simulated, absent, &settings, move || {
         if let Some(ctx) = notify_slot.get() {
@@ -254,6 +271,9 @@ fn main() -> eframe::Result {
             })
             .with_inner_size([1240.0, 880.0])
             .with_min_inner_size([940.0, 620.0])
+            // Always fills the main monitor, the one Windows puts at (0, 0).
+            .with_position(tray::MAIN_MONITOR)
+            .with_maximized(true)
             .with_drag_and_drop(true)
             // The title bar is drawn by the app.
             .with_decorations(false)
@@ -291,6 +311,58 @@ fn main() -> eframe::Result {
         tracing::error!(error = %e, "the window did not open");
     }
     result
+}
+
+/// `crash-reports on|off`. The app must be closed, or it writes its own copy of the settings back.
+fn set_crash_reports(choice: Option<&str>) -> i32 {
+    let on = match choice {
+        Some("on") => true,
+        Some("off") => false,
+        _ => {
+            eprintln!("usage: BetterGMK87 crash-reports <on|off>");
+            return 1;
+        }
+    };
+    if let Err(e) = gmk87_proto::data_dir::migrate() {
+        eprintln!("warning: still using the old data folder: {e}");
+    }
+    let mut settings = AppSettings::load();
+    settings.crash_reports = on;
+    crash::set_enabled(on);
+    match settings.save() {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("error: {e}");
+            1
+        }
+    }
+}
+
+/// `uninstall`: takes out of Claude Code's settings the commands that call this copy of the app,
+/// which would fail once it is gone. Another copy's stay.
+fn forget_this_app() -> i32 {
+    let result = (|| -> std::io::Result<()> {
+        let exe = std::env::current_exe()?;
+        let Some(path) = hooks::settings_path() else {
+            return Ok(());
+        };
+        let mut settings = hooks::read(&path)?;
+        if hooks::calls(&settings, &exe) {
+            hooks::remove(&mut settings);
+            hooks::write(&path, &settings)?;
+        }
+        if statusline::file_status(&exe)? == statusline::Status::Installed {
+            statusline::remove_file()?;
+        }
+        Ok(())
+    })();
+    match result {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("error: {e}");
+            1
+        }
+    }
 }
 
 /// Called by the hooks. Never blocks Claude Code: exits 0 even when the app is unreachable.

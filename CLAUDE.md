@@ -101,7 +101,12 @@ ignored. `backup/` stays out too: it has the keyboard's state and pairing keys.
   (`theme::news_dot`) marks Settings and the Updates tab while an app or firmware update is pending;
   the release found is kept in `settings.pending_app_release`.
   `assets/changelog/*.jpg` are screenshots of the app: retake them if the look changes.
-  Visuals are in `theme.rs`; the keyboard is drawn in `board.rs`.
+  Visuals are in `theme.rs`; the keyboard is drawn in `board.rs`. `splash.rs` is the opening screen (not
+  shown with `--background`). The window always starts maximized on the main monitor (user decision,
+  2026-12-23; `tray::start_window` when it is opened again); the tray icon shows it as it was left.
+  Crash reports (`crash.rs`, user decision, 2026-12-23): no server, no contact asked, off until the user
+  agrees (`settings.crash_reports`). A panic writes `crashes/last.txt`, and the next start shows it and
+  offers to open it as a GitHub issue.
   Lights and keys: `keyboard_settings.rs` stores the choices, the worker (`drive_keyboard`) sends
   only what changed and reapplies on reconnect. `effects.rs` shows the colors of
   `assets/lights/effects.png`, taken from the firmware by the simulator. `keycodes.rs` has the
@@ -168,6 +173,13 @@ ignored. `backup/` stays out too: it has the keyboard's state and pairing keys.
 
 Many identifiers in the crates were renamed from Portuguese to English on 2026-12-19; if a file,
 flag or function named here is not found, grep for the English equivalent.
+
+Installer (`installer/BetterGMK87.iss`, Inno Setup 6, per user): shows `terms-en.txt`/`terms-pt.txt`
+(UTF-8 with BOM) and asks about crash reports in an unticked box. It calls `BetterGMK87.exe crash-reports
+on|off` after installing and `BetterGMK87.exe uninstall` (removes that copy's hooks) before uninstalling.
+The last screen of the uninstaller is `goodbye.rs`, run from a copy in the temporary folder.
+It never closes the app: `ipc::mark_running` holds the `AppMutex`. Changed what the app stores, reads or
+sends? Update both terms files.
 
 Icon: `assets/icon/make_icon.py` generates `.ico`/`.png`; the `build.rs` of the app and the CLI
 embed icon and metadata with `winresource` (needs the Windows SDK's `rc.exe`). The C runtime is
