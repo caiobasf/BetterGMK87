@@ -3,10 +3,11 @@
 ; This file and the terms are UTF-8 with BOM, which the accents need.
 
 #define Exe "..\target\release\BetterGMK87.exe"
+#define AppGuid "{BB231C51-7126-4658-9C6A-560BAB6DC0BF}"
 #define Repository "https://github.com/caiobasf/BetterGMK87"
 
 [Setup]
-AppId={{BB231C51-7126-4658-9C6A-560BAB6DC0BF}
+AppId={{#AppGuid}
 AppName=BetterGMK87
 AppVersion={#GetStringFileInfo(Exe, "ProductVersion")}
 AppPublisher=BetterGMK87
@@ -25,7 +26,8 @@ MinVersion=10.0
 ; Asks the user to close the app and never closes it: it may be flashing the keyboard.
 AppMutex=BetterGMK87-running
 CloseApplications=no
-ShowLanguageDialog=yes
+; The language is picked in the app's own screen.
+ShowLanguageDialog=no
 WizardStyle=modern
 WizardSmallImageFile=..\assets\icon\BetterGMK87.png
 SetupIconFile=..\assets\icon\BetterGMK87.ico
@@ -44,6 +46,8 @@ en.WizardLicense=Terms of use and privacy
 pt.WizardLicense=Termos de uso e privacidade
 
 [CustomMessages]
+en.Preparing=Getting ready…
+pt.Preparing=Preparando…
 en.CrashTitle=Crash reports
 pt.CrashTitle=Relatórios de falha
 en.CrashNote=Optional: the app works the same either way.
@@ -88,6 +92,80 @@ var
 begin
   Result := LoadStringFromFile(ExpandConstant('{userappdata}\BetterGMK87\settings.json'), Settings)
     and (Pos('"crash_reports": true', String(Settings)) > 0);
+end;
+
+{ On screen while the antivirus checks the app, which takes seconds the first time it runs. }
+function ShowPreparing: TSetupForm;
+var
+  Stripes: array of Integer;
+  Stripe: TPanel;
+  Text: TNewStaticText;
+  I: Integer;
+begin
+#if Ver >= 0x06060000
+  Result := CreateCustomForm(ScaleX(360), ScaleY(130), False, False);
+#else
+  Result := CreateCustomForm;
+  Result.ClientWidth := ScaleX(360);
+  Result.ClientHeight := ScaleY(130);
+#endif
+  Result.BorderStyle := bsNone;
+  Result.Position := poScreenCenter;
+  Result.Color := $100F0F;
+  { theme::STRIPES, as BGR. }
+  Stripes := [$47BB62, $27B8FD, $1F82F6, $3E3AE0, $973D96, $DC9D00];
+  for I := 0 to 5 do
+  begin
+    Stripe := TPanel.Create(Result);
+    Stripe.Parent := Result;
+    Stripe.BevelOuter := bvNone;
+    Stripe.ParentBackground := False;
+    Stripe.Color := Stripes[I];
+    Stripe.SetBounds(0, ScaleY(18 + I * 6), Result.ClientWidth, ScaleY(6));
+  end;
+  Text := TNewStaticText.Create(Result);
+  Text.Parent := Result;
+  Text.Font.Size := 14;
+  Text.Font.Color := $F0FFFF;
+  Text.Color := Result.Color;
+  Text.Caption := CustomMessage('Preparing');
+  Text.Left := ScaleX(24);
+  Text.Top := ScaleY(76);
+  Result.Show;
+  Result.Refresh;
+end;
+
+{ The window people see is the app's (setup_screen.rs), which runs this same installer silently with
+  the answers. The wizard below only shows if that window cannot open. }
+function InitializeSetup: Boolean;
+var
+  Params, Dir: String;
+  Code: Integer;
+  Preparing: TSetupForm;
+begin
+  Result := True;
+  if WizardSilent then
+    Exit;
+  try
+    Preparing := ShowPreparing;
+    try
+      ExtractTemporaryFile('BetterGMK87.exe');
+      { Without arguments it only ends: this is the slow first run. }
+      Exec(ExpandConstant('{tmp}\BetterGMK87.exe'), 'setup-screen', '', SW_HIDE, ewWaitUntilTerminated, Code);
+    finally
+      Preparing.Free;
+    end;
+    Params := 'setup-screen --setup "' + ExpandConstant('{srcexe}') + '" --lang ' + ActiveLanguage;
+    if RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#AppGuid}_is1',
+      'InstallLocation', Dir) and (Dir <> '') then
+      Params := Params + ' --dir "' + RemoveBackslashUnlessRoot(Dir) + '"';
+    if FileExists(ExpandConstant('{autodesktop}\BetterGMK87.lnk')) then
+      Params := Params + ' --desktop';
+    Result := not Exec(ExpandConstant('{tmp}\BetterGMK87.exe'), Params, '', SW_SHOW,
+      ewWaitUntilTerminated, Code) or (Code <> 0);
+  except
+    Log(GetExceptionMessage);
+  end;
 end;
 
 procedure InitializeWizard;

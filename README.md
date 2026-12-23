@@ -113,7 +113,7 @@ that **you** provide and applies the project patches to it.
 
 Download one of these from the [releases page](https://github.com/caiobasf/BetterGMK87/releases/latest):
 
-- `BetterGMK87-setup.exe`, the installer (from version 0.3.0 on). It shows the
+- `BetterGMK87-setup.exe`, the installer (from version 0.3.0 on), a single screen with the look of the app. It shows the
   [terms](installer/terms-en.txt), asks about [crash reports](#crash-reports-and-privacy), and adds the
   Start menu shortcut and an uninstaller, which ends with a goodbye screen. It installs for your user only, without administrator rights.
 - `BetterGMK87.exe`, the portable version: just open it.

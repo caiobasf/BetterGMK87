@@ -2337,26 +2337,8 @@ impl GmkApp {
         if shown < 0.01 {
             return;
         }
-        let textures = self.scene.keyboards.get_or_insert_with(|| {
-            let load = |name: &str, png: &[u8]| {
-                // Embedded in the program, so it always decodes.
-                let img = image::load_from_memory(png).map(|i| i.thumbnail(1240, 1240).to_rgba8());
-                let img = img.unwrap_or_else(|_| image::RgbaImage::new(1, 1));
-                let size = [img.width() as usize, img.height() as usize];
-                let img = egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw());
-                ctx.load_texture(name, img, egui::TextureOptions::LINEAR)
-            };
-            [
-                load(
-                    "header-black",
-                    include_bytes!("../../../assets/board/keyboard-black.png"),
-                ),
-                load(
-                    "header-white",
-                    include_bytes!("../../../assets/board/keyboard-white.png"),
-                ),
-            ]
-        });
+        let keyboards = &mut self.scene.keyboards;
+        let textures = keyboards.get_or_insert_with(|| keyboard_pictures(&ctx));
         let width = 620.0;
         let size = Vec2::new(width, width * 833.0 / 2016.0);
         let center = egui::pos2(
@@ -2391,6 +2373,28 @@ impl GmkApp {
         let at = card.center() - galley.size() / 2.0;
         p.with_clip_rect(card).galley(at, galley, theme::text());
     }
+}
+
+/// The black and the white keyboard, seen from above.
+pub fn keyboard_pictures(ctx: &egui::Context) -> [egui::TextureHandle; 2] {
+    let load = |name: &str, png: &[u8]| {
+        // Embedded in the program, so it always decodes.
+        let img = image::load_from_memory(png).map(|i| i.thumbnail(1240, 1240).to_rgba8());
+        let img = img.unwrap_or_else(|_| image::RgbaImage::new(1, 1));
+        let size = [img.width() as usize, img.height() as usize];
+        let img = egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw());
+        ctx.load_texture(name, img, egui::TextureOptions::LINEAR)
+    };
+    [
+        load(
+            "header-black",
+            include_bytes!("../../../assets/board/keyboard-black.png"),
+        ),
+        load(
+            "header-white",
+            include_bytes!("../../../assets/board/keyboard-white.png"),
+        ),
+    ]
 }
 
 /// Small caps over a group of the sidebar; hidden while it is folded.

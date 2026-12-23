@@ -174,7 +174,10 @@ ignored. `backup/` stays out too: it has the keyboard's state and pairing keys.
 Many identifiers in the crates were renamed from Portuguese to English on 2026-12-19; if a file,
 flag or function named here is not found, grep for the English equivalent.
 
-Installer (`installer/BetterGMK87.iss`, Inno Setup 6, per user): shows `terms-en.txt`/`terms-pt.txt`
+Installer (`installer/BetterGMK87.iss`, Inno Setup 6, per user): the window is ours (`setup_screen.rs`, user
+request, 2026-12-23). Inno extracts the app, runs `BetterGMK87.exe setup-screen`, and that window runs the same
+installer again with `/VERYSILENT` and saves the answers. If it cannot open, Inno's own wizard shows
+`terms-en.txt`/`terms-pt.txt`
 (UTF-8 with BOM) and asks about crash reports in an unticked box. It calls `BetterGMK87.exe crash-reports
 on|off` after installing and `BetterGMK87.exe uninstall` (removes that copy's hooks) before uninstalling.
 The last screen of the uninstaller is `goodbye.rs`, run from a copy in the temporary folder.

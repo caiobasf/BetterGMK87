@@ -129,10 +129,10 @@ mod tests {
             for start in ["t(", "tr!("] {
                 let mut rest = src.as_str();
                 while let Some(i) = rest.find(start) {
-                    // Only the `t` function, not something that ends in t (`set(`, `print(`).
+                    // Not something that ends the same (`set(`, `print(`, `include_str!(`).
                     let before = rest[..i].chars().last();
                     rest = &rest[i + start.len()..];
-                    if start == "t(" && before.is_some_and(|c| c.is_alphanumeric() || c == '_') {
+                    if before.is_some_and(|c| c.is_alphanumeric() || c == '_') {
                         continue;
                     }
                     // The text may be on the next line (rustfmt wraps long calls).

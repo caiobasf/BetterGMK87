@@ -16,28 +16,7 @@ pub fn run(language: Option<&str>, icon: Option<egui::IconData>) -> i32 {
     };
     i18n::set(language);
     let look = AppSettings::load().appearance;
-    let mut viewport = egui::ViewportBuilder::default()
-        .with_title("BetterGMK87")
-        .with_inner_size(SIZE)
-        .with_resizable(false)
-        .with_decorations(false);
-    if let Some(icon) = icon {
-        viewport = viewport.with_icon(icon);
-    }
-    let options = eframe::NativeOptions {
-        viewport,
-        centered: true,
-        ..Default::default()
-    };
-    let result = eframe::run_native(
-        "BetterGMK87",
-        options,
-        Box::new(move |cc| {
-            theme::apply(&cc.egui_ctx, look);
-            Ok(Box::new(Goodbye { look, at: 0.0 }))
-        }),
-    );
-    i32::from(result.is_err())
+    crate::setup_screen::open_window(SIZE, look, icon, Goodbye { look, at: 0.0 })
 }
 
 struct Goodbye {

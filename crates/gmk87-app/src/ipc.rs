@@ -85,11 +85,47 @@ pub fn send(message: &Message, wait: Duration) -> io::Result<bool> {
     }
 }
 
+/// Under `GMK87_PIPE`, a name of its own: a test app does not hold back the installer.
+#[cfg(windows)]
+fn running_name() -> Vec<u16> {
+    let name = match std::env::var("GMK87_PIPE") {
+        Ok(test) => format!("{test}-running"),
+        Err(_) => "BetterGMK87-running".into(),
+    };
+    name.encode_utf16().chain(Some(0)).collect()
+}
+
+/// Whether the app is running, also a version from before the mutex (up to 0.2.0).
+#[cfg(windows)]
+pub fn app_is_open() -> bool {
+    const SYNCHRONIZE: u32 = 0x0010_0000;
+    let name = running_name();
+    // SAFETY: the name is zero-terminated, and the handle is closed right away.
+    let marked = unsafe {
+        let handle =
+            windows_sys::Win32::System::Threading::OpenMutexW(SYNCHRONIZE, 0, name.as_ptr());
+        !handle.is_null() && {
+            windows_sys::Win32::Foundation::CloseHandle(handle);
+            true
+        }
+    };
+    let listening = || match std::fs::OpenOptions::new().write(true).open(pipe_name()) {
+        Ok(_) => true,
+        Err(e) => e.raw_os_error() == Some(231),
+    };
+    marked || listening() || old_version_running()
+}
+
+#[cfg(not(windows))]
+pub fn app_is_open() -> bool {
+    false
+}
+
 /// The installer and the uninstaller wait while this mutex exists (`AppMutex` in
 /// `installer/BetterGMK87.iss`): closing the app by force could interrupt a firmware flash.
 #[cfg(windows)]
 pub fn mark_running() {
-    let name: Vec<u16> = "BetterGMK87-running\0".encode_utf16().collect();
+    let name = running_name();
     // SAFETY: the name is zero-terminated. The handle is left open on purpose: Windows closes it
     // with the process.
     let handle = unsafe {

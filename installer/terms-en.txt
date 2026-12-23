@@ -17,7 +17,7 @@ Some functions read the keys you press (keyboard test, typing test, minigame), t
 
 4. CRASH REPORTS (OPTIONAL)
 
-If you agree on the next page, the program writes a report when it crashes. The report has:
+If you agree during the installation or in the settings, the program writes a report when it crashes. The report has:
 
 - the program's version;
 - the operating system and the processor type;

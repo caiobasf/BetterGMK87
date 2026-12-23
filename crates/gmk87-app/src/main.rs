@@ -55,6 +55,7 @@ mod screens;
 mod screens_page;
 mod sent;
 mod settings_page;
+mod setup_screen;
 mod shortcuts;
 mod slot;
 mod sound;
@@ -135,6 +136,10 @@ fn main() -> eframe::Result {
             std::process::exit(set_crash_reports(args.next().as_deref()));
         }
         Some("uninstall") => std::process::exit(forget_this_app()),
+        Some("setup-screen") => {
+            args.next();
+            std::process::exit(setup_screen::run(args, window_icon()));
+        }
         Some("goodbye") => {
             args.next();
             std::process::exit(goodbye::run(args.next().as_deref(), window_icon()));

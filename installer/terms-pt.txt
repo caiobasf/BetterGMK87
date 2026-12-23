@@ -17,7 +17,7 @@ Algumas funções leem as teclas apertadas (teste de teclado, teste de digitaç�
 
 4. RELATÓRIOS DE FALHA (OPCIONAL)
 
-Se você concordar na próxima página, o programa grava um relatório quando trava. O relatório contém:
+Se você concordar na instalação ou nas configurações, o programa grava um relatório quando trava. O relatório contém:
 
 - a versão do programa;
 - o sistema operacional e o tipo de processador;

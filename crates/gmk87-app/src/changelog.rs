@@ -55,6 +55,7 @@ enum Media {
     Clocks,
     Icons,
     Splash,
+    Installer,
 }
 
 struct Entry {
@@ -71,7 +72,20 @@ struct Entry {
 }
 
 /// Newest to oldest; the texts are keys of the i18n tables.
-const ENTRIES: [Entry; 7] = [
+const ENTRIES: [Entry; 8] = [
+    Entry {
+        version: "0.3.2",
+        title: "An installer with our colors",
+        date: (2026, 12, 23),
+        channel: Channel::Stable,
+        media: Media::Installer,
+        summary: "The installer is now a single screen, with the look of the app.",
+        changes: &[
+            "One button installs or updates. The terms, the shortcut and the folder are on the same screen.",
+            "If the app is open, the installer waits for you to close it and continues by itself.",
+        ],
+        tags: &[Tag::Improvement],
+    },
     Entry {
         version: "0.3.0",
         title: "A proper start",
@@ -202,6 +216,7 @@ pub struct View {
     /// None chosen: every tag shows.
     tags: Vec<Tag>,
     looks: Option<[egui::TextureHandle; 2]>,
+    keyboards: Option<[egui::TextureHandle; 2]>,
     clocks: Vec<egui::TextureHandle>,
 }
 
@@ -213,6 +228,7 @@ impl Default for View {
             beta: true,
             tags: Vec::new(),
             looks: None,
+            keyboards: None,
             clocks: Vec::new(),
         }
     }
@@ -400,6 +416,12 @@ impl View {
                 clocks(ui, rect, &self.clocks, now);
             }
             Media::Icons => icons(ui, rect, now),
+            Media::Installer => {
+                let keyboards = &mut self.keyboards;
+                let keyboards = keyboards.get_or_insert_with(|| crate::app::keyboard_pictures(&ctx));
+                let keyboard = &keyboards[usize::from(theme::is_light())];
+                crate::setup_screen::hero(ui, rect, keyboard, now % 5.0 / 1.1);
+            }
             Media::Splash => crate::splash::paint(ui.painter(), rect, now % 4.0),
             _ => scene(ui, rect, media, now),
         }
