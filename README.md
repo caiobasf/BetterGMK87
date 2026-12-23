@@ -5,21 +5,47 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fcaiobasf%2FBetterGMK87%2Fmain%2FCargo.toml&query=%24.workspace.package.version&label=version&color=blue">
-  <a href="LICENSE"><img alt="license MIT" src="https://img.shields.io/badge/license-MIT-green"></a>
-  <a href="https://github.com/caiobasf/BetterGMK87/commits/main"><img alt="last commit" src="https://img.shields.io/github/last-commit/caiobasf/BetterGMK87?label=last%20commit"></a>
-  <a href="CONTRIBUTING.md"><img alt="contributions welcome" src="https://img.shields.io/badge/contributions-welcome-brightgreen"></a>
+  <b>The lights, keys and screen of your Zuoya GMK87, your way.</b><br>
+  A free, open-source Windows app that takes the place of the manufacturer's software.
 </p>
 
 <p align="center">
-  <img alt="Rust" src="https://img.shields.io/badge/Rust-stable-orange?logo=rust">
-  <img alt="platform Windows" src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6">
-  <img alt="LANG" src="https://img.shields.io/badge/LANG-EN%20%7C%20PT%20%7C%20中文-blueviolet">
+  <a href="https://github.com/caiobasf/BetterGMK87/releases/latest/download/BetterGMK87-setup.exe"><img alt="Download the installer for Windows" src="assets/download.svg" width="340"></a>
 </p>
 
-An independent, open-source Windows app for the **Zuoya GMK87** keyboard: RGB lighting, key remapping,
-macros and a 240×135 TFT screen that does a lot more than show two GIFs. It is a single `.exe`
-(written in Rust), with an installer or portable, that replaces the manufacturer's software.
+<p align="center">
+  <a href="https://caiobasf.github.io/BetterGMK87/"><b>Website</b></a> ·
+  <a href="https://github.com/caiobasf/BetterGMK87/releases/latest/download/BetterGMK87.exe">Portable version</a> ·
+  <a href="https://github.com/caiobasf/BetterGMK87/releases">All versions</a> ·
+  <a href="https://github.com/caiobasf/BetterGMK87/issues/new/choose">Report a problem</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/caiobasf/BetterGMK87/releases/latest"><img alt="latest version" src="https://img.shields.io/github/v/release/caiobasf/BetterGMK87?label=version&color=009ddc"></a>
+  <a href="https://github.com/caiobasf/BetterGMK87/releases"><img alt="downloads" src="https://img.shields.io/github/downloads/caiobasf/BetterGMK87/total?label=downloads&color=62bb47"></a>
+  <a href="https://github.com/caiobasf/BetterGMK87/actions/workflows/ci.yml"><img alt="tests" src="https://img.shields.io/github/actions/workflow/status/caiobasf/BetterGMK87/ci.yml?branch=main&label=tests"></a>
+  <a href="https://caiobasf.github.io/BetterGMK87/"><img alt="website" src="https://img.shields.io/website?url=https%3A%2F%2Fcaiobasf.github.io%2FBetterGMK87%2F&label=website"></a>
+  <a href="https://github.com/caiobasf/BetterGMK87/commits/main"><img alt="last commit" src="https://img.shields.io/github/last-commit/caiobasf/BetterGMK87?label=last%20commit&color=963d97"></a>
+</p>
+
+<p align="center">
+  <img alt="Windows 10 and 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6">
+  <img alt="Rust" src="https://img.shields.io/badge/Rust-stable-f6821f?logo=rust">
+  <img alt="languages" src="https://img.shields.io/badge/languages-EN%20%7C%20PT%20%7C%20中文-e03a3e">
+  <a href="LICENSE"><img alt="license MIT" src="https://img.shields.io/badge/license-MIT-62bb47"></a>
+  <a href="CONTRIBUTING.md"><img alt="contributions welcome" src="https://img.shields.io/badge/contributions-welcome-fdb827"></a>
+</p>
+
+## In short
+
+- **Lights:** effects in layers, gradients with your colors, key by key, or following the computer's sound.
+- **Keys:** remap any key and the knob, 16 text macros, and profiles.
+- **Screen:** as many GIFs and photos as fit in 90 frames, clocks, the song playing on Spotify and the
+  status of Claude Code. Switching takes about 0.1 s.
+- **Safe to try:** it works with the stock firmware, and has a simulated keyboard (`--sim`). Some
+  features need the optional [modified firmware](#modified-firmware).
+
+See it working on the [website](https://caiobasf.github.io/BetterGMK87/).
 
 This repository holds two separate things. Please read [Software vs. firmware](#software-vs-firmware)
 before flashing anything.
@@ -121,7 +147,7 @@ Download one of these from the [releases page](https://github.com/caiobasf/Bette
 Or build it yourself:
 
 ```
-git clone <this repository>
+git clone https://github.com/caiobasf/BetterGMK87.git
 cd BetterGMK87
 cargo build --release
 ```
@@ -299,7 +325,7 @@ crates/gmk87-app     the desktop app (egui): a single worker thread talks to the
 firmware/            the modified firmware: patches, flasher, simulator, version list
 installer/           the installer script (Inno Setup) and the terms it shows
 assets/              icons and test images
-site/                the project web page (GitHub Pages)
+site/                the project website, https://caiobasf.github.io/BetterGMK87/
 ```
 
 ## Development

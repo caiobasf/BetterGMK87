@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="340" height="72" viewBox="0 0 340 72" role="img" aria-label="Download for Windows">
+  <clipPath id="shape"><rect x="1" y="1" width="338" height="70" rx="16"/></clipPath>
+  <g clip-path="url(#shape)">
+    <rect width="340" height="72" fill="#1b1b1d"/>
+    <rect y="60" width="340" height="2" fill="#62bb47"/>
+    <rect y="62" width="340" height="2" fill="#fdb827"/>
+    <rect y="64" width="340" height="2" fill="#f6821f"/>
+    <rect y="66" width="340" height="2" fill="#e03a3e"/>
+    <rect y="68" width="340" height="2" fill="#963d97"/>
+    <rect y="70" width="340" height="2" fill="#009ddc"/>
+  </g>
+  <rect x="1" y="1" width="338" height="70" rx="16" fill="none" stroke="#45454b" stroke-width="1.5"/>
+  <path d="M46 18v18m-8-8 8 8 8-8M35 43h22" fill="none" stroke="#fffff0" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="76" y="38" fill="#fffff0" font-family="Montserrat, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="21" font-weight="600">Download for Windows</text>
+</svg>
