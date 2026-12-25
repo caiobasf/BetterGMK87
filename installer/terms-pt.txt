@@ -36,7 +36,7 @@ O programa não pede seu nome, e-mail ou telefone. Se você enviar um relatório
 
 6. ACESSO À INTERNET
 
-Uma vez por dia o programa pergunta ao GitHub qual é a versão mais recente. Como qualquer site, o GitHub recebe seu endereço IP. Você pode desligar isso em Configurações > Atualizações. O GitHub trata os dados conforme a própria política de privacidade.
+Uma vez por dia o programa pergunta ao GitHub qual é a versão mais recente. Como qualquer site, o GitHub recebe seu endereço IP. Você pode desligar isso em Configurações > Geral. O GitHub trata os dados conforme a própria política de privacidade.
 
 7. SUAS ESCOLHAS
 

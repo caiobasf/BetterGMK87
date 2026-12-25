@@ -118,8 +118,9 @@ pub enum ScreenTab {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingsTab {
+    /// The app itself: appearance, version, privacy.
     General,
-    Interface,
+    /// The keyboard: details, firmware, lights, back to factory.
     Updates,
     Changelog,
 }
@@ -139,10 +140,11 @@ fn route(name: &str) -> Option<Route> {
         "hooks" | "claude" | "claude code" => (Page::Hooks, None, None),
         "shortcuts" => (Page::Screens, Some(ScreenTab::List), None),
         "extras" | "test" | "typing" | "minigames" => (Page::Extras, None, None),
-        "updates" | "firmware" => (Page::Settings, None, Some(SettingsTab::Updates)),
+        "updates" | "firmware" | "keyboard" | "device" => {
+            (Page::Settings, None, Some(SettingsTab::Updates))
+        }
         "changelog" => (Page::Settings, None, Some(SettingsTab::Changelog)),
-        "app" | "theme" | "interface" => (Page::Settings, None, Some(SettingsTab::Interface)),
-        "keyboard" | "device" | "general" | "about" => {
+        "app" | "theme" | "interface" | "general" | "about" => {
             (Page::Settings, None, Some(SettingsTab::General))
         }
         "settings" => (Page::Settings, None, None),
@@ -230,7 +232,10 @@ pub struct GmkApp {
     /// Last version check and the previous frame's page (to act when entering one).
     pub updates_checked: Option<chrono::DateTime<chrono::Local>>,
     last_page: Option<(Page, SettingsTab)>,
-    pub reset_confirm: bool,
+    /// Going back to factory, waiting for confirmation.
+    pub reset_confirm: Option<crate::factory_reset::Way>,
+    /// The factory firmware starts when the keyboard is turned off and on.
+    pub factory_replug: bool,
     /// "I understand" ticked in the factory settings dialog.
     pub reset_ack: bool,
     /// The overall brightness is still being dragged.
@@ -379,7 +384,8 @@ impl GmkApp {
             profile_note: None,
             updates_checked: None,
             last_page: None,
-            reset_confirm: false,
+            reset_confirm: None,
+            factory_replug: false,
             reset_ack: false,
             global_light_unsaved: false,
             changelog: Default::default(),
@@ -670,6 +676,9 @@ impl GmkApp {
                         // A different firmware may have booted: the banks are read again.
                         self.banks = None;
                     }
+                    if conn == Conn::Connected {
+                        self.factory_replug = false;
+                    }
                     self.conn = conn;
                 }
                 Event::State(state) => {
@@ -765,6 +774,21 @@ impl GmkApp {
                         });
                     }
                 }
+                Event::FactoryReset(way) => {
+                    use crate::factory_reset::Way;
+                    self.busy = None;
+                    self.banks = None;
+                    self.factory_replug = way == Way::RollBack;
+                    self.reset_keyboard();
+                    let text = match way {
+                        Way::RollBack => t("Settings erased. Turn the keyboard off and on to finish."),
+                        _ => t("The keyboard is back to factory."),
+                    };
+                    self.message = Some(Message {
+                        ok: true,
+                        text: text.into(),
+                    });
+                }
                 Event::Failed(text) => {
                     self.busy = None;
                     self.message = Some(Message { ok: false, text });
@@ -843,13 +867,16 @@ impl GmkApp {
     }
 
     fn update_available(&self) -> bool {
+        self.firmware_update_available() || self.app_update_offer().is_some()
+    }
+
+    fn firmware_update_available(&self) -> bool {
         let latest = &crate::firmware_versions::HISTORY[0];
-        let firmware = match self.conn {
+        match self.conn {
             Conn::Connected => true,
             Conn::Project { .. } => !self.is_running(latest),
             _ => false,
-        };
-        firmware || self.app_update_offer().is_some()
+        }
     }
 
     /// On entering a page: the updates tab checks the versions; Settings reads the devices.
@@ -862,9 +889,9 @@ impl GmkApp {
         match now {
             (Page::Settings, SettingsTab::Updates) => {
                 self.check_updates();
-                self.check_app_update(ctx, false);
+                self.worker.send(Request::ListDevices);
             }
-            (Page::Settings, SettingsTab::General) => self.worker.send(Request::ListDevices),
+            (Page::Settings, SettingsTab::General) => self.check_app_update(ctx, false),
             _ => {}
         }
     }
@@ -1479,9 +1506,11 @@ impl GmkApp {
 
     /// The page's tabs, in the top toolbar.
     fn page_tabs(&mut self, ui: &mut egui::Ui) {
-        let news = self
-            .update_available()
-            .then(|| (SettingsTab::Updates, t("Update available")));
+        let news = [
+            (SettingsTab::General, self.app_update_offer().is_some()),
+            (SettingsTab::Updates, self.firmware_update_available()),
+        ]
+        .map(|(tab, new)| new.then(|| (tab, t("Update available"))));
         match self.page {
             Page::Lights => {
                 theme::tabs(
@@ -1531,11 +1560,10 @@ impl GmkApp {
                 &mut self.settings_tab,
                 &[
                     (SettingsTab::General, t("General")),
-                    (SettingsTab::Interface, t("Interface")),
                     (SettingsTab::Updates, t("Updates")),
                     (SettingsTab::Changelog, t("Changelog")),
                 ],
-                news,
+                &news,
             ),
             Page::Extras => theme::tabs(
                 ui,
@@ -2210,7 +2238,6 @@ impl GmkApp {
                 Page::Help => self.help_page(ui),
                 Page::Settings => match self.settings_tab {
                     SettingsTab::General => self.settings_general(ui),
-                    SettingsTab::Interface => self.settings_interface(ui),
                     SettingsTab::Updates => self.updates_page(ui),
                     SettingsTab::Changelog => {}
                 },
@@ -2573,6 +2600,8 @@ mod tests {
         let tab = |n| route(n).and_then(|r| r.2);
         assert_eq!(tab("updates"), Some(SettingsTab::Updates));
         assert_eq!(tab("changelog"), Some(SettingsTab::Changelog));
+        assert_eq!(tab("interface"), Some(SettingsTab::General));
+        assert_eq!(tab("keyboard"), Some(SettingsTab::Updates));
         assert_eq!(page("does not exist"), None);
     }
 }

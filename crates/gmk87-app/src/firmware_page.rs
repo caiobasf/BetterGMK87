@@ -1,4 +1,5 @@
-//! Updates tab of the settings: versions on the keyboard and latest, update or install wizard.
+//! Updates tab of the settings, all about the keyboard: details, firmware versions, update or
+//! install wizard, lights, backups and the way back to factory.
 
 use eframe::egui::{self, RichText};
 
@@ -8,6 +9,7 @@ use crate::app::{green, orange, red, GmkApp, Message};
 use crate::firmware_backup::{self, Backup};
 use crate::firmware_versions::{self, Version, HISTORY};
 use crate::i18n::{t, t_dyn};
+use crate::settings_page::{sheet, SHEET_GAP};
 use crate::theme;
 use crate::tr;
 use crate::worker::{Conn, Request};
@@ -40,13 +42,16 @@ impl GmkApp {
             _ => (false, false),
         };
         if !ab {
-            self.install_wizard(ui);
+            sheet().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                self.install_wizard(ui);
+            });
             return;
         }
-        theme::eyebrow(ui, t("Update the firmware"));
-        ui.add_space(2.0);
-        theme::card().show(ui, |ui| {
+        sheet().show(ui, |ui| {
             ui.set_width(ui.available_width());
+            theme::eyebrow(ui, t("Update the firmware"));
+            ui.add_space(2.0);
             if self.banks.is_none() && self.busy.is_none() {
                 self.banks = Some(Err(t("reading…").into()));
                 self.worker.send(Request::Banks);
@@ -360,8 +365,7 @@ impl GmkApp {
         let up_to_date = current.is_some_and(|v| v.crc == latest.crc);
         let testing = matches!(&self.banks, Some(Ok(b)) if b.testing());
 
-        let frame = crate::settings_page::sheet();
-        frame.show(ui, |ui| {
+        sheet().show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 let column = |ui: &mut egui::Ui, label: &str, big: &str, note: &str, color| {
@@ -442,7 +446,6 @@ impl GmkApp {
                                 .clicked()
                             {
                                 self.check_updates();
-                                self.check_app_update(&ui.ctx().clone(), true);
                             }
                         });
                     });
@@ -453,7 +456,7 @@ impl GmkApp {
         });
     }
 
-    fn app_update_banner(&mut self, ui: &mut egui::Ui) {
+    pub fn app_update_banner(&mut self, ui: &mut egui::Ui) {
         let Some(release) = self.app_update_offer() else {
             return;
         };
@@ -522,74 +525,95 @@ impl GmkApp {
         }
     }
 
-    /// The app's own version and the once-a-day check.
-    fn app_version_sheet(&mut self, ui: &mut egui::Ui) {
+    /// The once-a-day check for a newer app, in the About card.
+    pub fn app_update_row(&mut self, ui: &mut egui::Ui) {
         use crate::app_update::State;
-        crate::settings_page::sheet().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                theme::spec(ui, t("App"), &format!("BetterGMK87 {}", crate::app_update::current()));
-                ui.add_space(12.0);
-                if self.settings.check_app_updates {
-                    let (text, color) = match self.app_update.state() {
-                        // Found before the app was last closed.
-                        State::Idle if self.app_update_offer().is_some() => {
-                            (t("Update available"), theme::accent())
-                        }
-                        State::Idle => (t("Not checked yet"), theme::muted()),
-                        State::Checking => (t("Checking for app updates…"), theme::muted()),
-                        State::UpToDate => (t("The app is up to date"), green()),
-                        State::Failed(_) => (t("Could not check for app updates"), orange()),
-                        State::Available(_) => (t("Update available"), theme::accent()),
-                    };
-                    theme::chip(ui, text, color);
+        ui.horizontal_wrapped(|ui| {
+            let mut check = self.settings.check_app_updates;
+            let toggle = ui
+                .checkbox(&mut check, t("Check for app updates once a day"))
+                .on_hover_text(t(
+                    "Asks GitHub for the latest release. Nothing about you or your keyboard is sent, and nothing is installed.",
+                ));
+            if toggle.changed() {
+                self.settings.check_app_updates = check;
+                self.save_settings();
+            }
+            if !self.settings.check_app_updates {
+                return;
+            }
+            if ui.button(t("Check now")).clicked() {
+                self.check_app_update(&ui.ctx().clone(), true);
+            }
+            let (text, color) = match self.app_update.state() {
+                // Found before the app was last closed.
+                State::Idle if self.app_update_offer().is_some() => {
+                    (t("Update available"), theme::accent())
                 }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let mut check = self.settings.check_app_updates;
-                    let toggle = ui
-                        .checkbox(&mut check, t("Check for app updates once a day"))
-                        .on_hover_text(t(
-                            "Asks GitHub for the latest release. Nothing about you or your keyboard is sent, and nothing is installed.",
-                        ));
-                    if toggle.changed() {
-                        self.settings.check_app_updates = check;
-                        self.save_settings();
-                    }
-                });
-            });
+                State::Idle => (t("Not checked yet"), theme::muted()),
+                State::Checking => (t("Checking for app updates…"), theme::muted()),
+                State::UpToDate => (t("The app is up to date"), green()),
+                State::Failed(_) => (t("Could not check for app updates"), orange()),
+                State::Available(_) => (t("Update available"), theme::accent()),
+            };
+            theme::chip(ui, text, color);
         });
-        ui.add_space(12.0);
     }
 
     pub fn updates_page(&mut self, ui: &mut egui::Ui) {
-        self.app_update_banner(ui);
-        self.app_version_sheet(ui);
-        if !self.keyboard_ready() {
-            ui.label(
-                RichText::new(t("Connect a keyboard to see its firmware updates."))
-                    .color(theme::muted()),
-            );
-            return;
-        }
-        self.updates_hero(ui);
-        ui.add_space(16.0);
-        self.update_section(ui);
-        ui.add_space(10.0);
-        ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new(t("Backups:")).small().color(theme::muted()));
-            if ui.small_button(t("Open folder")).clicked() {
-                let dir = firmware_backup::root();
-                let _ = std::fs::create_dir_all(&dir);
-                let _ = std::process::Command::new("explorer").arg(&dir).spawn();
+        self.keyboard_sheet(ui);
+        if self.keyboard_ready() {
+            ui.add_space(SHEET_GAP);
+            self.updates_hero(ui);
+            ui.add_space(SHEET_GAP);
+            if self.factory_replug {
+                self.factory_replug_sheet(ui);
+            } else {
+                self.update_section(ui);
             }
-            if ui
-                .small_button(t("Import…"))
-                .on_hover_text(t(
-                    "Brings in the flash, firmwares and drawings from a folder of an existing backup",
-                ))
-                .clicked()
-            {
-                self.import_backup();
+            ui.add_space(SHEET_GAP);
+            self.lights_sheet(ui);
+        }
+        ui.add_space(SHEET_GAP);
+        self.backups_sheet(ui);
+        if self.keyboard_ready() && !self.factory_replug {
+            ui.add_space(SHEET_GAP);
+            self.reset_sheet(ui);
+        }
+    }
+
+    fn backups_sheet(&mut self, ui: &mut egui::Ui) {
+        sheet().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            theme::eyebrow(ui, t("Backups"));
+            let original = firmware_backup::original(self.backups()).map(|o| o.crc);
+            let text = match original {
+                Some(crc) => tr!(
+                    "Your keyboard's factory firmware is kept here: {name}.",
+                    name = firmware_name(crc)
+                ),
+                None => t("There is no copy of your keyboard's factory firmware yet.").to_string(),
+            };
+            ui.label(RichText::new(text).color(theme::muted()));
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                if ui.button(t("Open folder")).clicked() {
+                    let dir = firmware_backup::root();
+                    let _ = std::fs::create_dir_all(&dir);
+                    let _ = std::process::Command::new("explorer").arg(&dir).spawn();
+                }
+                if ui
+                    .button(t("Import…"))
+                    .on_hover_text(t(
+                        "Brings in the flash, firmwares and drawings from a folder of an existing backup",
+                    ))
+                    .clicked()
+                {
+                    self.import_backup();
+                }
+            });
+            if let Some(note) = &self.backup_note {
+                ui.colored_label(if note.ok { green() } else { red() }, &note.text);
             }
         });
     }

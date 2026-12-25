@@ -218,6 +218,29 @@ pub fn list() -> Vec<Backup> {
     list_in(&root())
 }
 
+/// The firmware the keyboard came with.
+pub struct Original {
+    pub crc: u32,
+    pub file: PathBuf,
+}
+
+/// From the first (oldest) good backup that has it. `None` without a copy of the flash too: nothing
+/// is written to the keyboard without one.
+pub fn original(backups: &[Backup]) -> Option<Original> {
+    if !backups.iter().any(|b| b.has_factory() && b.has_flash()) {
+        return None;
+    }
+    backups.iter().rev().filter(|b| b.has_factory()).find_map(|b| {
+        b.manifest.banks.iter().find_map(|bank| {
+            let crc = u32::from_str_radix(&bank.crc32, 16).ok()?;
+            (identify_firmware(crc).1 != Origin::Project).then(|| Original {
+                crc,
+                file: b.dir.join(&bank.file),
+            })
+        })
+    })
+}
+
 fn list_in(root: &Path) -> Vec<Backup> {
     let Ok(entries) = std::fs::read_dir(root) else {
         return Vec::new();
@@ -306,6 +329,8 @@ mod tests {
         assert_eq!(list.len(), 1);
         let b = &list[0];
         assert!(b.verified.is_ok() && b.has_factory() && b.has_flash() && !b.has_system());
+        let found = original(std::slice::from_ref(b)).unwrap();
+        assert_eq!(std::fs::read(found.file).unwrap(), factory);
         assert_eq!(b.manifest.banks.len(), 1);
         assert!(!b.manifest.banks[0].active);
         let bank = &b.manifest.banks[0];

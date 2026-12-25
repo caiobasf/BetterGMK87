@@ -36,7 +36,7 @@ The program does not ask for your name, e-mail or phone number. If you submit a 
 
 6. INTERNET ACCESS
 
-Once a day the program asks GitHub which is the latest version. Like any website, GitHub receives your IP address. You can turn this off in Settings > Updates. GitHub handles data under its own privacy statement.
+Once a day the program asks GitHub which is the latest version. Like any website, GitHub receives your IP address. You can turn this off in Settings > General. GitHub handles data under its own privacy statement.
 
 7. YOUR CHOICES
 

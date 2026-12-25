@@ -415,15 +415,85 @@ pub const TABLE: &[(&str, &str, &str)] = &[
     ("Turn on", "Acender", "开启"),
     ("Back to factory settings", "Voltar às configurações de fábrica", "恢复出厂设置"),
     (
-        "You will lose all the keyboard's settings: lights, side LED, remapped keys and macros. It cannot be undone.",
-        "Você vai perder todas as configurações do teclado: luzes, LED lateral, teclas remapeadas e macros. Não dá para desfazer.",
-        "您将失去键盘的所有设置：灯光、侧边 LED、改键和宏。此操作无法撤销。",
+        "Erases all the keyboard's settings and brings back the firmware it came with, the one in your first backup. It cannot be undone.",
+        "Apaga todas as configurações do teclado e traz de volta o firmware com que ele veio, o da sua primeira cópia de segurança. Não dá para desfazer.",
+        "清除键盘的所有设置，并恢复键盘出厂时的固件，即您首次备份中的固件。此操作无法撤销。",
     ),
     ("Restore factory settings…", "Restaurar configurações de fábrica…", "恢复出厂设置…"),
+    ("Go back to factory?", "Voltar ao estado de fábrica?", "要恢复出厂状态吗？"),
     (
-        "Lose all the keyboard's settings?",
-        "Perder todas as configurações do teclado?",
-        "要清除键盘的所有设置吗？",
+        "No backup with this keyboard's factory firmware and flash was found. Import it in Backups, on this page.",
+        "Não achei uma cópia com o firmware de fábrica e a flash deste teclado. Importe em Cópias de segurança, nesta página.",
+        "未找到包含此键盘出厂固件和闪存的备份。请在本页的“备份”中导入。",
+    ),
+    (
+        "One step left: turn the keyboard off and on",
+        "Falta um passo: desligue e ligue o teclado",
+        "还差一步：关闭并重新打开键盘",
+    ),
+    (
+        "Project firmware, and what only works with it",
+        "Firmware do projeto e o que só funciona com ele",
+        "项目固件，以及仅在该固件下可用的功能",
+    ),
+    (
+        "Keys and macros the factory firmware had already stored: the app cannot erase them",
+        "Teclas e macros que o firmware de fábrica já guardava: o app não consegue apagá-las",
+        "出厂固件原先存储的按键和宏：应用无法清除",
+    ),
+    ("Backups on this computer", "Cópias de segurança neste computador", "本机上的备份"),
+    (
+        "The factory firmware is still stored on the keyboard. It starts when you turn the keyboard off and on, and the app shows how.",
+        "O firmware de fábrica continua guardado no teclado. Ele entra quando você desligar e ligar o teclado, e o app mostra como.",
+        "出厂固件仍保存在键盘中。关闭并重新打开键盘后即会启动，应用会给出步骤。",
+    ),
+    (
+        "The firmware of your first backup, {name}, will be flashed to the keyboard.",
+        "O firmware da sua primeira cópia de segurança, {name}, será gravado no teclado.",
+        "将把您首次备份中的固件 {name} 刷入键盘。",
+    ),
+    (
+        "From this version, the app cannot install the project firmware again.",
+        "A partir desta versão, o app não consegue instalar o firmware do projeto de novo.",
+        "从此版本起，应用将无法再次安装项目固件。",
+    ),
+    (
+        "Settings erased. Turn the keyboard off and on to finish.",
+        "Configurações apagadas. Desligue e ligue o teclado para terminar.",
+        "设置已清除。请关闭并重新打开键盘以完成。",
+    ),
+    ("The keyboard is back to factory.", "O teclado voltou ao estado de fábrica.", "键盘已恢复出厂状态。"),
+    (
+        "Your keyboard's factory firmware is kept here: {name}.",
+        "O firmware de fábrica do seu teclado está guardado aqui: {name}.",
+        "您键盘的出厂固件保存在这里：{name}。",
+    ),
+    (
+        "There is no copy of your keyboard's factory firmware yet.",
+        "Ainda não há cópia do firmware de fábrica do seu teclado.",
+        "还没有您键盘出厂固件的副本。",
+    ),
+    // ---- changelog, next version
+    ("Factory means factory", "De fábrica é de fábrica", "真正恢复出厂"),
+    (
+        "Restoring the factory settings now also brings back the firmware your keyboard came with, from your first backup.",
+        "Restaurar as configurações de fábrica agora também traz de volta o firmware com que o teclado veio, da sua primeira cópia de segurança.",
+        "恢复出厂设置现在也会恢复键盘出厂时的固件，来自您的首次备份。",
+    ),
+    (
+        "Settings > General is about the app: version, appearance, language and privacy.",
+        "Configurações > Geral trata do app: versão, aparência, idioma e privacidade.",
+        "“设置 > 常规”现在是应用相关内容：版本、外观、语言和隐私。",
+    ),
+    (
+        "Settings > Updates is about the keyboard: details, firmware, lights, backups and factory settings.",
+        "Configurações > Atualizações trata do teclado: ficha, firmware, luzes, cópias de segurança e configurações de fábrica.",
+        "“设置 > 更新”现在是键盘相关内容：详情、固件、灯光、备份和出厂设置。",
+    ),
+    (
+        "The settings cards are always one below the other.",
+        "Os cartões das configurações ficam sempre um abaixo do outro.",
+        "设置卡片始终自上而下排列。",
     ),
     (
         "Lighting: every layer, color and brightness",

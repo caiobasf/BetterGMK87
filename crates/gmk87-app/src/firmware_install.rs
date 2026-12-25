@@ -101,14 +101,14 @@ fn step(
     });
 }
 
-fn waiting(ui: &mut egui::Ui, text: &str) {
+pub fn waiting(ui: &mut egui::Ui, text: &str) {
     ui.horizontal(|ui| {
         ui.spinner();
         ui.label(RichText::new(text).color(theme::muted()));
     });
 }
 
-fn replug_picture(ui: &mut egui::Ui) {
+pub fn replug_picture(ui: &mut egui::Ui) {
     let width = ui.available_width().min(380.0);
     let (rect, _) = ui.allocate_exact_size(vec2(width, 50.0), Sense::hover());
     let p = ui.painter();
@@ -316,10 +316,6 @@ impl GmkApp {
         // 5. Test and confirm: opens by itself when the keyboard comes back with the new version.
         step(ui, 5, Step::Later, t("Test and confirm"), "", |_| {});
 
-        if let Some(note) = &self.backup_note {
-            ui.add_space(4.0);
-            ui.colored_label(if note.ok { green() } else { red() }, &note.text);
-        }
         if replug == Step::Now || flashing || backing_up {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(250));

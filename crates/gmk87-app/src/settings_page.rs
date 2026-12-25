@@ -1,4 +1,5 @@
-//! "Settings" page: the general tab (keyboard, factory settings, about) and the interface tab.
+//! "Settings" page: the general tab (the app: about, appearance, privacy) and the keyboard's cards
+//! of the updates tab. Cards are always one below the other, in the full width.
 
 use eframe::egui::{self, pos2, vec2, Align2, RichText, Sense, Stroke};
 use gmk87_proto::device::{PRODUCT_ID, RECEIVER_PRODUCT_ID, VENDOR_ID};
@@ -7,7 +8,7 @@ use gmk87_proto::{DeviceId, DeviceSummary};
 use crate::app::GmkApp;
 use crate::firmware_versions::HISTORY;
 use crate::i18n::t;
-use crate::keyboard_settings::{GlobalLight, KeyboardSettings};
+use crate::keyboard_settings::GlobalLight;
 use crate::theme::{self, Accent, ThemeMode};
 use crate::tr;
 use crate::worker::{Conn, Request};
@@ -17,6 +18,9 @@ use crate::app_update::REPOSITORY;
 pub fn sheet() -> egui::Frame {
     theme::card().inner_margin(egui::Margin::symmetric(20, 16))
 }
+
+/// Between two cards of the settings.
+pub const SHEET_GAP: f32 = 12.0;
 
 /// The left column takes `share` of the width; the app is passed to both, one at a time.
 pub fn columns(
@@ -97,30 +101,17 @@ impl GmkApp {
     }
 
     pub fn settings_general(&mut self, ui: &mut egui::Ui) {
-        columns(
-            self,
-            ui,
-            0.58,
-            |app, ui| {
-                app.keyboard_sheet(ui);
-                if app.keyboard_ready() {
-                    ui.add_space(12.0);
-                    app.lights_sheet(ui);
-                }
-            },
-            |app, ui| {
-                app.about_sheet(ui);
-                ui.add_space(12.0);
-                app.privacy_sheet(ui);
-                if app.keyboard_ready() {
-                    ui.add_space(12.0);
-                    app.reset_sheet(ui);
-                }
-            },
-        );
+        self.app_update_banner(ui);
+        self.about_sheet(ui);
+        ui.add_space(SHEET_GAP);
+        self.appearance_sheet(ui);
+        ui.add_space(SHEET_GAP);
+        self.language_sheet(ui);
+        ui.add_space(SHEET_GAP);
+        self.privacy_sheet(ui);
     }
 
-    fn keyboard_sheet(&mut self, ui: &mut egui::Ui) {
+    pub fn keyboard_sheet(&mut self, ui: &mut egui::Ui) {
         if !self.keyboard_ready() {
             sheet().show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -242,7 +233,7 @@ impl GmkApp {
     }
 
     /// What applies to every light, whatever the profile.
-    fn lights_sheet(&mut self, ui: &mut egui::Ui) {
+    pub fn lights_sheet(&mut self, ui: &mut egui::Ui) {
         let mut g = self.settings.global_light;
         // The factory firmware keeps every change in its flash, which wears out.
         let can_rest = matches!(self.conn, Conn::Project { .. } | Conn::Simulated);
@@ -343,48 +334,6 @@ impl GmkApp {
         ui.add_space(6.0);
     }
 
-    fn reset_sheet(&mut self, ui: &mut egui::Ui) {
-        let frame = sheet().stroke(Stroke::new(1.0, theme::red().gamma_multiply(0.6)));
-        frame.show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.label(
-                RichText::new(t("Back to factory settings"))
-                    .font(theme::legend(20.0))
-                    .color(theme::red()),
-            );
-            ui.label(t(
-                "You will lose all the keyboard's settings: lights, side LED, remapped keys and macros. It cannot be undone.",
-            ));
-            ui.add_space(8.0);
-            let restore = theme::danger(t("Restore factory settings…"));
-            if ui.add_enabled(self.busy.is_none(), restore).clicked() {
-                self.reset_confirm = true;
-                self.reset_ack = false;
-            }
-        });
-    }
-
-    fn reset_keyboard(&mut self) {
-        // The profile in use keeps what it has: it is the way back.
-        self.settings.profile = None;
-        let mut fresh = KeyboardSettings::default();
-        fresh.ensure_animations();
-        fresh.lights_set = true;
-        fresh.side.set = true;
-        self.settings.keyboard = fresh;
-        self.settings.global_light = GlobalLight::default();
-        self.worker
-            .send(Request::GlobalLight(self.settings.global_light));
-        self.commit_keyboard(false);
-        if self.can_edit_macros() {
-            let size = self.macro_buffer.as_ref().map_or(0, Vec::len);
-            if size > 0 {
-                self.macro_drafts = None;
-                self.worker.send(Request::WriteMacros(vec![0; size]));
-            }
-        }
-    }
-
     fn about_sheet(&mut self, ui: &mut egui::Ui) {
         sheet().show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -398,7 +347,7 @@ impl GmkApp {
             );
             ui.add_space(14.0);
             egui::Grid::new("about")
-                .num_columns(2)
+                .num_columns(3)
                 .min_col_width(130.0)
                 .spacing([22.0, 14.0])
                 .show(ui, |ui| {
@@ -409,10 +358,8 @@ impl GmkApp {
                         t("release")
                     };
                     theme::spec(ui, t("Build"), build);
-                    ui.end_row();
                     let system = format!("{} {}", std::env::consts::OS, std::env::consts::ARCH);
                     theme::spec(ui, t("System"), &system);
-                    theme::spec(ui, t("Latest firmware"), t(HISTORY[0].name));
                     ui.end_row();
                 });
             ui.add_space(14.0);
@@ -429,6 +376,8 @@ impl GmkApp {
                         .spawn();
                 }
             });
+            ui.add_space(14.0);
+            self.app_update_row(ui);
         });
     }
 
@@ -465,143 +414,65 @@ impl GmkApp {
         });
     }
 
-    pub fn reset_dialog(&mut self, ctx: &egui::Context) {
-        if !self.reset_confirm {
-            return;
-        }
-        let macros = self.can_edit_macros();
-        let modal = theme::modal("confirm_reset").show(ctx, |ui| {
-            ui.set_width(430.0);
-            ui.label(
-                RichText::new(t("Lose all the keyboard's settings?"))
-                    .font(theme::legend(22.0))
-                    .color(theme::red()),
-            );
+    fn appearance_sheet(&mut self, ui: &mut egui::Ui) {
+        let mut look = self.settings.appearance;
+        sheet().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            theme::eyebrow(ui, t("Theme"));
             ui.add_space(6.0);
-            let list = |ui: &mut egui::Ui, title: &str, items: &[&str], color| {
-                ui.label(RichText::new(title).strong());
-                for item in items {
-                    ui.horizontal(|ui| {
-                        let (dot, _) = ui.allocate_exact_size(vec2(12.0, 16.0), Sense::hover());
-                        ui.painter().circle_filled(dot.center(), 3.0, color);
-                        ui.label(*item);
-                    });
-                }
-                ui.add_space(6.0);
-            };
-            let mut lost = vec![
-                t("Lighting: every layer, color and brightness"),
-                t("Side LED"),
-                t("Remapped keys"),
-            ];
-            if macros {
-                lost.push(t("Macros stored on the keyboard"));
-            }
-            lost.push(t("Overall brightness and rest time"));
-            list(ui, t("What is erased"), &lost, theme::red());
-            let mut kept = vec![
-                t("Saved profiles, which can be applied again"),
-                t("Uploaded screens and the clock"),
-                t("Keyboard firmware"),
-            ];
-            if !macros {
-                kept.push(t("Macros: this firmware does not let the app change them"));
-            }
-            list(ui, t("What stays"), &kept, theme::green());
-            ui.checkbox(
-                &mut self.reset_ack,
-                t("I understand that this cannot be undone"),
-            );
-            ui.add_space(8.0);
-            let mut choice = None;
             ui.horizontal(|ui| {
-                let erase = theme::danger(t("Erase and restore"));
-                if ui.add_enabled(self.reset_ack, erase).clicked() {
-                    choice = Some(true);
-                }
-                if ui.button(t("Cancel")).clicked() {
-                    choice = Some(false);
+                for mode in ThemeMode::ALL {
+                    if theme_tile(ui, mode, look.mode == mode).clicked() {
+                        look.mode = mode;
+                    }
                 }
             });
-            choice
-        });
-        let choice = modal
-            .inner
-            .or_else(|| modal.should_close().then_some(false));
-        if let Some(erase) = choice {
-            self.reset_confirm = false;
-            self.reset_ack = false;
-            if erase {
-                self.reset_keyboard();
-            }
-        }
-    }
-
-    pub fn settings_interface(&mut self, ui: &mut egui::Ui) {
-        // The language list has a name written in Chinese.
-        theme::load_cjk(ui.ctx());
-        let mut look = self.settings.appearance;
-        columns(
-            self,
-            ui,
-            0.55,
-            |_, ui| {
-                sheet().show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    theme::eyebrow(ui, t("Theme"));
-                    ui.add_space(6.0);
-                    ui.horizontal(|ui| {
-                        for mode in ThemeMode::ALL {
-                            if theme_tile(ui, mode, look.mode == mode).clicked() {
-                                look.mode = mode;
-                            }
-                        }
-                    });
-                    ui.add_space(18.0);
-                    theme::eyebrow(ui, t("Accent color"));
-                    ui.add_space(6.0);
-                    ui.horizontal(|ui| {
-                        for accent in Accent::ALL {
-                            if accent_dot(ui, accent, look.accent == accent).clicked() {
-                                look.accent = accent;
-                            }
-                        }
-                    });
-                    ui.add_space(18.0);
-                    theme::eyebrow(ui, t("Preview"));
-                    ui.add_space(6.0);
-                    ui.horizontal(|ui| {
-                        let _ = ui.add(theme::primary(t("Main button")));
-                        let _ = ui.button(t("Button"));
-                        theme::chip(ui, t("Up to date"), theme::green());
-                        theme::chip(ui, t("Highlight"), theme::accent());
-                    });
-                });
-            },
-            |app, ui| {
-                sheet().show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    theme::eyebrow(ui, t("Language"));
-                    ui.add_space(4.0);
-                    let mut language = app.settings.language;
-                    ui.horizontal_wrapped(|ui| {
-                        for lang in crate::i18n::Language::ALL {
-                            ui.selectable_value(&mut language, lang, lang.native());
-                        }
-                    });
-                    if language != app.settings.language {
-                        app.settings.language = language;
-                        app.save_settings();
+            ui.add_space(18.0);
+            theme::eyebrow(ui, t("Accent color"));
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                for accent in Accent::ALL {
+                    if accent_dot(ui, accent, look.accent == accent).clicked() {
+                        look.accent = accent;
                     }
-                    ui.add_space(18.0);
-                    app.board_color_spec(ui);
-                });
-            },
-        );
+                }
+            });
+            ui.add_space(18.0);
+            theme::eyebrow(ui, t("Preview"));
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                let _ = ui.add(theme::primary(t("Main button")));
+                let _ = ui.button(t("Button"));
+                theme::chip(ui, t("Up to date"), theme::green());
+                theme::chip(ui, t("Highlight"), theme::accent());
+            });
+            ui.add_space(18.0);
+            self.board_color_spec(ui);
+        });
         if look != self.settings.appearance {
             self.settings.appearance = look;
             self.save_settings();
         }
+    }
+
+    fn language_sheet(&mut self, ui: &mut egui::Ui) {
+        // The language list has a name written in Chinese.
+        theme::load_cjk(ui.ctx());
+        sheet().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            theme::eyebrow(ui, t("Language"));
+            ui.add_space(4.0);
+            let mut language = self.settings.language;
+            ui.horizontal_wrapped(|ui| {
+                for lang in crate::i18n::Language::ALL {
+                    ui.selectable_value(&mut language, lang, lang.native());
+                }
+            });
+            if language != self.settings.language {
+                self.settings.language = language;
+                self.save_settings();
+            }
+        });
     }
 }
 

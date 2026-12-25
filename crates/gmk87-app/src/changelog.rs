@@ -56,6 +56,8 @@ enum Media {
     Icons,
     Splash,
     Installer,
+    /// Settings cards, one below the other.
+    Cards,
 }
 
 struct Entry {
@@ -72,7 +74,21 @@ struct Entry {
 }
 
 /// Newest to oldest; the texts are keys of the i18n tables.
-const ENTRIES: [Entry; 8] = [
+const ENTRIES: [Entry; 9] = [
+    Entry {
+        version: "",
+        title: "Factory means factory",
+        date: (2026, 12, 24),
+        channel: Channel::Beta,
+        media: Media::Cards,
+        summary: "Restoring the factory settings now also brings back the firmware your keyboard came with, from your first backup.",
+        changes: &[
+            "Settings > General is about the app: version, appearance, language and privacy.",
+            "Settings > Updates is about the keyboard: details, firmware, lights, backups and factory settings.",
+            "The settings cards are always one below the other.",
+        ],
+        tags: &[Tag::Feature, Tag::Improvement],
+    },
     Entry {
         version: "0.3.2",
         title: "An installer with our colors",
@@ -416,6 +432,7 @@ impl View {
                 clocks(ui, rect, &self.clocks, now);
             }
             Media::Icons => icons(ui, rect, now),
+            Media::Cards => cards(ui, rect, now),
             Media::Installer => {
                 let keyboards = &mut self.keyboards;
                 let keyboards = keyboards.get_or_insert_with(|| crate::app::keyboard_pictures(&ctx));
@@ -530,6 +547,31 @@ fn icons(ui: &egui::Ui, rect: Rect, now: f32) {
         let time = now * (1.0 + 0.5 * row as f32);
         for (i, x) in passing(rect, size * 1.2, list.len(), time) {
             crate::profile_icons::badge(&p, pos2(x, y), size, list[i], (i + row) % 3 == 0);
+        }
+    }
+}
+
+/// A column of settings cards scrolling up without end.
+fn cards(ui: &egui::Ui, rect: Rect, now: f32) {
+    let clip = rect.intersect(ui.clip_rect());
+    let p = ui.painter().with_clip_rect(clip);
+    backdrop(&p, rect);
+    let each = rect.height() * 0.42;
+    let left = rect.left() + rect.width() * 0.2;
+    let size = vec2(rect.width() * 0.6, each * 0.82);
+    let moved = now * 0.25;
+    for row in 0..4 {
+        let y = rect.top() + (row as f32 - moved.fract()) * each;
+        let card = Rect::from_min_size(pos2(left, y), size);
+        p.rect_filled(card, 10.0, theme::glass());
+        let edge = Stroke::new(1.0, theme::line());
+        p.rect_stroke(card, 10.0, edge, StrokeKind::Inside);
+        let color = theme::STRIPES[(row + moved as usize) % theme::STRIPES.len()];
+        let inside = card.shrink(size.y * 0.2);
+        for (i, wide) in [0.28, 0.72, 0.5].into_iter().enumerate() {
+            let at = inside.min + vec2(0.0, i as f32 * inside.height() * 0.4);
+            let bar = Rect::from_min_size(at, vec2(inside.width() * wide, inside.height() * 0.16));
+            p.rect_filled(bar, 3.0, if i == 0 { color } else { theme::line() });
         }
     }
 }

@@ -21,6 +21,7 @@ mod crash;
 mod editor;
 mod effects;
 mod extras_page;
+mod factory_reset;
 mod firmware_backup;
 mod firmware_install;
 mod firmware_page;

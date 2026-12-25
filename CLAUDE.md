@@ -88,7 +88,10 @@ ignored. `backup/` stays out too: it has the keyboard's state and pairing keys.
   the profile and device lists, top toolbar with the page's tabs, floating panel and its footer), `lights_page.rs` (Lighting), `keys_page.rs` (Remapping and macros),
   `screens_page.rs` and `other_pages.rs` (Screens: screens, clocks and shortcuts), `hooks_page.rs`
   (Hooks: for now only Claude Code's, already done). The menu also has Profiles and, at the bottom, Settings
-  (`settings_page.rs`: General and Interface; `firmware_page.rs`: Updates; `changelog.rs`: Changelog,
+  (user decision, 2026-12-24: General is the app, Updates is the keyboard, and cards are always one below
+  the other, never side by side, except in Changelog; `settings_page.rs`: General and the keyboard's
+  cards; `firmware_page.rs`: Updates; `factory_reset.rs`: back to factory, which erases the settings and
+  returns to the firmware of the oldest backup, by rollback or by flashing it, never to a project one; `changelog.rs`: Changelog,
   the app's only, not the firmware's: add to `ENTRIES` for every visible change, with a `Media`
   picture, and give the entries their version when releasing) and Help (`report_page.rs`).
   Look (user decision, 2026-12-22, after the README banner): cream or black (`theme::back`), six
@@ -146,7 +149,7 @@ ignored. `backup/` stays out too: it has the keyboard's state and pairing keys.
   (video, v6, cable; Spotify and the minigame have priority), `canvas.rs` the antialiased drawing.
   Changed a design? Run `target/debug/BetterGMK87.exe export-clocks OUT.png` and look at it.
   Profiles have an icon (`profile_icons.rs`; the names go to the files, do not rename them).
-  `GlobalLight` (Settings > General): switch, brightness and rest over all the lights. The worker
+  `GlobalLight` (Settings > Updates): switch, brightness and rest over all the lights. The worker
   applies it on top of `plan()`, and saves nothing to the keyboard while the lights rest. The rest is
   the app's (idle time of the computer); no setting is known for the keyboard's own wireless sleep.
   The Updates tab never lists old firmware versions, only the latest (user decision, 2026-12-22).

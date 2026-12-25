@@ -23,6 +23,8 @@ use tracing::{debug, info, warn};
 
 use crate::autoswitch::{AutoSwitch, Poll};
 use crate::claude::{AppSettings, ClaudeSettings, ClaudeState};
+use crate::factory_reset::Way;
+use crate::firmware_backup;
 use crate::i18n::{t, t_dyn};
 use crate::keyboard_settings::{GlobalLight, KeyboardSettings, Plan, Remap};
 use crate::screens::{Layout, ScreenKind, Target};
@@ -81,6 +83,8 @@ pub enum Request {
     Confirm(bool),
     /// First v8 install, from factory V0105 after a power-cycle (like the `flasher` tool).
     FlashFromFactory(Vec<u8>),
+    /// The firmware part of going back to factory, the way the user confirmed.
+    FactoryReset(Way),
     /// Palette indices of [`crate::minigame`]; only the latest counts; the first opens the video.
     GameFrame(Vec<u8>),
     /// Gives the screen back to its animation.
@@ -196,6 +200,8 @@ pub enum Event {
     Keyboard(Result<(), String>),
     Side(Result<(), String>),
     BackupDone(Result<PathBuf, String>),
+    /// The factory firmware is in place: the app erases the settings.
+    FactoryReset(Way),
     /// Side LED the keyboard already had on connect (v7).
     SideLight(SideLight),
     Devices(Result<Vec<DeviceSummary>, String>),
@@ -795,6 +801,7 @@ impl Worker {
             Request::FlashFirmware(image) => return self.flash_firmware(&image),
             Request::Confirm(keep) => return self.confirm(keep),
             Request::FlashFromFactory(image) => return self.flash_from_factory(&image),
+            Request::FactoryReset(way) => return self.factory_reset(way),
             Request::GameFrame(frame) => {
                 self.video_owner = VideoOwner::Game;
                 self.game_frame = Some(frame);
@@ -1581,7 +1588,7 @@ impl Worker {
             .note_project(result)
             .map_err(|e| e.to_string())
             .and_then(|(flash, system)| {
-                let contents = crate::firmware_backup::Contents {
+                let contents = firmware_backup::Contents {
                     flash: Some(flash),
                     images: Vec::new(),
                     system,
@@ -1592,7 +1599,7 @@ impl Worker {
                 } else {
                     "read from the keyboard, over the cable"
                 };
-                crate::firmware_backup::save(&contents, origin)
+                firmware_backup::save(&contents, origin)
             });
         match &result {
             Ok(dir) => {
@@ -1731,16 +1738,7 @@ impl Worker {
 
     /// Can brick the keyboard: every precondition is checked here (CODE_NOTES_APP_SYSTEM.md,
     /// "worker.rs").
-    fn flash_firmware(&mut self, image: &[u8]) {
-        let what = crate::app::FLASH.to_string();
-        let fail = |w: &mut Self, e: String| {
-            warn!(error = %e, "firmware not flashed");
-            w.emit(Event::Failed(tr!(
-                "{what}: {error}",
-                what = t_dyn(&what),
-                error = e
-            )));
-        };
+    fn try_flash(&mut self, image: &[u8]) -> Result<(), String> {
         let check = || -> Result<(), String> {
             let Conn::Project {
                 wireless,
@@ -1760,7 +1758,7 @@ impl Worker {
                 .into());
             }
             gmk87_proto::chip::check_image(image).map_err(|e| e.to_string())?;
-            let backups = crate::firmware_backup::list();
+            let backups = firmware_backup::list();
             if !backups.iter().any(|b| b.has_factory() && b.has_flash()) {
                 return Err(t(
                     "first make a backup that includes the factory firmware and the flash",
@@ -1769,21 +1767,14 @@ impl Worker {
             }
             Ok(())
         };
-        if let Err(e) = check() {
-            return fail(self, e);
-        }
-        let banks = match self.read_banks() {
-            Ok(b) => b,
-            Err(e) => return fail(self, e.to_string()),
-        };
+        check()?;
+        let banks = self.read_banks().map_err(|e| e.to_string())?;
         if !banks.can_update() {
-            return fail(
-                self,
+            return Err(
                 t("a version is being tested: confirm it or turn the keyboard off first").into(),
             );
         }
-        let started = Instant::now();
-        self.emit(Event::Started(what.clone()));
+        self.emit(Event::Started(crate::app::FLASH.into()));
         let result = gmk87_proto::firmware_update::open_updater().and_then(|(mut port, _)| {
             let running = gmk87_proto::firmware_update::running_crc(&mut port)?;
             if running != banks.crc {
@@ -1802,16 +1793,89 @@ impl Worker {
                 }
             })
         });
-        match result {
-            Ok(()) => {
-                info!("firmware flashed; the keyboard restarts");
-                self.set_conn(Conn::Unknown);
-                self.emit(Event::Finished {
-                    what,
-                    elapsed: started.elapsed(),
-                });
+        result.map_err(|e| e.to_string())?;
+        info!("firmware flashed; the keyboard restarts");
+        self.set_conn(Conn::Unknown);
+        Ok(())
+    }
+
+    fn flash_firmware(&mut self, image: &[u8]) {
+        let what = crate::app::FLASH.to_string();
+        let started = Instant::now();
+        match self.try_flash(image) {
+            Ok(()) => self.emit(Event::Finished {
+                what,
+                elapsed: started.elapsed(),
+            }),
+            Err(e) => {
+                warn!(error = %e, "firmware not flashed");
+                self.emit(Event::Failed(tr!(
+                    "{what}: {error}",
+                    what = t_dyn(&what),
+                    error = e
+                )));
             }
-            Err(e) => fail(self, e.to_string()),
+        }
+    }
+
+    fn factory_reset(&mut self, asked: Way) {
+        match self.try_factory_reset(asked) {
+            Ok(()) => {
+                info!(?asked, "factory firmware in place");
+                self.emit(Event::FactoryReset(asked));
+            }
+            Err(e) => {
+                warn!(error = %e, ?asked, "not back to factory");
+                // The keyboard's own copy of the settings may already be gone: save it again.
+                self.schedule_save();
+                self.emit(Event::Failed(tr!(
+                    "The keyboard did not go back to factory, and your settings were kept: {error}",
+                    error = e
+                )));
+            }
+        }
+    }
+
+    /// Decides again from what the keyboard says now: it may have changed since the confirmation.
+    fn try_factory_reset(&mut self, asked: Way) -> Result<(), String> {
+        let original = firmware_backup::original(&firmware_backup::list());
+        let banks = if self.features2().banks() {
+            Some(self.read_banks().map_err(|e| e.to_string())?)
+        } else {
+            None
+        };
+        let crc = original.as_ref().map(|o| o.crc);
+        if crate::factory_reset::way(&self.conn, banks, crc)? != asked {
+            return Err(t("the keyboard changed meanwhile; try again").into());
+        }
+        let image = match (asked, &original) {
+            (Way::Flash { crc }, Some(o)) => {
+                let image = std::fs::read(&o.file).map_err(|e| e.to_string())?;
+                let found = gmk87_proto::chip::check_image(&image).map_err(|e| e.to_string())?;
+                if found != crc {
+                    return Err(t("the backup changed meanwhile; nothing was written").into());
+                }
+                Some(image)
+            }
+            _ => None,
+        };
+        if self.features2().save() {
+            self.save_due = None;
+            let erased = open_project_on(false, self.device)
+                .and_then(|mut p| project_store::erase_saved(&mut p));
+            // Only the project firmware reads that copy: not a reason to stop.
+            if let Err(e) = self.note_project(erased) {
+                warn!(error = %e, "settings saved on the keyboard not erased");
+            }
+        }
+        match (asked, image) {
+            (Way::Flash { .. }, Some(image)) => self.try_flash(&image),
+            (Way::RollBack, _) => {
+                let r = open_project_on(false, self.device)
+                    .and_then(|mut p| gmk87_proto::firmware_update::roll_back(&mut p));
+                self.note_project(r).map_err(|e| e.to_string())
+            }
+            _ => Ok(()),
         }
     }
 
@@ -1941,7 +2005,7 @@ impl Worker {
             )));
             return;
         };
-        if !crate::firmware_backup::list()
+        if !firmware_backup::list()
             .iter()
             .any(|b| b.has_system())
         {

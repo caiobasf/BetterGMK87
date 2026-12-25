@@ -1045,7 +1045,7 @@ fn toolbar_item(
 
 /// Goes inside a [`toolbar`]. The pill slides to the chosen tab.
 pub fn tabs<T: PartialEq + Copy>(ui: &mut egui::Ui, current: &mut T, items: &[(T, &str)]) {
-    tabs_with_news(ui, current, items, None);
+    tabs_with_news(ui, current, items, &[]);
 }
 
 /// `news` puts a dot on one tab, with the text shown on hover.
@@ -1053,7 +1053,7 @@ pub fn tabs_with_news<T: PartialEq + Copy>(
     ui: &mut egui::Ui,
     current: &mut T,
     items: &[(T, &str)],
-    news: Option<(T, &str)>,
+    news: &[Option<(T, &str)>],
 ) {
     let pill = ui.painter().add(egui::Shape::Noop);
     let left = ui.min_rect().left();
@@ -1067,9 +1067,9 @@ pub fn tabs_with_news<T: PartialEq + Copy>(
     let mut at = None;
     for &(value, text) in items {
         let mut item = toolbar_item(ui, egui::Role::Tab, *current == value, text, was);
-        if let Some((_, hint)) = news.filter(|n| n.0 == value) {
+        if let Some((_, hint)) = news.iter().flatten().find(|n| n.0 == value) {
             news_dot(ui.painter(), item.rect.right_top() + vec2(-9.0, 7.0));
-            item = item.on_hover_text(hint);
+            item = item.on_hover_text(*hint);
         }
         if item.clicked() {
             *current = value;

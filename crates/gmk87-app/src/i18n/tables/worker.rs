@@ -38,5 +38,7 @@ pub const TABLE: &[(&str, &str, &str)] = &[
     ("{state}: {screen}. Pick another screen in the list above.", "{state}: {screen}. Escolha outra tela na lista acima.", "{state}：{screen}。请在上方列表中选择其他屏幕。"),
     ("{state}: {screen} at {time}", "{state}: {screen} às {time}", "{state}：{screen}，{time}"),
     ("{state}: switching to {screen} failed ({error})", "{state}: troca para {screen} falhou ({error})", "{state}：切换到 {screen} 失败（{error}）"),
-
+    ("The keyboard did not go back to factory, and your settings were kept: {error}", "O teclado não voltou ao estado de fábrica, e seus ajustes foram mantidos: {error}", "键盘未恢复出厂状态，您的设置已保留：{error}"),
+    ("the keyboard changed meanwhile; try again", "o teclado mudou nesse meio-tempo; tente de novo", "键盘状态已改变；请重试"),
+    ("the backup changed meanwhile; nothing was written", "a cópia de segurança mudou nesse meio-tempo; nada foi gravado", "备份已改变；未写入任何内容"),
 ];

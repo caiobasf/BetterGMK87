@@ -98,7 +98,7 @@ before flashing anything.
 - **Hotkeys and tray.** Global shortcuts for next screen, previous screen or a specific one. The app
   lives in the system tray.
 - **Update notice.** Once a day the app asks GitHub for the latest release and, if yours is older,
-  shows an optional notice in **Settings > Updates**. See [Updates and versions](#updates-and-versions).
+  shows an optional notice in **Settings > General**. See [Updates and versions](#updates-and-versions).
 - **Claude Code integration.** Hooks that show on the screen when Claude Code is working, waiting for you
   or idle, and a usage screen with context and rate-limit bars. A Spotify hook shows the song playing.
 - **Extras.** A key tester, a typing test with WPM and records, GMblocK (a falling-blocks minigame
@@ -176,9 +176,9 @@ to install. The menu has these pages:
 - **Hooks.** A small store of integrations. Today: Claude Code and Spotify. One is in use at a time;
   adding another replaces it.
 - **Extras.** Key tester, typing test and the GMblocK minigame.
-- **Settings.** Four tabs: *General* (keyboard details, overall lights and rest, factory settings,
-  privacy, about), *Interface* (theme, accent color, language), *Updates* (the latest firmware, its wizard, and a
-  notice when a newer app release exists) and *Changelog* (what changed in the app, with pictures,
+- **Settings.** Three tabs: *General* is the app (version, notice of a newer release, theme, accent color,
+  language, privacy), *Updates* is the keyboard (details, the latest firmware and its wizard, overall lights and
+  rest, backups, factory settings) and *Changelog* (what changed in the app, with pictures,
   search and filters by channel and tag).
 - **Help.** Answers to common questions, and a form that collects the information for a bug report.
 
@@ -200,10 +200,12 @@ The app can tell you when a newer release exists:
 
 - Once a day it asks GitHub for the latest release. Nothing about you or your keyboard is sent
   (only a request with the app name), and **nothing is downloaded or installed**: the notice in
-  **Settings > Updates** has a *Download* button that opens the release page, and a *Dismiss* button.
+  **Settings > General** has a *Download* button that opens the release page, and a *Dismiss* button.
 - Pre-releases are ignored, so testers of a beta are not nagged about an older final version.
-- It is the only network access the app makes. Turn it off in **Settings > Updates**.
+- It is the only network access the app makes. Turn it off in **Settings > General**.
 - The keyboard firmware has its own version numbers (v1, v2, ...) and is checked separately.
+- **Restore factory settings**, in **Settings > Updates**, erases the settings and brings back the firmware the
+  keyboard came with, taken from your first backup. It needs the USB cable.
 
 ## Crash reports and privacy
 

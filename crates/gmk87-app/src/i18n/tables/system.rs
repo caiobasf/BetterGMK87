@@ -80,7 +80,7 @@ pub const TABLE: &[(&str, &str, &str)] = &[
     ("Do not unplug the cable or turn off the computer while flashing. This could brick the keyboard.", "Não tire o cabo nem desligue o computador durante a gravação. Isto pode inutilizar o teclado.", "刷写期间请勿拔掉数据线，也不要关闭电脑，否则可能导致键盘无法使用。"),
     ("To flash, type {word}:", "Para gravar, digite {word}:", "要刷写，请输入 {word}："),
     // --- Backups ---
-    ("Backups:", "Cópias de segurança:", "备份："),
+    ("Backups", "Cópias de segurança", "备份"),
     ("Brings in the flash, firmwares and drawings from a folder of an existing backup", "Junta a flash, firmwares e desenhos de uma pasta de cópia já feita", "从已有备份的文件夹中导入闪存、固件和图案"),
     ("Backup imported and verified.", "Cópia importada e conferida.", "备份已导入并校验。"),
     ("Could not import: {error}", "Não deu para importar: {error}", "无法导入：{error}"),
