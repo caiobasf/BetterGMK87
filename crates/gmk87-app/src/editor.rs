@@ -1,20 +1,23 @@
-//! Single-screen editor: zoom, position, rotation, mirroring and the GIF range.
+//! Single-screen editor: zoom, position, borders, colors, rotation, mirroring and the GIF range.
+//! It opens by itself for each image the user adds (`GmkApp::edit_next`).
 
 use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
 use std::time::Instant;
 
 use eframe::egui::{self, Color32, Sense, Stroke, Vec2};
-use gmk87_proto::image::{MAX_ZOOM, MIN_ZOOM};
-use gmk87_proto::{Fit, Framing, Source};
+use gmk87_proto::image::{MAX_BORDER, MAX_ZOOM, MIN_ZOOM};
+use gmk87_proto::{Framing, Source};
 
 use crate::app::{red, texture, GmkApp};
 use crate::i18n::t;
-use crate::screens_page::fit_label;
 use crate::slot::Origin;
 use crate::{theme, tr};
 
 const SCALE: f32 = 2.0;
+/// Room for the adjustments, beside the preview or below it in a narrow window.
+const CONTROLS: f32 = 420.0;
+const GAP: f32 = 24.0;
 
 pub struct Editor {
     /// Screen being edited (`Draft::id`).
@@ -134,20 +137,36 @@ impl GmkApp {
     }
 
     pub fn editor_dialog(&mut self, ctx: &egui::Context) {
+        while self.editor.is_none() {
+            let Some(id) = self.edit_next.pop_front() else {
+                return;
+            };
+            if let Some(i) = self.drafts.iter().position(|d| d.id() == id) {
+                self.open_editor(i);
+            }
+        }
         let Some(editor) = &mut self.editor else {
             return;
         };
         editor.poll();
         let mut choice = None;
         let modal = theme::modal("editor").show(ctx, |ui| {
-            ui.set_width(240.0 * SCALE + 40.0);
+            let room = ctx.content_rect().size() - Vec2::new(80.0, 200.0);
+            let both = 240.0 * SCALE + GAP + CONTROLS;
+            let wide = room.x >= both;
+            ui.set_width(if wide { both } else { 240.0 * SCALE + 40.0 });
             ui.heading(tr!("Adjust \"{name}\"", name = editor.name));
             ui.add_space(6.0);
             if let Some(e) = &editor.error {
                 ui.colored_label(red(), e);
             }
             match editor.source.clone() {
-                Some(source) => body(ui, ctx, editor, &source),
+                Some(source) => {
+                    // The buttons below stay in sight in a short window.
+                    egui::ScrollArea::vertical()
+                        .max_height(room.y.max(120.0))
+                        .show(ui, |ui| body(ui, ctx, editor, &source, wide));
+                }
                 None if editor.error.is_none() => {
                     ui.horizontal(|ui| {
                         ui.spinner();
@@ -193,9 +212,26 @@ impl GmkApp {
     }
 }
 
-fn body(ui: &mut egui::Ui, ctx: &egui::Context, e: &mut Editor, source: &Source) {
+fn body(ui: &mut egui::Ui, ctx: &egui::Context, e: &mut Editor, source: &Source, wide: bool) {
     e.play(source, ctx);
+    if wide {
+        ui.horizontal_top(|ui| {
+            ui.vertical(|ui| {
+                ui.set_width(240.0 * SCALE);
+                view(ui, ctx, e, source);
+                clip(ui, e, source);
+            });
+            ui.add_space(GAP - ui.spacing().item_spacing.x);
+            ui.vertical(|ui| adjustments(ui, e, source));
+        });
+    } else {
+        view(ui, ctx, e, source);
+        adjustments(ui, e, source);
+        clip(ui, e, source);
+    }
+}
 
+fn view(ui: &mut egui::Ui, ctx: &egui::Context, e: &mut Editor, source: &Source) {
     // Preview: dragging moves, the mouse wheel zooms, double-click centers.
     let size = Vec2::new(240.0, 135.0) * SCALE;
     let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
@@ -235,19 +271,13 @@ fn body(ui: &mut egui::Ui, ctx: &egui::Context, e: &mut Editor, source: &Source)
     }
     ui.weak(t("Drag to position, use the mouse wheel to zoom and double-click to center."));
     ui.add_space(6.0);
+}
 
+fn adjustments(ui: &mut egui::Ui, e: &mut Editor, source: &Source) {
     egui::Grid::new("editor_grid")
         .num_columns(2)
         .spacing([12.0, 8.0])
         .show(ui, |ui| {
-            ui.label(t("Fit"));
-            ui.horizontal(|ui| {
-                for fit in [Fit::Cover, Fit::Contain, Fit::Stretch] {
-                    ui.selectable_value(&mut e.framing.fit, fit, fit_label(fit));
-                }
-            });
-            ui.end_row();
-
             ui.label(t("Zoom"));
             ui.add(
                 egui::Slider::new(&mut e.framing.zoom, MIN_ZOOM..=MAX_ZOOM)
@@ -285,8 +315,48 @@ fn body(ui: &mut egui::Ui, ctx: &egui::Context, e: &mut Editor, source: &Source)
                 ui.checkbox(&mut e.framing.mirror, t("Mirror"));
             });
             ui.end_row();
+
+            ui.label(t("Borders"));
+            ui.horizontal(|ui| {
+                let sides = [t("left"), t("top"), t("right"), t("bottom")];
+                for (value, side) in e.framing.border.iter_mut().zip(sides) {
+                    ui.add(
+                        egui::DragValue::new(value)
+                            .range(0..=MAX_BORDER)
+                            .prefix(format!("{side} "))
+                            .speed(0.3),
+                    );
+                }
+                ui.color_edit_button_srgb(&mut e.framing.background)
+                    .on_hover_text(t("Color of the borders and of what the image does not cover"));
+            });
+            ui.end_row();
+
+            for (name, value) in [
+                (t("Brightness"), &mut e.framing.brightness),
+                (t("Contrast"), &mut e.framing.contrast),
+                (t("Saturation"), &mut e.framing.saturation),
+            ] {
+                ui.label(name);
+                ui.add(egui::Slider::new(value, -100..=100));
+                ui.end_row();
+            }
         });
 
+    ui.add_space(6.0);
+    if ui
+        .button(t("Undo adjustments"))
+        .on_hover_text(t("Back to the image as it came, filling the screen"))
+        .clicked()
+    {
+        e.framing = Framing::default();
+        e.start = 0;
+        e.end = source.len();
+        e.at = 0;
+    }
+}
+
+fn clip(ui: &mut egui::Ui, e: &mut Editor, source: &Source) {
     let total = source.len();
     if total > 1 {
         ui.add_space(8.0);
@@ -308,7 +378,7 @@ fn body(ui: &mut egui::Ui, ctx: &egui::Context, e: &mut Editor, source: &Source)
                 e.playing = false;
             }
         });
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let mut first = e.start + 1;
             let mut last = e.end;
             ui.label(t("From frame"));
@@ -341,17 +411,5 @@ fn body(ui: &mut egui::Ui, ctx: &egui::Context, e: &mut Editor, source: &Source)
             total = total,
             secs = format!("{:.1}", f64::from(ms) / 1000.0)
         ));
-    }
-
-    ui.add_space(6.0);
-    if ui
-        .button(t("Undo adjustments"))
-        .on_hover_text(t("Back to the plain fit, with no zoom, rotation, mirror or cut"))
-        .clicked()
-    {
-        e.framing = Framing::fit(e.framing.fit);
-        e.start = 0;
-        e.end = total;
-        e.at = 0;
     }
 }

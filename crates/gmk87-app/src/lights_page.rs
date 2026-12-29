@@ -287,6 +287,9 @@ impl GmkApp {
         if let Some(e) = &self.keyboard_error {
             add(Tone::Error, &tr!("The keyboard rejected it: {e}", e = e));
         }
+        if self.keyboard_away {
+            add(Tone::Warn, t("The keyboard is not answering over 2.4G. Press any key to wake it; what is missing is sent by itself."));
+        }
         if let Some(a) = k.selected() {
             if a.effect == effects::SOUND && !support.frames() {
                 add(Tone::Warn, t("Needs project firmware v6"));

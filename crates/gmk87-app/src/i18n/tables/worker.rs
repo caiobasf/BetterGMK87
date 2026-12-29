@@ -41,4 +41,5 @@ pub const TABLE: &[(&str, &str, &str)] = &[
     ("The keyboard did not go back to factory, and your settings were kept: {error}", "O teclado não voltou ao estado de fábrica, e seus ajustes foram mantidos: {error}", "键盘未恢复出厂状态，您的设置已保留：{error}"),
     ("the keyboard changed meanwhile; try again", "o teclado mudou nesse meio-tempo; tente de novo", "键盘状态已改变；请重试"),
     ("the backup changed meanwhile; nothing was written", "a cópia de segurança mudou nesse meio-tempo; nada foi gravado", "备份已改变；未写入任何内容"),
+    ("no answer over 2.4G; the app keeps trying", "sem resposta pelo 2.4G; o app continua tentando", "2.4G 无响应；应用会继续重试"),
 ];

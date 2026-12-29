@@ -203,4 +203,10 @@ pub const TABLE: &[(&str, &str, &str)] = &[
     ("If you agree, a crash leaves a report on your computer, and you decide whether to send it. You can change your mind in Settings.", "Se você concordar, uma falha deixa um relatório no seu computador, e você decide se quer enviar. Dá para mudar de ideia em Configurações.", "如果你同意，崩溃时会在你的电脑上留下报告，由你决定是否发送。可以随时在设置中更改。"),
     ("Project v9", "Projeto v9", "项目 v9"),
     ("Same as v8, plus the battery: the app shows the percentage and whether it is charging.", "Igual à v8, mais a bateria: o app mostra a porcentagem e se está carregando.", "与 v8 相同，并增加电池信息：应用会显示电量百分比以及是否正在充电。"),
+    ("Doom, screens and keys", "Doom, telas e teclas", "Doom、屏幕与按键"),
+    ("DOOM runs on the keyboard screen, and the pages for screens, lights and keys got simpler.", "O DOOM roda na tela do teclado, e as páginas de telas, luzes e teclas ficaram mais simples.", "DOOM 可以在键盘屏幕上运行，屏幕、灯光和按键页面也更简洁。"),
+    ("Over 2.4G, lights and keys that did not arrive are sent again by themselves.", "Pelo 2.4G, luzes e teclas que não chegaram são enviadas de novo sozinhas.", "在 2.4G 下，未送达的灯光和按键设置会自动重发。"),
+    ("The editor opens as soon as you add an image, with borders, brightness, contrast and saturation.", "O editor abre assim que você adiciona uma imagem, com bordas, brilho, contraste e saturação.", "添加图像后立即打开编辑器，可调整边框、亮度、对比度和饱和度。"),
+    ("The screen shortcuts moved to Settings > General, and the keyboard's screens to a menu.", "Os atalhos de tela foram para Configurações > Geral, e as telas do teclado para um menu.", "屏幕快捷键移到了“设置 > 常规”，键盘上的屏幕放进了菜单。"),
+    ("The keyboard test lists every key you pressed.", "O teste do teclado lista todas as teclas apertadas.", "键盘测试会列出你按过的所有按键。"),
 ];

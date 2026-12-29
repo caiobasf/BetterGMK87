@@ -225,4 +225,5 @@ pub const TABLE: &[(&str, &str, &str)] = &[
     ("Remove this animation", "Tirar esta animação", "移除这个动画"),
     ("Remove every animation to turn the keyboard off.", "Tire todas as animações para deixar o teclado apagado.", "移除所有动画即可让键盘熄灭。"),
     ("Pick the type. Then adjust the colors, brightness and speed.", "Escolha o tipo. Depois, ajuste as cores, o brilho e a velocidade.", "选择类型，然后调整颜色、亮度和速度。"),
+    ("The keyboard is not answering over 2.4G. Press any key to wake it; what is missing is sent by itself.", "O teclado não está respondendo pelo 2.4G. Aperte qualquer tecla para acordá-lo; o que falta é enviado sozinho.", "键盘在 2.4G 下没有响应。按任意键唤醒它；未发送的内容会自动补发。"),
 ];

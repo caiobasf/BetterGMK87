@@ -80,8 +80,9 @@ before flashing anything.
 
 ## Features
 
-- **Screens without limits.** Use GIF, PNG, JPG or BMP files. Crop, zoom, rotate, trim GIFs and fit
-  everything into the keyboard's 90 frames of image memory.
+- **Screens without limits.** Use GIF, PNG, JPG or BMP files. The editor opens
+  when you add one: position, zoom, borders, brightness, contrast, saturation, rotation and GIF section.
+  The app fits everything into the keyboard's 90 frames of image memory.
 - **Instant switching.** The keyboard only knows two slots. The app moves them around the stored frames,
   so any screen shows up in about 0.1 s without re-uploading anything.
 - **Lighting.** Effects stack as layers (each with its own visibility, opacity, brightness and speed;
@@ -95,14 +96,16 @@ before flashing anything.
   with the app open). Choose what they show: battery, date, connection, locks. The time syncs with the PC.
 - **Rest.** One switch and one brightness for all the lights, which can also go off after some minutes
   without anyone using the computer.
-- **Hotkeys and tray.** Global shortcuts for next screen, previous screen or a specific one. The app
+- **Hotkeys and tray.** Global shortcuts for next screen, previous screen or a specific one, set in
+  **Settings > General**. The app
   lives in the system tray.
 - **Update notice.** Once a day the app asks GitHub for the latest release and, if yours is older,
   shows an optional notice in **Settings > General**. See [Updates and versions](#updates-and-versions).
 - **Claude Code integration.** Hooks that show on the screen when Claude Code is working, waiting for you
   or idle, and a usage screen with context and rate-limit bars. A Spotify hook shows the song playing.
-- **Extras.** A key tester, a typing test with WPM and records, GMblocK (a falling-blocks minigame
-  played on the keyboard and shown on its screen), light and dark themes, and an interface in English,
+- **Extras.** A key tester that lists every key you pressed, a typing test with WPM and records, GMblocK
+  (a falling-blocks minigame played on the keyboard and shown on its screen, over the USB cable),
+  [DOOM](#doom), light and dark themes, and an interface in English,
   Portuguese and Chinese.
 - **No keyboard needed to try it.** `--sim` runs everything against a simulated keyboard.
 
@@ -172,12 +175,12 @@ to install. The menu has these pages:
 - **Remapping.** Remap keys and the knob, with and without Fn.
 - **Macros.** Add up to 16 text macros and reuse them on any key.
 - **Profiles.** Save and switch complete keyboard setups, with a name and an icon.
-- **Screen.** Screens, clocks and shortcuts. Add your images, arrange them and press *Save changes*.
+- **Screen.** Screens and clocks. The menu button shows any screen that is on the keyboard. Add your images, arrange them and press *Save changes*.
 - **Hooks.** A small store of integrations. Today: Claude Code and Spotify. One is in use at a time;
   adding another replaces it.
-- **Extras.** Key tester, typing test and the GMblocK minigame.
+- **Extras.** Key tester, typing test and the minigames (GMblocK and DOOM).
 - **Settings.** Three tabs: *General* is the app (version, notice of a newer release, theme, accent color,
-  language, privacy), *Updates* is the keyboard (details, the latest firmware and its wizard, overall lights and
+  language, screen shortcuts, privacy), *Updates* is the keyboard (details, the latest firmware and its wizard, overall lights and
   rest, backups, factory settings) and *Changelog* (what changed in the app, with pictures,
   search and filters by channel and tag).
 - **Help.** Answers to common questions, and a form that collects the information for a bug report.
@@ -266,6 +269,20 @@ BetterGMK87-cli upload --preview FOLDER ...           save the converted frames 
 
 The app binary also has a few commands used by the integrations: `event`, `hooks` and `statusline`.
 
+## DOOM
+
+**Extras > Minigames** runs DOOM on the keyboard screen. The game runs on the computer, its picture goes
+to the keyboard over the USB cable (project firmware v6 or newer), and the keys come from the keyboard.
+Without the cable it plays in the app's window. There is no sound, and the keyboard shows fewer details.
+
+It needs two things that do not come with the app:
+
+- **The engine**, `BetterGMK87-doom.exe`, next to the app. Build it with
+  `cargo build --release --manifest-path doom/Cargo.toml` (it needs the Visual Studio C++ build tools).
+  When the app runs from this repository it finds the engine where cargo leaves it.
+- **The game's data**, a WAD file you pick in the app: from your copy of the game, from the free shareware
+  version (`doom1.wad`) or from [Freedoom](https://freedoom.github.io).
+
 ## Claude Code integration
 
 On the **Hooks** page, one click installs hooks into your `~/.claude/settings.json`. Only the
@@ -288,7 +305,7 @@ What it adds over the stock firmware:
 
 - screen switching and image upload over the 2.4 GHz receiver;
 - battery level and settings saved on the keyboard;
-- live video to the screen over the cable (used by the minigame and the Spotify screen);
+- live video to the screen over the cable (used by the minigames and the Spotify screen);
 - per-key light frames (used by the sound effect and layered lighting);
 - updates with automatic rollback, so a bad image restores the previous firmware.
 
@@ -324,6 +341,7 @@ crates/gmk87-proto   keyboard protocol library, no GUI (everything goes through 
                      with a simulated keyboard and a capture replayer for tests)
 crates/gmk87-cli     the BetterGMK87-cli command-line tool
 crates/gmk87-app     the desktop app (egui): a single worker thread talks to the keyboard
+doom/                the DOOM engine as a separate program (GPL-2.0, not part of the workspace)
 firmware/            the modified firmware: patches, flasher, simulator, version list
 installer/           the installer script (Inno Setup) and the terms it shows
 assets/              icons and test images
@@ -359,7 +377,10 @@ a feature or share a hardware finding.
 
 ## License
 
-The code in this repository is released under the [MIT license](LICENSE).
+The code in this repository is released under the [MIT license](LICENSE), except for `doom/`: it is
+[doomgeneric](https://github.com/ozkl/doomgeneric), based on id Software's DOOM source code, under the
+[GPL-2.0](doom/LICENSE). It is a separate program that the app starts. DOOM is a trademark of id Software,
+which has no relation to this project.
 
 That does not cover the images in `firmware/project/`: they are derived from the manufacturer's
 firmware, whose rights belong to its owners. The original firmware is not included.

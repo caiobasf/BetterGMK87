@@ -1,0 +1,21 @@
+# DOOM for the keyboard screen: a program of its own, which the app starts and talks to over pipes.
+# The engine is GPL-2.0 (LICENSE in this folder), so it stays out of the MIT app and its workspace.
+#   cargo build --release --manifest-path doom/Cargo.toml
+[package]
+name = "bettergmk87-doom"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-2.0-only"
+publish = false
+
+[[bin]]
+name = "BetterGMK87-doom"
+path = "src/main.rs"
+
+[build-dependencies]
+cc = { version = "1", features = ["parallel"] }
+
+[profile.release]
+strip = true
+
+[workspace]

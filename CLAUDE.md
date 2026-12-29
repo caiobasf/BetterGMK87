@@ -86,7 +86,8 @@ ignored. `backup/` stays out too: it has the keyboard's state and pairing keys.
   `hooks`, `extras`, `updates`, `settings`, and may still accept old aliases; English names,
   verify against `crates/gmk87-app/src/main.rs` and `app.rs`): `app.rs` (window, sidebar with
   the profile and device lists, top toolbar with the page's tabs, floating panel and its footer), `lights_page.rs` (Lighting), `keys_page.rs` (Remapping and macros),
-  `screens_page.rs` and `other_pages.rs` (Screens: screens, clocks and shortcuts), `hooks_page.rs`
+  `screens_page.rs` (Screens: screens and clocks; the keyboard's screens are in the menu button,
+  `GmkApp::keyboard_menu`), `hooks_page.rs`
   (Hooks: for now only Claude Code's, already done). The menu also has Profiles and, at the bottom, Settings
   (user decision, 2026-12-24: General is the app, Updates is the keyboard, and cards are always one below
   the other, never side by side, except in Changelog; `settings_page.rs`: General and the keyboard's
@@ -140,6 +141,11 @@ ignored. `backup/` stays out too: it has the keyboard's state and pairing keys.
   (firmware v6+, cable only), pauses screen switching meanwhile and gives the screen back when the
   tab is left or after 30 s without a new frame. Keys come through the hook, swallowed only while
   the game runs and the app is focused.
+  DOOM (`doom.rs`, user request, 2026-12-29): the engine is a separate program in `doom/` (doomgeneric,
+  GPL-2.0, outside the MIT workspace; `engine/` is unchanged upstream code, our part is `src/`), started
+  by the app and spoken to over pipes. Build it with `cargo build --release --manifest-path
+  doom/Cargo.toml`. It is not in the release nor in the installer yet. The WAD is the user's
+  (`%APPDATA%\BetterGMK87\doom`): never commit one.
   Clocks: `clock_face.rs` draws the 12 hours in 12 to 72 frames and the worker (`drive_clock`)
   picks the frame for the time; the time is approximate. The firmware's clock is images that only
   command `0x24` rewrites, with no way back: do not send it (`docs/HARDWARE_RESEARCH.md`).
@@ -153,8 +159,12 @@ ignored. `backup/` stays out too: it has the keyboard's state and pairing keys.
   applies it on top of `plan()`, and saves nothing to the keyboard while the lights rest. The rest is
   the app's (idle time of the computer); no setting is known for the keyboard's own wireless sleep.
   The Updates tab never lists old firmware versions, only the latest (user decision, 2026-12-22).
-  Shortcuts: `shortcuts.rs` (model) and `hotkey.rs` (Windows registration); they appear on the
-  Screens page.
+  Shortcuts: `shortcuts.rs` (model) and `hotkey.rs` (Windows registration); edited only in
+  Settings > General (`other_pages.rs`, user decision, 2026-12-29).
+  Screen editor (`editor.rs`, user decision, 2026-12-29): opens by itself for each image added
+  (`edit_next`), and there is no "fit" choice, only direct adjustments (`Framing`).
+  Over 2.4G a timeout is not a refusal: the worker sends lights, keys and the save again later
+  (`out_of_reach`, `try_later`) and the window only says so after `AWAY_AFTER` misses.
   Claude Code integration: `ipc.rs` is the named pipe (one instance only; receives
   `event`/`show`), `hooks.rs` installs/removes the hooks in `~/.claude/settings.json` (only ours,
   with backup), `autoswitch.rs` decides when to switch the screen (minimum interval, only the last

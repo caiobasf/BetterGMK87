@@ -108,6 +108,13 @@ impl GmkApp {
         ui.add_space(SHEET_GAP);
         self.language_sheet(ui);
         ui.add_space(SHEET_GAP);
+        sheet().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            theme::eyebrow(ui, t("Shortcuts"));
+            ui.label(t("Key combinations that switch the screen, whatever program is in focus."));
+            self.shortcuts_page(ui);
+        });
+        ui.add_space(SHEET_GAP);
         self.privacy_sheet(ui);
     }
 

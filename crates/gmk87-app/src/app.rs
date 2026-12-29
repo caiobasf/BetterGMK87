@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use eframe::egui::{self, Color32, RichText, Sense, Vec2};
 use gmk87_proto::lighting::{Lighting, Rgb, LEDS};
 use gmk87_proto::upload::Progress;
-use gmk87_proto::{DeviceId, DeviceState, DeviceSummary, Fit, MAX_TOTAL_FRAMES};
+use gmk87_proto::{DeviceId, DeviceState, DeviceSummary, MAX_TOTAL_FRAMES};
 
 use crate::claude::AppSettings;
 use crate::extras_page::{ExtrasTab, KeyTest};
@@ -138,7 +138,7 @@ fn route(name: &str) -> Option<Route> {
         "screen" | "screens" => (Page::Screens, Some(ScreenTab::List), None),
         "clocks" => (Page::Screens, Some(ScreenTab::Clocks), None),
         "hooks" | "claude" | "claude code" => (Page::Hooks, None, None),
-        "shortcuts" => (Page::Screens, Some(ScreenTab::List), None),
+        "shortcuts" => (Page::Settings, None, Some(SettingsTab::General)),
         "extras" | "test" | "typing" | "minigames" => (Page::Extras, None, None),
         "updates" | "firmware" | "keyboard" | "device" => {
             (Page::Settings, None, Some(SettingsTab::Updates))
@@ -162,8 +162,6 @@ const TITLE_HEIGHT: f32 = 46.0;
 /// The band with the page's name, only in windows at least this tall.
 const HEADER_HEIGHT: f32 = 104.0;
 const HEADER_WINDOW: f32 = 760.0;
-/// Widest the panel under the keyboard gets.
-const EDITOR_WIDTH: f32 = 920.0;
 /// Below this title bar width the key groups go in the editor instead of the toolbar.
 const GROUPS_WIDTH: f32 = 900.0;
 /// Width of the border strip used for resizing.
@@ -259,13 +257,14 @@ pub struct GmkApp {
     pub busy: Option<Busy>,
     pub message: Option<Message>,
     pub editor: Option<crate::editor::Editor>,
+    /// Screens just added, by `Draft::id`: the editor opens for each, one at a time.
+    pub edit_next: std::collections::VecDeque<u64>,
     message_since: Option<Instant>,
     pub drafts: Vec<Draft>,
     pub next_draft_id: u64,
     /// The user has already touched the list (do not replace it with the keyboard's).
     pub edited: bool,
     pub library_rect: Option<egui::Rect>,
-    pub fit: Fit,
     pub auto_reduce: bool,
     confirm_upload: bool,
     pub library: Library,
@@ -295,6 +294,8 @@ pub struct GmkApp {
     pub keys_macros: bool,
     pub keymap: Option<Vec<Vec<u16>>>,
     pub keyboard_error: Option<String>,
+    /// No answer over 2.4G for a while; the worker keeps trying.
+    pub keyboard_away: bool,
     /// Lights or keys changed and have not yet been sent to the keyboard.
     pub keyboard_dirty: bool,
     keyboard_sent: Instant,
@@ -406,12 +407,12 @@ impl GmkApp {
             busy: None,
             message: None,
             editor: None,
+            edit_next: Default::default(),
             message_since: None,
             drafts: Vec::new(),
             next_draft_id: 0,
             edited: false,
             library_rect: None,
-            fit: Fit::Cover,
             auto_reduce: true,
             confirm_upload: false,
             library: Library::open(),
@@ -435,6 +436,7 @@ impl GmkApp {
             remap_swallow: false,
             keymap: None,
             keyboard_error: None,
+            keyboard_away: false,
             keyboard_dirty: false,
             keyboard_sent: Instant::now(),
             stored_keyboard,
@@ -718,7 +720,11 @@ impl GmkApp {
                     });
                 }
                 Event::Banks(result) => self.banks = Some(result),
-                Event::Keyboard(result) => self.keyboard_error = result.err(),
+                Event::Keyboard(result) => {
+                    self.keyboard_away = false;
+                    self.keyboard_error = result.err();
+                }
+                Event::KeyboardAway => self.keyboard_away = true,
                 Event::Side(result) => self.side_error = result.err(),
                 Event::SideLight(side) if !self.settings.keyboard.side.set => {
                     self.adopt_keyboard(|k| k.side.set_light(&side));
@@ -1597,21 +1603,33 @@ impl GmkApp {
         ui.add_space(4.0);
     }
 
-    fn keyboard_card(&mut self, ui: &mut egui::Ui) {
-        theme::card().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal_wrapped(|ui| self.show_now(ui));
-            if self.busy.as_ref().is_some_and(|b| b.what == UPLOAD) {
-                ui.add_space(6.0);
-                self.progress_bar(ui);
-            }
+    /// What the keyboard shows now, behind a menu button (Screens page).
+    pub fn keyboard_menu(&mut self, ui: &mut egui::Ui) {
+        let name = t("On the keyboard");
+        let (rect, response) = ui.allocate_exact_size(Vec2::splat(28.0), egui::Sense::click());
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), name)
+        });
+        if response.hovered() || response.has_focus() {
+            ui.painter().rect_filled(rect, 8.0, theme::hover());
+        }
+        theme::icon(ui.painter(), rect.shrink(7.0), theme::Icon::Menu, theme::text());
+        let response = response
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(name);
+        if let Some(target) = self.current {
+            ui.weak(tr!("Showing: {screen}", screen = self.layout.target_label(target)));
+        }
+        egui::Popup::menu(&response).show(|ui| {
+            ui.set_min_width(220.0);
+            self.keyboard_menu_items(ui);
         });
     }
 
-    fn show_now(&mut self, ui: &mut egui::Ui) {
-        {
-            let can_show = self.can_show();
-            ui.label(t("Show now"));
+    fn keyboard_menu_items(&mut self, ui: &mut egui::Ui) {
+        let can_show = self.can_show();
+        theme::eyebrow(ui, t("Show now"));
+        egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
             let screens = (0..self.layout.screens.len() as u8).map(Target::Screen);
             for target in std::iter::once(Target::Clock).chain(screens) {
                 let text = self.layout.target_label(target);
@@ -1619,28 +1637,28 @@ impl GmkApp {
                 if ui.add_enabled(can_show, button).clicked() {
                     self.stop_live_clock();
                     self.worker.send(Request::Show(target));
+                    ui.close();
                 }
             }
-            ui.separator();
-            if ui
-                .add_enabled(
-                    self.can_sync_time(),
-                    egui::Button::new(t("Sync time")),
-                )
-                .on_hover_text(t("Writes the computer's time to the keyboard"))
-                .on_disabled_hover_text(t(
-                    "Over the cable with the factory firmware, or with project firmware v8 (also wireless)",
-                ))
-                .clicked()
-            {
-                self.worker.send(Request::SyncTime);
-            }
-            if ui
-                .add_enabled(can_show, egui::Button::new(t("Read again")))
-                .clicked()
-            {
-                self.worker.send(Request::Refresh);
-            }
+        });
+        ui.separator();
+        if ui
+            .add_enabled(self.can_sync_time(), egui::Button::new(t("Sync time")))
+            .on_hover_text(t("Writes the computer's time to the keyboard"))
+            .on_disabled_hover_text(t(
+                "Over the cable with the factory firmware, or with project firmware v8 (also wireless)",
+            ))
+            .clicked()
+        {
+            self.worker.send(Request::SyncTime);
+            ui.close();
+        }
+        if ui
+            .add_enabled(can_show, egui::Button::new(t("Read again")))
+            .clicked()
+        {
+            self.worker.send(Request::Refresh);
+            ui.close();
         }
     }
 
@@ -2091,14 +2109,9 @@ impl eframe::App for GmkApp {
                     self.page_header(ui);
                 }
                 let area = ui.available_rect_before_wrap();
-                let width = if board {
-                    area.width().min(EDITOR_WIDTH)
-                } else {
-                    area.width()
-                };
                 let rect = egui::Rect::from_center_size(
                     area.center(),
-                    Vec2::new(width, area.height().max(80.0)),
+                    Vec2::new(area.width(), area.height().max(80.0)),
                 );
                 let frame = self.scene.panel(&ctx, rect);
                 theme::floating(ui.painter(), frame);
@@ -2174,7 +2187,7 @@ impl GmkApp {
             top: 10,
             ..egui::Margin::ZERO
         });
-        // Screen upload: the progress is shown in the Screens page card.
+        // Screen upload: the progress is shown at the top of the Screens page.
         let shown_in_card = list && self.busy.as_ref().is_some_and(|b| b.what == UPLOAD);
         if self.uploading() && !shown_in_card {
             egui::Panel::bottom("progress")
@@ -2243,16 +2256,11 @@ impl GmkApp {
                 },
                 Page::Screens => match self.screen_tab {
                     ScreenTab::List => {
-                        self.keyboard_card(ui);
-                        ui.add_space(10.0);
+                        if self.busy.as_ref().is_some_and(|b| b.what == UPLOAD) {
+                            self.progress_bar(ui);
+                            ui.add_space(10.0);
+                        }
                         self.screens_page(ui, ctx);
-                        ui.add_space(14.0);
-                        theme::section(
-                            ui,
-                            t("Shortcuts"),
-                            t("combinations that switch the screen, whatever program is focused"),
-                        );
-                        self.shortcuts_page(ui);
                     }
                     ScreenTab::Clocks => self.clocks_page(ui, ctx),
                 },
@@ -2593,7 +2601,7 @@ mod tests {
         assert_eq!(page("remapping"), Some(Page::Keys));
         assert_eq!(page("keys"), Some(Page::Keys));
         assert_eq!(page("screen"), Some(Page::Screens));
-        assert_eq!(page("shortcuts"), Some(Page::Screens));
+        assert_eq!(page("shortcuts"), Some(Page::Settings));
         assert_eq!(page("hooks"), Some(Page::Hooks));
         assert_eq!(page("claude code"), Some(Page::Hooks));
         assert_eq!(page("help"), Some(Page::Help));

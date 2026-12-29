@@ -190,7 +190,18 @@ pub struct Framing {
     pub turns: u8,
     /// Applied after rotating.
     pub mirror: bool,
+    /// Painted over the image, in screen pixels: left, top, right and bottom.
+    pub border: [u8; 4],
+    /// Color of the border and of what the image does not cover.
+    pub background: [u8; 3],
+    /// From -100 to 100; 0 leaves the image as it is.
+    pub brightness: i8,
+    pub contrast: i8,
+    pub saturation: i8,
 }
+
+/// Widest border on each side, in screen pixels.
+pub const MAX_BORDER: u8 = 60;
 
 impl Default for Framing {
     fn default() -> Self {
@@ -206,6 +217,11 @@ impl Framing {
             offset: [0.0, 0.0],
             turns: 0,
             mirror: false,
+            border: [0; 4],
+            background: [0; 3],
+            brightness: 0,
+            contrast: 0,
+            saturation: 0,
         }
     }
 
@@ -456,17 +472,50 @@ fn fit_frame(src: &RgbaImage, fit: Fit) -> RgbImage {
         }
     };
 
-    on_black(&resized)
+    on_color(&resized, [0; 3])
 }
 
-/// Transparency composites over black.
-fn on_black(img: &RgbaImage) -> RgbImage {
+/// Transparency composites over `back`.
+fn on_color(img: &RgbaImage, back: [u8; 3]) -> RgbImage {
     RgbImage::from_fn(W, H, |x, y| {
         let p = img.get_pixel(x, y);
-        let a = u16::from(p[3]);
-        let blend = |c: u8| ((u16::from(c) * a + 127) / 255) as u8;
-        Rgb([blend(p[0]), blend(p[1]), blend(p[2])])
+        let a = u32::from(p[3]);
+        Rgb(std::array::from_fn(|i| {
+            ((u32::from(p[i]) * a + u32::from(back[i]) * (255 - a) + 127) / 255) as u8
+        }))
     })
+}
+
+/// Brightness, contrast and saturation, over the image only (not the background).
+fn adjust(img: &mut RgbaImage, framing: &Framing) {
+    if (framing.brightness, framing.contrast, framing.saturation) == (0, 0, 0) {
+        return;
+    }
+    let part = |v: i8| f32::from(v.clamp(-100, 100)) / 100.0;
+    let light = part(framing.brightness) * 128.0;
+    // Up to 3x; at -100 the image is a flat gray.
+    let gain = |v: i8| 1.0 + part(v) * if v > 0 { 2.0 } else { 1.0 };
+    let (contrast, saturation) = (gain(framing.contrast), gain(framing.saturation));
+    for p in img.pixels_mut() {
+        let c: [f32; 3] = std::array::from_fn(|i| f32::from(p[i]));
+        let gray = 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
+        for i in 0..3 {
+            let v = gray + (c[i] - gray) * saturation;
+            p[i] = ((v - 128.0) * contrast + 128.0 + light).round().clamp(0.0, 255.0) as u8;
+        }
+    }
+}
+
+fn paint_border(img: &mut RgbImage, framing: &Framing) {
+    let [left, top, right, bottom] = framing.border.map(|b| u32::from(b.min(MAX_BORDER)));
+    if left + top + right + bottom == 0 {
+        return;
+    }
+    for (x, y, p) in img.enumerate_pixels_mut() {
+        if x < left || y < top || x >= W - right || y >= H - bottom {
+            *p = Rgb(framing.background);
+        }
+    }
 }
 
 /// Resizes only the visible part, so a large zoom costs no more.
@@ -496,7 +545,8 @@ fn frame_with(src: &RgbaImage, framing: &Framing, filter: FilterType) -> RgbImag
     let left = (sw - w * sx) / 2.0 + f64::from(framing.offset[0]);
     let top = (sh - h * sy) / 2.0 + f64::from(framing.offset[1]);
 
-    let mut canvas = RgbaImage::from_pixel(W, H, image::Rgba([0, 0, 0, 255]));
+    let [r, g, b] = framing.background;
+    let mut canvas = RgbaImage::from_pixel(W, H, image::Rgba([r, g, b, 255]));
     let x0 = ((0.0 - left) / sx).floor().clamp(0.0, w) as u32;
     let y0 = ((0.0 - top) / sy).floor().clamp(0.0, h) as u32;
     let x1 = ((sw - left) / sx).ceil().clamp(0.0, w) as u32;
@@ -505,12 +555,15 @@ fn frame_with(src: &RgbaImage, framing: &Framing, filter: FilterType) -> RgbImag
         let part = imageops::crop_imm(&img, x0, y0, x1 - x0, y1 - y0).to_image();
         let pw = ((f64::from(x1 - x0) * sx).round() as u32).max(1);
         let ph = ((f64::from(y1 - y0) * sy).round() as u32).max(1);
-        let scaled = imageops::resize(&part, pw, ph, filter);
+        let mut scaled = imageops::resize(&part, pw, ph, filter);
+        adjust(&mut scaled, framing);
         let px = (left + f64::from(x0) * sx).round() as i64;
         let py = (top + f64::from(y0) * sy).round() as i64;
         imageops::overlay(&mut canvas, &scaled, px, py);
     }
-    on_black(&canvas)
+    let mut out = on_color(&canvas, framing.background);
+    paint_border(&mut out, framing);
+    out
 }
 
 #[cfg(test)]
@@ -740,6 +793,46 @@ mod tests {
         };
         let c = s.animation(0..1, &gone).unwrap();
         assert!(c.frames()[0].pixels().all(|p| p == &Rgb([0, 0, 0])));
+    }
+
+    #[test]
+    fn border_and_background_use_the_chosen_color() {
+        let s = Source::from_bytes(&png(W, H, [255, 255, 255, 255])).unwrap();
+        let f = Framing {
+            border: [10, 0, 0, 20],
+            background: [0, 80, 160],
+            ..Framing::default()
+        };
+        let a = s.animation(0..1, &f).unwrap();
+        let at = |x, y| a.frames()[0].get_pixel(x, y).0;
+        assert_eq!(at(9, 60), [0, 80, 160]);
+        assert_eq!(at(10, 60), [255; 3]);
+        assert_eq!(at(120, H - 20), [0, 80, 160]);
+        assert_eq!(at(W - 1, 0), [255; 3]);
+        let small = Framing { zoom: 0.5, ..f };
+        let b = s.animation(0..1, &small).unwrap();
+        assert_eq!(b.frames()[0].get_pixel(W - 2, 2).0, [0, 80, 160]);
+    }
+
+    #[test]
+    fn picture_adjustments_change_only_the_image() {
+        let s = Source::from_bytes(&png(W, H, [200, 100, 50, 255])).unwrap();
+        let pixel = |f: Framing| s.animation(0..1, &f).unwrap().frames()[0].get_pixel(120, 60).0;
+        let gray = pixel(Framing {
+            saturation: -100,
+            ..Framing::default()
+        });
+        assert!(gray[0] == gray[1] && gray[1] == gray[2], "{gray:?}");
+        let flat = pixel(Framing {
+            contrast: -100,
+            ..Framing::default()
+        });
+        assert_eq!(flat, [128; 3]);
+        let bright = pixel(Framing {
+            brightness: 50,
+            ..Framing::default()
+        });
+        assert_eq!(bright, [255, 164, 114]);
     }
 
     #[test]

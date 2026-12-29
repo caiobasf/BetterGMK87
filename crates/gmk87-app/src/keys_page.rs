@@ -176,6 +176,9 @@ impl GmkApp {
         if let Some(e) = &self.keyboard_error {
             ui.colored_label(theme::red(), tr!("The keyboard rejected it: {e}", e = e));
         }
+        if self.keyboard_away {
+            ui.colored_label(theme::orange(), t("The keyboard is not answering over 2.4G. Press any key to wake it; what is missing is sent by itself."));
+        }
         ui.add_space(4.0);
 
         let mut choice = None;

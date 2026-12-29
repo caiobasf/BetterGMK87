@@ -11,9 +11,9 @@ The program is provided "as is", without warranty of any kind. Sending images to
 
 3. WHAT STAYS ON YOUR COMPUTER
 
-The program keeps its settings, profiles, images, keyboard backups and activity logs in %APPDATA%\BetterGMK87. The logs record what the program did and its errors, and may contain folder names from your computer. None of it is sent to the authors, who run no server and receive no data automatically.
+The program keeps its settings, profiles, images, keyboard backups and activity logs in %APPDATA%\BetterGMK87. If you play DOOM, the game data you pick, your saved games and the game's log are kept there too. The logs record what the program did and its errors, and may contain folder names from your computer. None of it is sent to the authors, who run no server and receive no data automatically.
 
-Some functions read the keys you press (keyboard test, typing test, minigame), the sound being played (Sound effect) or the song playing (Spotify hook). This happens only on your computer, while you use the function. The keys and the sound are not recorded.
+Some functions read the keys you press (keyboard test, typing test, minigame), the sound being played (Sound effect) or the song playing (Spotify hook). This happens only on your computer, while you use the function. The keys and the sound are not recorded: the list of the keyboard test is only in memory and goes away when you clear it or close the program.
 
 4. CRASH REPORTS (OPTIONAL)
 

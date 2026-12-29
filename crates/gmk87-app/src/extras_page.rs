@@ -49,9 +49,9 @@ pub struct KeyTest {
     last_frame: Option<Instant>,
     /// Last key pressed while the Keys page waits for the new function (taken by the page).
     pub pressed: Option<u16>,
-    /// Last key and how many were pressed on the page.
-    last: Option<u16>,
-    presses: u32,
+    /// Keys pressed on the page, oldest first (only in memory), and the page of the list.
+    history: Vec<Pressed>,
+    history_page: usize,
     /// Test mode: when it started and what has been tested so far.
     started: Option<Instant>,
     tested: BTreeSet<u8>,
@@ -60,7 +60,33 @@ pub struct KeyTest {
     finished: Option<(Instant, Duration)>,
 }
 
+struct Pressed {
+    code: u16,
+    at: chrono::DateTime<chrono::Local>,
+}
+
+const HISTORY_ROWS: usize = 8;
+const HISTORY_COLUMNS: usize = 3;
+/// The oldest ones go away beyond this.
+const HISTORY_MAX: usize = 2000;
+
+/// Page `page` (0 = newest) of `total` items, as positions counted from the newest one.
+fn page_range(total: usize, page: usize, size: usize) -> std::ops::Range<usize> {
+    let start = (page * size).min(total);
+    start..(start + size).min(total)
+}
+
 impl KeyTest {
+    fn note(&mut self, code: u16) {
+        if self.history.len() >= HISTORY_MAX {
+            self.history.remove(0);
+        }
+        self.history.push(Pressed {
+            code,
+            at: chrono::Local::now(),
+        });
+    }
+
     fn testing(&self) -> bool {
         self.started.is_some() && self.finished.is_none()
     }
@@ -123,7 +149,7 @@ impl GmkApp {
             if games {
                 self.game_keys();
             } else {
-                self.read_keys();
+                self.read_keys(extras && ctx.input(|i| i.focused));
                 self.turn_knob(ctx);
             }
         }
@@ -205,7 +231,8 @@ impl GmkApp {
             .find(|&p| self.key_code(0, p) == hid)
     }
 
-    fn read_keys(&mut self) {
+    /// `listed`: the presses go to the list of the key test.
+    fn read_keys(&mut self, listed: bool) {
         for e in keyhook::drain() {
             match e.hid {
                 KNOB_UP | KNOB_DOWN if e.down => {
@@ -215,8 +242,9 @@ impl GmkApp {
                     if self.key_test.testing() {
                         self.key_test.knob[i] = true;
                     }
-                    self.key_test.last = Some(e.hid);
-                    self.key_test.presses += 1;
+                    if listed {
+                        self.key_test.note(e.hid);
+                    }
                     continue;
                 }
                 KNOB_UP | KNOB_DOWN => continue,
@@ -233,10 +261,10 @@ impl GmkApp {
                 continue;
             };
             if e.down {
-                if self.key_test.held.insert(position) {
-                    self.key_test.presses += 1;
+                // Windows repeats a key that is held down.
+                if self.key_test.held.insert(position) && listed {
+                    self.key_test.note(e.hid);
                 }
-                self.key_test.last = Some(e.hid);
                 if self.key_test.testing() {
                     if position == board::KNOB {
                         self.key_test.knob[0] = true;
@@ -338,6 +366,70 @@ impl GmkApp {
         }
     }
 
+    /// Every key pressed on this page, newest first, in pages.
+    fn key_history(&mut self, ui: &mut egui::Ui) {
+        let size = HISTORY_ROWS * HISTORY_COLUMNS;
+        let k = &mut self.key_test;
+        let total = k.history.len();
+        let pages = total.div_ceil(size).max(1);
+        k.history_page = k.history_page.min(pages - 1);
+        ui.horizontal(|ui| {
+            ui.strong(t("Keys pressed"));
+            ui.weak(total.to_string());
+            if total == 0 {
+                return;
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.button(t("Clear list")).clicked() {
+                    k.history.clear();
+                    k.history_page = 0;
+                }
+                ui.add_space(8.0);
+                let older = egui::Button::new(">");
+                if ui
+                    .add_enabled(k.history_page + 1 < pages, older)
+                    .on_hover_text(t("Older keys"))
+                    .clicked()
+                {
+                    k.history_page += 1;
+                }
+                ui.label(tr!(
+                    "Page {page} of {pages}",
+                    page = k.history_page + 1,
+                    pages = pages
+                ));
+                let newer = egui::Button::new("<");
+                if ui
+                    .add_enabled(k.history_page > 0, newer)
+                    .on_hover_text(t("Newer keys"))
+                    .clicked()
+                {
+                    k.history_page -= 1;
+                }
+            });
+        });
+        ui.add_space(4.0);
+        let total = k.history.len();
+        if total == 0 {
+            ui.weak(t("No key pressed yet."));
+            return;
+        }
+        let shown: Vec<_> = page_range(total, k.history_page, size)
+            .map(|i| (total - i, &k.history[total - 1 - i]))
+            .collect();
+        ui.columns(HISTORY_COLUMNS, |columns| {
+            for (ui, part) in columns.iter_mut().zip(shown.chunks(HISTORY_ROWS)) {
+                for (n, key) in part {
+                    ui.horizontal(|ui| {
+                        ui.weak(format!("{n}."));
+                        ui.strong(keycodes::long(key.code));
+                        ui.weak(key.at.format("%H:%M:%S").to_string());
+                    });
+                }
+            }
+        });
+    }
+
     fn key_test_page(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let want = self.test_lights();
         if want != self.keyboard_override {
@@ -432,47 +524,41 @@ impl GmkApp {
 
         theme::card().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.horizontal_wrapped(|ui| {
-                if let Some((_, took)) = self.key_test.finished {
-                    ui.colored_label(
-                        green(),
-                        RichText::new(tr!(
-                            "Every key worked! Test done in {secs} s.",
-                            secs = took.as_secs()
-                        ))
-                        .strong(),
-                    );
-                } else if self.key_test.testing() {
-                    let total = testable().count();
-                    let done = self.key_test.tested.len();
-                    ui.strong(tr!("{done} of {total} keys", done = done, total = total));
-                    ui.separator();
-                    ui.label(t("Knob:"));
-                    for (ok, name) in self.key_test.knob.iter().zip([
-                        t("press"),
-                        t("turn right"),
-                        t("turn left"),
-                    ]) {
-                        let text = RichText::new(name);
-                        ui.label(if *ok {
-                            text.color(green())
-                        } else {
-                            text.color(theme::muted())
-                        });
+            if self.key_test.testing() || self.key_test.finished.is_some() {
+                ui.horizontal_wrapped(|ui| {
+                    if let Some((_, took)) = self.key_test.finished {
+                        ui.colored_label(
+                            green(),
+                            RichText::new(tr!(
+                                "Every key worked! Test done in {secs} s.",
+                                secs = took.as_secs()
+                            ))
+                            .strong(),
+                        );
+                    } else if self.key_test.testing() {
+                        let total = testable().count();
+                        let done = self.key_test.tested.len();
+                        ui.strong(tr!("{done} of {total} keys", done = done, total = total));
+                        ui.separator();
+                        ui.label(t("Knob:"));
+                        for (ok, name) in self.key_test.knob.iter().zip([
+                            t("press"),
+                            t("turn right"),
+                            t("turn left"),
+                        ]) {
+                            let text = RichText::new(name);
+                            ui.label(if *ok {
+                                text.color(green())
+                            } else {
+                                text.color(theme::muted())
+                            });
+                        }
                     }
-                }
-                if self.key_test.testing() || self.key_test.finished.is_some() {
-                    ui.separator();
-                }
-                match self.key_test.last {
-                    Some(code) => ui.label(tr!(
-                        "Last key: {name} · {n} pressed",
-                        name = keycodes::long(code),
-                        n = self.key_test.presses
-                    )),
-                    None => ui.weak(t("No key pressed yet.")),
-                };
-            });
+                });
+                ui.separator();
+            }
+            self.key_history(ui);
+            ui.add_space(6.0);
             ui.weak(t(
                 "Fn is not tested: the keyboard never sends that key to the computer.",
             ));
@@ -482,5 +568,28 @@ impl GmkApp {
                 ));
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_key_list_is_split_in_pages() {
+        assert_eq!(page_range(0, 0, 24), 0..0);
+        assert_eq!(page_range(50, 0, 24), 0..24);
+        assert_eq!(page_range(50, 2, 24), 48..50);
+        assert_eq!(page_range(50, 9, 24), 50..50);
+    }
+
+    #[test]
+    fn the_key_list_drops_the_oldest() {
+        let mut k = KeyTest::default();
+        for i in 0..=HISTORY_MAX as u16 {
+            k.note(i);
+        }
+        assert_eq!(k.history.len(), HISTORY_MAX);
+        assert_eq!(k.history[0].code, 1);
     }
 }

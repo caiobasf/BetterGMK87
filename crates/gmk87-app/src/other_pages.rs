@@ -1,4 +1,4 @@
-//! Shortcuts that switch the screen (Screens page).
+//! Shortcuts that switch the screen (Settings > General).
 
 use eframe::egui;
 

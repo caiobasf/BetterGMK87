@@ -18,6 +18,7 @@ mod clock_live;
 mod clocks_page;
 mod computer;
 mod crash;
+mod doom;
 mod editor;
 mod effects;
 mod extras_page;

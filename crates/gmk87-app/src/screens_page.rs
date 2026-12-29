@@ -6,7 +6,7 @@ use chrono::{Local, Timelike};
 use eframe::egui::{self, Color32, Sense, Stroke, Vec2};
 use gmk87_proto::image::suggested_delay_ms;
 use gmk87_proto::upload::split_frames;
-use gmk87_proto::{Fit, DEFAULT_FRAME_DELAY_MS, MAX_TOTAL_FRAMES, MIN_FRAME_DELAY_MS};
+use gmk87_proto::{DEFAULT_FRAME_DELAY_MS, MAX_TOTAL_FRAMES, MIN_FRAME_DELAY_MS};
 
 use crate::app::{blue, file_name, orange, red, GmkApp, Message, Page, ScreenTab};
 use crate::i18n::t;
@@ -176,21 +176,29 @@ impl GmkApp {
     }
 
     pub fn add_file(&mut self, path: PathBuf, ctx: &egui::Context) {
-        let fit = self.fit;
         let name = stem(&path);
         if let Some(d) = self.add_draft(name, ScreenKind::Image) {
-            d.slot.load(path, fit, ctx);
+            d.slot.load(path, ctx);
         }
+    }
+
+    /// A file the user just picked: the editor opens for it right away.
+    fn add_and_edit(&mut self, path: PathBuf, ctx: &egui::Context) {
+        let before = self.drafts.len();
+        self.add_file(path, ctx);
+        let new = self.drafts.get(before).map(Draft::id);
+        self.edit_next.extend(new);
     }
 
     fn replace_file(&mut self, index: usize, path: PathBuf, ctx: &egui::Context) {
         self.edited = true;
-        let fit = self.fit;
         let d = &mut self.drafts[index];
         d.name = stem(&path);
         d.kind = ScreenKind::Image;
         d.auto_delay = true;
-        d.slot.load(path, fit, ctx);
+        d.slot.load(path, ctx);
+        let id = d.id;
+        self.edit_next.push_back(id);
     }
 
     /// Dropped files replace the screen under the cursor, go to the library or are appended.
@@ -237,7 +245,7 @@ impl GmkApp {
                     self.go_screens();
                 }
                 for path in ok {
-                    self.add_file(path, ctx);
+                    self.add_and_edit(path, ctx);
                 }
             }
         }
@@ -259,6 +267,8 @@ impl GmkApp {
     pub fn screens_page(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let busy = self.busy.is_some();
         ui.horizontal_wrapped(|ui| {
+            self.keyboard_menu(ui);
+            ui.separator();
             if ui
                 .add_enabled(!busy, egui::Button::new(t("+ Add images or GIFs…")))
                 .clicked()
@@ -268,26 +278,10 @@ impl GmkApp {
                     .add_filter(t("Images"), library::EXTENSIONS)
                     .pick_files();
                 for path in files.into_iter().flatten() {
-                    self.add_file(path, ctx);
+                    self.add_and_edit(path, ctx);
                 }
             }
             ui.separator();
-            ui.label(t("Fit:"));
-            let before = self.fit;
-            ui.add_enabled_ui(!busy, |ui| {
-                egui::ComboBox::from_id_salt("fit")
-                    .selected_text(fit_label(self.fit))
-                    .show_ui(ui, |ui| {
-                        for fit in [Fit::Cover, Fit::Contain, Fit::Stretch] {
-                            ui.selectable_value(&mut self.fit, fit, fit_label(fit));
-                        }
-                    });
-            });
-            if self.fit != before {
-                for d in &mut self.drafts {
-                    d.slot.reload(self.fit, ctx);
-                }
-            }
             ui.add_enabled(
                 !busy,
                 egui::Checkbox::new(
@@ -455,7 +449,7 @@ impl GmkApp {
                     if editable
                         && ui
                             .button(t("Adjust…"))
-                            .on_hover_text(t("Zoom, position, rotation and GIF section"))
+                            .on_hover_text(t("Position, zoom, borders, colors, rotation and GIF section"))
                             .clicked()
                     {
                         action = Some(CardAction::Edit);
@@ -523,7 +517,7 @@ impl GmkApp {
                 }
             });
         if let Some(path) = chosen {
-            self.add_file(path, ctx);
+            self.add_and_edit(path, ctx);
         }
     }
 }
@@ -564,14 +558,6 @@ fn stem(path: &std::path::Path) -> String {
     path.file_stem()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default()
-}
-
-pub fn fit_label(fit: Fit) -> &'static str {
-    match fit {
-        Fit::Cover => t("Fill (crops the edges)"),
-        Fit::Contain => t("Whole image (black bars)"),
-        Fit::Stretch => t("Stretch"),
-    }
 }
 
 #[cfg(test)]

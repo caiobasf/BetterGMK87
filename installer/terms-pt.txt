@@ -11,9 +11,9 @@ O programa é fornecido "como está", sem garantia de nenhum tipo. Enviar imagen
 
 3. O QUE FICA NO SEU COMPUTADOR
 
-O programa guarda ajustes, perfis, imagens, cópias de segurança do teclado e registros de atividade em %APPDATA%\BetterGMK87. Os registros anotam o que o programa fez e os erros dele, e podem conter nomes de pastas do seu computador. Nada disso é enviado aos autores, que não mantêm servidor e não recebem dados automaticamente.
+O programa guarda ajustes, perfis, imagens, cópias de segurança do teclado e registros de atividade em %APPDATA%\BetterGMK87. Se você jogar DOOM, os dados do jogo que você escolher, seus jogos salvos e o registro do jogo também ficam lá. Os registros anotam o que o programa fez e os erros dele, e podem conter nomes de pastas do seu computador. Nada disso é enviado aos autores, que não mantêm servidor e não recebem dados automaticamente.
 
-Algumas funções leem as teclas apertadas (teste de teclado, teste de digitação, minigame), o som que está tocando (efeito Som) ou a música atual (hook do Spotify). Isso acontece só no seu computador, enquanto você usa a função. As teclas e o som não são gravados.
+Algumas funções leem as teclas apertadas (teste de teclado, teste de digitação, minigame), o som que está tocando (efeito Som) ou a música atual (hook do Spotify). Isso acontece só no seu computador, enquanto você usa a função. As teclas e o som não são gravados: a lista do teste de teclado fica só na memória e some quando você a limpa ou fecha o programa.
 
 4. RELATÓRIOS DE FALHA (OPCIONAL)
 

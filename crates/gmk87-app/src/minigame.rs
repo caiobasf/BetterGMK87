@@ -47,7 +47,9 @@ const BRIGHT: [Rgb; 7] = [
     [255, 120, 90],
 ];
 
-pub fn palette() -> [Rgb; 256] {
+pub type Palette = [Rgb; 256];
+
+pub fn palette() -> Palette {
     let mut p = [[0; 3]; 256];
     p[..BASE.len()].copy_from_slice(&BASE);
     for (i, c) in BRIGHT.iter().enumerate() {

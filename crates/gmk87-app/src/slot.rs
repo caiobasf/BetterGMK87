@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::thread;
 
 use eframe::egui;
-use gmk87_proto::{Animation, Fit, Framing, Source};
+use gmk87_proto::{Animation, Framing, Source};
 
 /// Result of a background load: the animation and how many frames the original has.
 type Loaded = Result<(Animation, usize), String>;
@@ -69,10 +69,16 @@ impl Slot {
     }
 
     pub fn range(&self) -> Range<usize> {
-        self.range.clone().unwrap_or(0..self.raw_frames())
+        // While it loads, how many frames there are is not known yet.
+        let all = if self.is_loading() {
+            usize::MAX
+        } else {
+            self.raw_frames()
+        };
+        self.range.clone().unwrap_or(0..all)
     }
 
-    /// Has anything besides the fit changed (zoom, position, rotation, mirror or clip)?
+    /// Was anything changed in the editor?
     pub fn is_edited(&self) -> bool {
         !self.framing.is_plain() || self.range.is_some()
     }
@@ -86,8 +92,8 @@ impl Slot {
     }
 
     /// Loads on another thread, with no edits.
-    pub fn load(&mut self, path: PathBuf, fit: Fit, ctx: &egui::Context) {
-        self.framing = Framing::fit(fit);
+    pub fn load(&mut self, path: PathBuf, ctx: &egui::Context) {
+        self.framing = Framing::default();
         self.range = None;
         self.base = None;
         self.path = Some(path);
@@ -101,14 +107,6 @@ impl Slot {
             raw_frames: animation.len(),
             source: Some(animation),
             ..Self::default()
-        }
-    }
-
-    /// Rebuilds with a different fit, keeping the rest of the edit.
-    pub fn reload(&mut self, fit: Fit, ctx: &egui::Context) {
-        if self.framing.fit != fit && self.origin().is_some() {
-            self.framing.fit = fit;
-            self.rebuild(ctx);
         }
     }
 

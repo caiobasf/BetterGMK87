@@ -52,6 +52,8 @@ pub struct Encoder {
     palette: [[i32; 3]; 256],
     /// Palette indices on screen now.
     shown: Vec<u8>,
+    /// Blocks drawn with an earlier palette: the screen keeps their old colors.
+    stale: Vec<bool>,
 }
 
 impl Default for Encoder {
@@ -59,6 +61,7 @@ impl Default for Encoder {
         Self {
             palette: [[0; 3]; 256],
             shown: vec![0; WIDTH * HEIGHT],
+            stale: vec![false; BLOCKS],
         }
     }
 }
@@ -69,6 +72,14 @@ fn pixels(block: usize) -> impl Iterator<Item = usize> {
 }
 
 impl Encoder {
+    fn set_palette(&mut self, colors: &[[u8; 3]; 256]) {
+        self.palette = colors.map(|c| c.map(i32::from));
+        for b in 0..BLOCKS {
+            // Index 0 is black in every palette, so a screen not drawn on yet stays valid.
+            self.stale[b] |= pixels(b).any(|i| self.shown[i] != 0);
+        }
+    }
+
     fn distance(&self, a: u8, b: u8) -> i32 {
         let (a, b) = (self.palette[usize::from(a)], self.palette[usize::from(b)]);
         (0..3).map(|i| (a[i] - b[i]).pow(2)).sum()
@@ -118,6 +129,10 @@ impl Encoder {
                     *p = frame[i];
                     now += self.distance(*p, self.shown[i]);
                 }
+                if self.stale[b] {
+                    // More than any difference in colors: these blocks go first.
+                    now = i32::MAX;
+                }
                 if now == 0 {
                     return None;
                 }
@@ -147,6 +162,7 @@ impl Encoder {
             let [lo, hi] = block.mask.to_le_bytes();
             data.extend([(b - next) as u8, block.colors[0], block.colors[1], lo, hi]);
             next = b + 1;
+            self.stale[b] = false;
             for (k, i) in pixels(b).enumerate() {
                 self.shown[i] = block.colors[usize::from(block.mask >> k & 1)];
             }
@@ -185,7 +201,7 @@ impl<T: Transport> Video<T> {
     }
 
     pub fn set_palette(&mut self, colors: &[[u8; 3]; 256]) -> Result<()> {
-        self.encoder.palette = colors.map(|c| c.map(i32::from));
+        self.encoder.set_palette(colors);
         let bytes: Vec<u8> = colors
             .iter()
             .flat_map(|&[r, g, b]| {
@@ -284,6 +300,17 @@ mod tests {
         // Nothing changed: only the "show" goes out.
         assert_eq!(v.frame(&frame, 40).unwrap(), 0);
         v.end().unwrap();
+    }
+
+    #[test]
+    fn a_new_palette_repaints_the_screen() {
+        let mut e = gray();
+        let frame = vec![9u8; WIDTH * HEIGHT];
+        e.encode(&frame, BLOCKS);
+        assert!(e.encode(&frame, BLOCKS).is_empty());
+        e.set_palette(&std::array::from_fn(|i| [0, i as u8, 0]));
+        assert!(!e.encode(&frame, BLOCKS).is_empty());
+        assert!(e.encode(&frame, BLOCKS).is_empty());
     }
 
     #[test]

@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -27,6 +28,7 @@ use crate::factory_reset::Way;
 use crate::firmware_backup;
 use crate::i18n::{t, t_dyn};
 use crate::keyboard_settings::{GlobalLight, KeyboardSettings, Plan, Remap};
+use crate::minigame::Palette;
 use crate::screens::{Layout, ScreenKind, Target};
 use crate::sent::{frame_data, layout_of, Screen, Sent, Stored};
 use crate::shortcuts::Action;
@@ -85,8 +87,8 @@ pub enum Request {
     FlashFromFactory(Vec<u8>),
     /// The firmware part of going back to factory, the way the user confirmed.
     FactoryReset(Way),
-    /// Palette indices of [`crate::minigame`]; only the latest counts; the first opens the video.
-    GameFrame(Vec<u8>),
+    /// Palette indices and their colors; only the latest counts; the first opens the video.
+    GameFrame(Vec<u8>, Arc<Palette>),
     /// Gives the screen back to its animation.
     GameEnd,
     /// Palette indices of [`crate::nowplaying`]; the minigame has priority over it.
@@ -94,7 +96,7 @@ pub enum Request {
     LiveEnd,
 }
 
-/// Who owns the video; each has its own palette.
+/// Who owns the video.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum VideoOwner {
     Game,
@@ -123,9 +125,12 @@ const GAME_IDLE: Duration = Duration::from_secs(30);
 /// A Claude Code event pauses the live screen this long.
 const LIVE_HOLD: Duration = Duration::from_secs(10);
 
+/// Attempts without an answer over 2.4G before the window says so.
+const AWAY_AFTER: u8 = 3;
+
 struct GameLink {
     video: gmk87_proto::video::Video<Box<dyn Transport>>,
-    palette: VideoOwner,
+    palette: Arc<Palette>,
     sent_at: Instant,
     fed_at: Instant,
 }
@@ -198,6 +203,8 @@ pub enum Event {
     Battery(Option<gmk87_proto::project_store::Battery>),
     Banks(Result<Banks, String>),
     Keyboard(Result<(), String>),
+    /// No answer over 2.4G for a while: what is missing goes when the keyboard is back.
+    KeyboardAway,
     Side(Result<(), String>),
     BackupDone(Result<PathBuf, String>),
     /// The factory firmware is in place: the app erases the settings.
@@ -268,6 +275,9 @@ pub fn spawn(
                 global: GlobalLight::default(),
                 asleep: false,
                 waking: None,
+                missed: 0,
+                save_missed: 0,
+                trouble: false,
                 device,
                 sim_absent: absent,
                 applied: Applied::default(),
@@ -276,6 +286,7 @@ pub fn spawn(
                 frame_due: None,
                 game: None,
                 game_frame: None,
+                game_palette: Arc::new(crate::minigame::palette()),
                 game_dirty: false,
                 game_retry: None,
                 game_screen: None,
@@ -334,6 +345,11 @@ struct Worker {
     asleep: bool,
     /// Failed attempts to bring the lights back after a rest; `None` once they are back.
     waking: Option<u8>,
+    /// Attempts in a row with no answer over 2.4G: lights and keys, and saving to the keyboard.
+    missed: u8,
+    save_missed: u8,
+    /// The window shows an error or a wait that the next success must clear.
+    trouble: bool,
     /// Device picked by hand, when the GMK87 is not recognized on its own.
     device: Option<DeviceId>,
     /// Simulator with no keyboard until the user picks a device (to test the UI).
@@ -345,6 +361,7 @@ struct Worker {
     frame_due: Option<Instant>,
     game: Option<GameLink>,
     game_frame: Option<Vec<u8>>,
+    game_palette: Arc<Palette>,
     game_dirty: bool,
     game_retry: Option<Instant>,
     game_screen: Option<GameScreen>,
@@ -445,6 +462,8 @@ impl Worker {
         info!(?conn, "connection");
         self.conn = conn.clone();
         self.emit(Event::Conn(conn));
+        self.save_missed = 0;
+        self.back_in_reach();
         self.reapply_keyboard();
         true
     }
@@ -651,6 +670,29 @@ impl Worker {
         result
     }
 
+    /// No answer over 2.4G: a lost packet or a sleeping keyboard, not a refusal.
+    fn out_of_reach(&self, e: &Error) -> bool {
+        matches!(self.conn, Conn::Project { wireless: true, .. })
+            && matches!(e, Error::Timeout { .. })
+    }
+
+    /// Lights and keys did not get there: what is missing is sent again later.
+    fn try_later(&mut self) {
+        self.missed = self.missed.saturating_add(1);
+        self.keyboard_due = Some(Instant::now() + retry_after(self.missed));
+        if self.missed == AWAY_AFTER && !self.resting() {
+            self.trouble = true;
+            self.emit(Event::KeyboardAway);
+        }
+    }
+
+    fn back_in_reach(&mut self) {
+        self.missed = 0;
+        if std::mem::take(&mut self.trouble) {
+            self.emit(Event::Keyboard(Ok(())));
+        }
+    }
+
     fn show(&mut self, target: Target) -> gmk87_proto::Result<Config> {
         let layout = self.layout.clone();
         let Conn::Project { wireless, .. } = self.conn else {
@@ -660,15 +702,25 @@ impl Worker {
             Target::Screen(i) => layout.step_now(i),
             Target::Clock => 0,
         };
-        let result = open_project_on(wireless, self.device).and_then(|mut port| {
-            let mut config = project::identify(&mut port)?.config;
-            layout.place(&mut config, target, step)?;
-            if config.frame_delay_ms() < MIN_FRAME_DELAY_MS {
-                config.set_frame_delay_ms(DEFAULT_FRAME_DELAY_MS)?;
+        let device = self.device;
+        let switch = || {
+            open_project_on(wireless, device).and_then(|mut port| {
+                let mut config = project::identify(&mut port)?.config;
+                layout.place(&mut config, target, step)?;
+                if config.frame_delay_ms() < MIN_FRAME_DELAY_MS {
+                    config.set_frame_delay_ms(DEFAULT_FRAME_DELAY_MS)?;
+                }
+                project::show(&mut port, &config)?;
+                Ok(config)
+            })
+        };
+        let mut result = switch();
+        // It only changes the keyboard's RAM: a lost answer is worth another try.
+        for _ in 0..2 {
+            if result.as_ref().is_err_and(|e| self.out_of_reach(e)) {
+                result = switch();
             }
-            project::show(&mut port, &config)?;
-            Ok(config)
-        });
+        }
         self.note_project(result)
     }
 
@@ -802,8 +854,9 @@ impl Worker {
             Request::Confirm(keep) => return self.confirm(keep),
             Request::FlashFromFactory(image) => return self.flash_from_factory(&image),
             Request::FactoryReset(way) => return self.factory_reset(way),
-            Request::GameFrame(frame) => {
+            Request::GameFrame(frame, palette) => {
                 self.video_owner = VideoOwner::Game;
+                self.game_palette = palette;
                 self.game_frame = Some(frame);
                 self.game_dirty = true;
                 if let Some(link) = &mut self.game {
@@ -825,6 +878,7 @@ impl Worker {
                 }
                 self.live_hold = None;
                 self.video_owner = VideoOwner::Live;
+                self.game_palette = Arc::new(crate::nowplaying::palette());
                 self.game_frame = Some(frame);
                 self.game_dirty = true;
                 if let Some(link) = &mut self.game {
@@ -1247,10 +1301,10 @@ impl Worker {
     /// After a rest the keyboard itself may be asleep: the lights are sent until they arrive.
     fn note_waking(&mut self, ok: bool) {
         if let Some(n) = self.waking {
-            self.waking = (!ok).then_some(n.saturating_add(1));
+            let n = n.saturating_add(1);
+            self.waking = (!ok).then_some(n);
             if !ok {
-                let wait = if n < 5 { 2 } else { 15 };
-                self.keyboard_due = Some(Instant::now() + Duration::from_secs(wait));
+                self.keyboard_due = Some(Instant::now() + retry_after(n));
             }
         }
     }
@@ -1312,6 +1366,9 @@ impl Worker {
         let new_light = want.lights_set && self.applied.lighting != Some(light);
         if !new_light && !new_colors && want.remaps == self.applied.remaps {
             self.note_waking(side_ok);
+            if side_ok {
+                self.back_in_reach();
+            }
             return;
         }
         // Only a new frame of an app-drawn effect: not saved and not reported.
@@ -1361,20 +1418,41 @@ impl Worker {
             }
             self.applied.remaps = want.remaps;
         }
+        let lost = result.as_ref().is_err_and(|e| self.out_of_reach(e));
+        if lost {
+            self.try_later();
+        }
         self.note_waking(side_ok && result.is_ok());
-        if let Err(e) = &result {
-            warn!(error = %e, "lights or keys not applied");
-            if drawn {
-                // Keyboard asleep or out of reach: try the next frame a bit later.
-                self.frame_due = Some(Instant::now() + Duration::from_secs(2));
+        match &result {
+            Err(e) => {
+                if lost && self.missed > 1 {
+                    debug!(error = %e, missed = self.missed, "lights or keys still not applied");
+                } else {
+                    warn!(error = %e, "lights or keys not applied");
+                }
+                if drawn {
+                    // Try the next frame a bit later.
+                    let later = Instant::now() + Duration::from_secs(2);
+                    self.frame_due = Some(self.keyboard_due.filter(|_| lost).unwrap_or(later));
+                }
+                if lost {
+                    return;
+                }
             }
-        } else if frame_only {
-            return;
+            Ok(()) => {
+                if side_ok {
+                    self.back_in_reach();
+                }
+                if frame_only {
+                    return;
+                }
+            }
         }
         if resting {
             // Not something the user asked for: no message.
             return;
         }
+        self.trouble |= result.is_err();
         self.emit(Event::Keyboard(result.map_err(|e| e.to_string())));
     }
 
@@ -1424,11 +1502,11 @@ impl Worker {
             _ => return Ok(None),
         };
         let mut video = gmk87_proto::video::Video::begin(transport)?;
-        video.set_palette(&palette_of(self.video_owner))?;
+        video.set_palette(&self.game_palette)?;
         info!(owner = ?self.video_owner, "video opened");
         Ok(Some(GameLink {
             video,
-            palette: self.video_owner,
+            palette: self.game_palette.clone(),
             sent_at: Instant::now(),
             fed_at: Instant::now(),
         }))
@@ -1491,12 +1569,11 @@ impl Worker {
         let Some(link) = self.game.as_mut() else {
             return;
         };
-        let owner = self.video_owner;
-        let palette = if link.palette == owner {
+        let palette = if link.palette == self.game_palette {
             Ok(())
         } else {
-            link.palette = owner;
-            link.video.set_palette(&palette_of(owner))
+            link.palette = self.game_palette.clone();
+            link.video.set_palette(&link.palette)
         };
         match palette.and_then(|()| link.video.frame(frame, GAME_BUDGET)) {
             Ok(sent) => {
@@ -1659,8 +1736,17 @@ impl Worker {
             Ok(s) => info!(sequence = s.sequence, "settings saved on the keyboard"),
             Err(e) => warn!(error = %e, "settings not saved on the keyboard"),
         }
-        if let Err(e) = result {
-            self.emit(Event::NotSavedOnKeyboard(e.to_string()));
+        match result {
+            Ok(_) => self.save_missed = 0,
+            Err(e) if self.out_of_reach(&e) => {
+                self.save_missed = self.save_missed.saturating_add(1);
+                self.save_due = Some(Instant::now() + retry_after(self.save_missed));
+                if self.save_missed == AWAY_AFTER {
+                    let e = t("no answer over 2.4G; the app keeps trying");
+                    self.emit(Event::NotSavedOnKeyboard(e.to_string()));
+                }
+            }
+            Err(e) => self.emit(Event::NotSavedOnKeyboard(e.to_string())),
         }
     }
 
@@ -2085,6 +2171,11 @@ impl Worker {
                     self.applied.lighting = Some(l);
                 }
             }
+            Err(e) if self.out_of_reach(e) => {
+                debug!(error = %e, "side LED not applied; it is sent again later");
+                self.try_later();
+                return false;
+            }
             Err(e) => warn!(error = %e, "side LED not applied"),
         }
         let ok = result.is_ok();
@@ -2264,9 +2355,20 @@ fn gmk87_by_bluetooth() -> bool {
     })
 }
 
-fn palette_of(owner: VideoOwner) -> [[u8; 3]; 256] {
-    match owner {
-        VideoOwner::Game => crate::minigame::palette(),
-        VideoOwner::Live => crate::nowplaying::palette(),
+/// Seconds until the next attempt, after `missed` in a row without an answer.
+fn retry_after(missed: u8) -> Duration {
+    Duration::from_secs(if missed <= 5 { 2 } else { 15 })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lost_answers_are_retried_ever_less_often() {
+        assert_eq!(retry_after(1), Duration::from_secs(2));
+        assert_eq!(retry_after(5), Duration::from_secs(2));
+        assert_eq!(retry_after(6), Duration::from_secs(15));
+        assert_eq!(retry_after(u8::MAX), Duration::from_secs(15));
     }
 }

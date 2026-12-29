@@ -74,7 +74,22 @@ struct Entry {
 }
 
 /// Newest to oldest; the texts are keys of the i18n tables.
-const ENTRIES: [Entry; 9] = [
+const ENTRIES: [Entry; 10] = [
+    Entry {
+        version: "",
+        title: "Doom, screens and keys",
+        date: (2026, 12, 29),
+        channel: Channel::Beta,
+        media: Media::Typing,
+        summary: "DOOM runs on the keyboard screen, and the pages for screens, lights and keys got simpler.",
+        changes: &[
+            "Over 2.4G, lights and keys that did not arrive are sent again by themselves.",
+            "The editor opens as soon as you add an image, with borders, brightness, contrast and saturation.",
+            "The screen shortcuts moved to Settings > General, and the keyboard's screens to a menu.",
+            "The keyboard test lists every key you pressed.",
+        ],
+        tags: &[Tag::Feature, Tag::Improvement],
+    },
     Entry {
         version: "",
         title: "Factory means factory",
