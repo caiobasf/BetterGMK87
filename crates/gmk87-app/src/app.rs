@@ -306,6 +306,8 @@ pub struct GmkApp {
     close_now: bool,
     /// "Select device" window open, the list received and whether it shows all devices.
     device_picker: bool,
+    /// The window opened by "Try without a keyboard".
+    pub demo: Option<std::process::Child>,
     pub devices: Option<Result<Vec<DeviceSummary>, String>>,
     all_devices: bool,
     pub clocks: crate::clocks_page::Gallery,
@@ -443,6 +445,7 @@ impl GmkApp {
             close_confirm: false,
             close_now: false,
             device_picker: false,
+            demo: None,
             devices: None,
             all_devices: false,
             clocks: Default::default(),
@@ -481,8 +484,7 @@ impl GmkApp {
         }
         app.register_shortcuts();
         app.refresh_hooks_status();
-        let simulated = std::env::args().any(|a| a == "--sim" || a == "--sim-absent");
-        if !simulated || std::env::var_os("GMK87_RELEASES_URL").is_some() {
+        if !crate::demo::simulated() || std::env::var_os("GMK87_RELEASES_URL").is_some() {
             app.check_app_update(&cc.egui_ctx, false);
         }
         app
@@ -1305,6 +1307,7 @@ impl GmkApp {
         let current: Option<DeviceId> = self.settings.device.map(Into::into);
         let mut choice: Option<Option<DeviceId>> = None;
         let mut refresh = false;
+        let mut demo = false;
         let modal = theme::modal("device_picker").show(ctx, |ui| {
             ui.set_width(520.0);
             ui.heading(t("Select device"));
@@ -1339,6 +1342,24 @@ impl GmkApp {
             });
             if auto.inner {
                 choice = Some(None);
+            }
+            if self.conn != Conn::Simulated {
+                ui.add_space(4.0);
+                theme::row().show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.vertical(|ui| {
+                            ui.strong(t("Simulated GMK87"));
+                            ui.label(
+                                RichText::new(t("Opens another window to explore the app; nothing is sent to a keyboard."))
+                                    .small()
+                                    .color(theme::muted()),
+                            );
+                        });
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            demo = ui.button(t("Try")).clicked();
+                        });
+                    });
+                });
             }
             ui.add_space(6.0);
             ui.horizontal(|ui| {
@@ -1428,7 +1449,10 @@ impl GmkApp {
             self.devices = None;
             self.worker.send(Request::ListDevices);
         }
-        if let Some(device) = choice {
+        if demo {
+            self.open_demo();
+            self.device_picker = false;
+        } else if let Some(device) = choice {
             self.use_device(device);
         } else if modal.inner || modal.should_close() {
             self.device_picker = false;
@@ -1505,6 +1529,18 @@ impl GmkApp {
                             self.use_device(None);
                         }
                     });
+                    if self.conn != Conn::Unknown {
+                        ui.add_space(6.0);
+                        let hint =
+                            t("Opens another window to explore the app; nothing is sent to a keyboard.");
+                        if ui
+                            .button(t("Try without a keyboard"))
+                            .on_hover_text(hint)
+                            .clicked()
+                        {
+                            self.open_demo();
+                        }
+                    }
                 });
             });
         });

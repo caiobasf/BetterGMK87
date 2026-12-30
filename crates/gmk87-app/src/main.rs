@@ -18,6 +18,7 @@ mod clock_live;
 mod clocks_page;
 mod computer;
 mod crash;
+mod demo;
 mod doom;
 mod editor;
 mod effects;
@@ -74,7 +75,7 @@ mod worker;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::{mpsc, Arc, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use eframe::egui;
 
@@ -238,9 +239,8 @@ fn main() -> eframe::Result {
     };
     tracing::info!(simulated, background, owns_pipe, "opening the app");
 
-    if !simulated {
-        ipc::mark_running();
-    }
+    // The simulator too: its window also keeps the .exe in use.
+    ipc::mark_running();
     let settings = AppSettings::load();
     crash::watch(settings.crash_reports);
     let notify_slot = ctx_slot.clone();
@@ -372,7 +372,7 @@ fn forget_this_app() -> i32 {
     }
 }
 
-/// Called by the hooks. Never blocks Claude Code: exits 0 even when the app is unreachable.
+/// Called by the hooks. Never blocks Claude Code: exits 0 even when the app is closed.
 fn run_event(state: Option<String>) -> i32 {
     let state: ClaudeState = match state.as_deref().map(str::parse) {
         Some(Ok(s)) => s,
@@ -391,22 +391,9 @@ fn run_event(state: Option<String>) -> i32 {
     };
     match ipc::send(&message, Duration::from_millis(500)) {
         Ok(true) => 0,
-        Ok(false) => {
-            // No app open: start it in the background and retry for 5 s.
-            if let Err(e) = spawn_background() {
-                eprintln!("warning: could not start the app: {e}");
-                return 0;
-            }
-            let deadline = Instant::now() + Duration::from_secs(5);
-            while Instant::now() < deadline {
-                std::thread::sleep(Duration::from_millis(100));
-                if let Ok(true) = ipc::send(&message, Duration::from_millis(200)) {
-                    return 0;
-                }
-            }
-            eprintln!("warning: the app did not respond");
-            0
-        }
+        // Never start the app here: hooks fire on every tool use, so it would come back right after
+        // the user quits it, and lock the .exe during a build.
+        Ok(false) => 0,
         Err(e) => {
             eprintln!("warning: failed to talk to the app: {e}");
             0
@@ -500,7 +487,7 @@ fn export_clocks(out: &std::path::Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// `export-anim FOLDER`: writes the mascot scene GIFs and the `claude-frames.png` sheet.
+/// `export-anim FOLDER`: writes the mascot scene GIFs and the `clawd-frames.png` sheet.
 fn export_animations(dir: &std::path::Path) -> anyhow::Result<()> {
     use image::RgbImage;
 
@@ -523,7 +510,7 @@ fn export_animations(dir: &std::path::Path) -> anyhow::Result<()> {
         }
     }
     if let Some(sheet) = sheet {
-        sheet.save(dir.join("claude-frames.png"))?;
+        sheet.save(dir.join("clawd-frames.png"))?;
     }
     Ok(())
 }
@@ -584,24 +571,6 @@ fn hook_event_from_stdin() -> Option<String> {
         Some(kind) => Some(format!("{event}:{kind}")),
         None => Some(event.to_string()),
     }
-}
-
-fn spawn_background() -> std::io::Result<()> {
-    let exe = std::env::current_exe()?;
-    let mut cmd = std::process::Command::new(exe);
-    cmd.arg("--background")
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        // Detached, so it does not die with the hook's terminal.
-        const DETACHED_PROCESS: u32 = 0x0000_0008;
-        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-        cmd.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
-    }
-    cmd.spawn().map(|_| ())
 }
 
 /// Window, taskbar and tray icon (the .exe's own icon comes from build.rs).

@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::hooks_page::HookKind;
 use crate::i18n::t;
 use crate::keyboard_settings::KeyboardSettings;
+use crate::mascot::Scene;
 use crate::screens::{Layout, Target};
 use crate::shortcuts::Shortcut;
 
@@ -124,6 +125,8 @@ pub struct ClaudeSettings {
     pub working: ScreenChoice,
     pub waiting: ScreenChoice,
     pub idle: ScreenChoice,
+    /// The character for each state, in the order of `ClaudeState::ALL`.
+    pub clawd: [Scene; 3],
     /// Minimum time between automatic switches (protects the flash).
     pub min_interval_s: u32,
     /// One screen shows context and usage limits, rewritten periodically.
@@ -137,9 +140,9 @@ impl Default for ClaudeSettings {
         Self {
             enabled: true,
             working: ScreenChoice::Screen(0),
-            // Mascot button order: hammering first, idle afterwards.
             waiting: ScreenChoice::Screen(1),
             idle: ScreenChoice::Screen(1),
+            clawd: [Scene::Coding, Scene::Question, Scene::Sleeping],
             min_interval_s: DEFAULT_MIN_INTERVAL_S,
             status_enabled: false,
             status_min_minutes: DEFAULT_STATUS_MINUTES,
@@ -280,8 +283,11 @@ pub fn app_dir() -> PathBuf {
 
 impl AppSettings {
     fn path() -> PathBuf {
-        // The simulator does not touch the real app's settings.
-        let simulated = std::env::args().any(|a| a == "--sim" || a == "--sim-absent");
+        Self::path_for(crate::demo::simulated())
+    }
+
+    /// The simulator does not touch the real app's settings.
+    fn path_for(simulated: bool) -> PathBuf {
         app_dir().join(if simulated {
             "settings-sim.json"
         } else {
@@ -291,8 +297,20 @@ impl AppSettings {
 
     /// A missing or invalid file gives the defaults (invalid is logged).
     pub fn load() -> Self {
-        let path = Self::path();
-        let loaded = match std::fs::read_to_string(&path) {
+        Self::load_from(&Self::path())
+    }
+
+    /// The demonstration opens in the language and theme in use here; the rest it keeps to itself.
+    pub fn prepare_demo(real: &Self) -> std::io::Result<()> {
+        let path = Self::path_for(true);
+        let mut demo = Self::load_from(&path);
+        demo.language = real.language;
+        demo.appearance = real.appearance;
+        demo.save_to(&path)
+    }
+
+    fn load_from(path: &std::path::Path) -> Self {
+        let loaded = match std::fs::read_to_string(path) {
             Ok(text) => serde_json::from_str(&text).unwrap_or_else(|e| {
                 tracing::warn!(error = %e, path = %path.display(), "invalid settings; using the defaults");
                 Self::default()
@@ -325,7 +343,10 @@ impl AppSettings {
     }
 
     pub fn save(&self) -> std::io::Result<()> {
-        let path = Self::path();
+        self.save_to(&Self::path())
+    }
+
+    fn save_to(&self, path: &std::path::Path) -> std::io::Result<()> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
@@ -333,7 +354,7 @@ impl AppSettings {
         // Write to a temp file and swap, so the file is never left half-written.
         let tmp = path.with_extension("json.tmp");
         std::fs::write(&tmp, text)?;
-        std::fs::rename(&tmp, &path)
+        std::fs::rename(&tmp, path)
     }
 }
 

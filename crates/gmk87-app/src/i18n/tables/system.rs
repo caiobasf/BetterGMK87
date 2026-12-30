@@ -209,4 +209,7 @@ pub const TABLE: &[(&str, &str, &str)] = &[
     ("The editor opens as soon as you add an image, with borders, brightness, contrast and saturation.", "O editor abre assim que você adiciona uma imagem, com bordas, brilho, contraste e saturação.", "添加图像后立即打开编辑器，可调整边框、亮度、对比度和饱和度。"),
     ("The screen shortcuts moved to Settings > General, and the keyboard's screens to a menu.", "Os atalhos de tela foram para Configurações > Geral, e as telas do teclado para um menu.", "屏幕快捷键移到了“设置 > 常规”，键盘上的屏幕放进了菜单。"),
     ("The keyboard test lists every key you pressed.", "O teste do teclado lista todas as teclas apertadas.", "键盘测试会列出你按过的所有按键。"),
+    ("Claude Code's hooks no longer open the app: once you quit it, it stays closed.", "Os hooks do Claude Code não abrem mais o app: depois de sair, ele continua fechado.", "Claude Code 的钩子不再自动打开应用：退出后，应用会保持关闭。"),
+    ("Try without a keyboard: a button opens the app with a simulated GMK87.", "Testar sem teclado: um botão abre o app com um GMK87 simulado.", "无键盘试用：点击按钮即可用模拟的 GMK87 打开应用。"),
+    ("Meet Clawd: twelve new animated characters for Claude Code's hook, one for each state.", "Conheça o Clawd: doze novos personagens animados para o hook do Claude Code, um para cada estado.", "认识 Clawd：为 Claude Code 钩子新增十二个动画角色，每种状态对应一个。"),
 ];

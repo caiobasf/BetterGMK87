@@ -179,9 +179,12 @@ ignored. `backup/` stays out too: it has the keyboard's state and pairing keys.
   call.
   Status screen: `statusline.rs` (status line command + installation, chaining the previous status
   line), `status.rs` (usage numbers and the 240×135 drawing), `font.rs` (5×7 font).
-  Animations: `mascot.rs` draws the Claude Code pixel mascot in code. Changed the art? Run
+  Animations: `mascot.rs` draws Clawd in code (user decision, 2026-12-30: the mascot is called Clawd,
+  after the user's reference pictures): twelve scenes on a grid of 60×33 cells, picked per state in the
+  Claude Code hook (`ClaudeSettings::clawd`). He has no mouth: feelings are only in the eyes, and movement
+  is soft, by the pixel (user decision, 2026-12-30; `Warp`, `wave`, `bump`). Changed the art? Run
   `target/debug/BetterGMK87.exe export-anim assets/anim` and check
-  `assets/anim/claude-frames.png`.
+  `assets/anim/clawd-frames.png`.
   The interface font has no arrows (`←`, `→`, `◀`): use `<`, `>` or text.
 
 Many identifiers in the crates were renamed from Portuguese to English on 2026-12-19; if a file,
@@ -275,5 +278,5 @@ send commands through the receiver unless the user asks.
 - Everything is English (see the git rules): code, identifiers, comments, user-facing text, CLI
   `--help`, logs and docs. Portuguese (and Chinese) exist only as selectable interface
   translations in the i18n tables, whose key is the English text.
-- The animations use the Claude Code mascot, by user decision: it is part of the app. Do not invent
-  characters.
+- The animations use Clawd, by user decision: it is part of the app. New variations are outfits and
+  props on Clawd, not other characters.

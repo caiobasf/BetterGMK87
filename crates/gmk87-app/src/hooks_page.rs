@@ -11,6 +11,7 @@ use crate::claude::{
     ClaudeState, ScreenChoice, MAX_MIN_INTERVAL_S, MAX_STATUS_MINUTES, MIN_STATUS_MINUTES,
 };
 use crate::i18n::t;
+use crate::mascot::{Scene, DELAY_MS, FRAMES};
 use crate::tr;
 use crate::worker::Request;
 use crate::{hooks, statusline};
@@ -72,10 +73,13 @@ const STORE: [(&str, &[HookKind]); 5] = [
 
 const CARD: Vec2 = Vec2::new(272.0, 246.0);
 const DEMO: Vec2 = Vec2::new(240.0, 135.0);
+/// A character in the picker: the screen at half size.
+const CLAWD: Vec2 = Vec2::new(120.0, 67.5);
 
 /// Card demo screens, made once; animated ones swap their texture.
 pub struct HookDemos {
-    claude: Vec<egui::TextureHandle>,
+    /// The frame each scene of Clawd shows now, in the order of `Scene::ALL`.
+    claude: Vec<(usize, egui::TextureHandle)>,
     status: egui::TextureHandle,
     spotify: egui::TextureHandle,
     spotify_second: u64,
@@ -84,12 +88,9 @@ pub struct HookDemos {
 
 impl HookDemos {
     fn new(ctx: &egui::Context) -> Self {
-        use crate::mascot::Scene;
         let claude = Scene::ALL
-            .iter()
-            .flat_map(|s| s.frames())
-            .enumerate()
-            .map(|(i, img)| texture(ctx, &format!("demo_claude_{i}"), &img))
+            .into_iter()
+            .map(|s| (0, texture(ctx, s.file_name(), &s.frame(0))))
             .collect();
         let now = chrono::Local::now();
         let hours = |h: i64| Some(now.timestamp() + h * 3600);
@@ -114,11 +115,27 @@ impl HookDemos {
         }
     }
 
+    fn clawd(&mut self, scene: Scene, t: f64) -> &egui::TextureHandle {
+        let i = (t * 1000.0 / f64::from(DELAY_MS)) as usize % FRAMES;
+        let (shown, tex) = &mut self.claude[scene as usize];
+        if *shown != i {
+            *shown = i;
+            let img = scene.frame(i);
+            let size = [img.width() as usize, img.height() as usize];
+            tex.set(
+                egui::ColorImage::from_rgb(size, img.as_raw()),
+                egui::TextureOptions::NEAREST,
+            );
+        }
+        tex
+    }
+
     fn frame(&mut self, kind: HookKind, t: f64) -> &egui::TextureHandle {
         match kind {
+            // One character after the other, two loops of each.
             HookKind::Claude => {
-                let i = (t * 1000.0 / f64::from(crate::mascot::DELAY_MS)) as usize;
-                &self.claude[i % self.claude.len()]
+                let turn = (t * 1000.0 / f64::from(DELAY_MS)) as usize / (2 * FRAMES);
+                self.clawd(Scene::ALL[turn % Scene::ALL.len()], t)
             }
             HookKind::Status => &self.status,
             HookKind::Spotify => {
@@ -162,7 +179,7 @@ impl GmkApp {
                         self.hook_row(ui, t(title), kinds, t("Coming soon"));
                     }
                 });
-            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+            ctx.request_repaint_after(std::time::Duration::from_millis(u64::from(DELAY_MS) / 2));
         }
         if open > 0.0 {
             self.hook_settings(ui, page, open, ctx);
@@ -459,16 +476,8 @@ impl GmkApp {
             .show(ui, |ui| match kind {
                 HookKind::Claude => {
                     self.claude_panel(ui);
-                    ui.add_space(8.0);
-                    if ui
-                        .button(t("Add the mascot to the screens"))
-                        .on_hover_text(t(
-                            "Adds two animations to the list: hammering (working) and idle (waiting or finished). Nothing is sent to the keyboard until you click Send.",
-                        ))
-                        .clicked()
-                    {
-                        self.add_mascot(ctx);
-                    }
+                    ui.add_space(18.0);
+                    self.clawd_picker(ui, ctx);
                 }
                 HookKind::Status => self.usage_panel(ui),
                 HookKind::Spotify => self.spotify_panel(ui),
@@ -695,6 +704,9 @@ impl GmkApp {
     }
 
     fn change_statusline(&mut self, install: bool) -> bool {
+        if self.refuse_in_demo() {
+            return false;
+        }
         let result = (|| -> std::io::Result<()> {
             if install {
                 statusline::install_file(&std::env::current_exe()?)
@@ -740,6 +752,9 @@ impl GmkApp {
     }
 
     fn change_hooks(&mut self, install: bool) -> bool {
+        if self.refuse_in_demo() {
+            return false;
+        }
         let result = (|| -> Result<PathBuf, String> {
             let path = hooks::settings_path().ok_or(t("unknown user folder"))?;
             let exe = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -780,28 +795,113 @@ impl GmkApp {
         ok
     }
 
-    fn add_mascot(&mut self, ctx: &egui::Context) {
-        use crate::mascot::Scene;
+    /// One row of characters per state; the one picked is outlined.
+    fn clawd_picker(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        ui.label(egui::RichText::new(t("Clawd on the screen")).font(crate::theme::legend(16.0)));
+        ui.label(
+            egui::RichText::new(t("Pick a character for each state."))
+                .color(crate::theme::muted()),
+        );
+        let time = self.clock.elapsed().as_secs_f64();
+        let mut picked = self.settings.claude.clawd;
+        for (state, chosen) in ClaudeState::ALL.into_iter().zip(&mut picked) {
+            ui.add_space(8.0);
+            ui.label(format!("{}: {}", state.label(), chosen.label()));
+            egui::ScrollArea::horizontal()
+                .id_salt(("clawd", state.as_str()))
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        for scene in Scene::ALL {
+                            let Some(demos) = &mut self.hook_demos else {
+                                continue;
+                            };
+                            let image = egui::Image::new(demos.clawd(scene, time))
+                                .fit_to_exact_size(CLAWD)
+                                .corner_radius(6)
+                                .sense(egui::Sense::click());
+                            let response = ui
+                                .add(image)
+                                .on_hover_cursor(egui::CursorIcon::PointingHand);
+                            let on = *chosen == scene;
+                            response.widget_info(|| {
+                                egui::WidgetInfo::selected(
+                                    egui::Role::RadioButton,
+                                    true,
+                                    on,
+                                    format!("{}: {}", state.label(), scene.label()),
+                                )
+                            });
+                            if on || response.hovered() {
+                                let color = if on {
+                                    crate::theme::text()
+                                } else {
+                                    crate::theme::muted()
+                                };
+                                ui.painter().rect_stroke(
+                                    response.rect,
+                                    6.0,
+                                    egui::Stroke::new(if on { 3.0 } else { 1.5 }, color),
+                                    egui::StrokeKind::Inside,
+                                );
+                            }
+                            if response.on_hover_text(scene.label()).clicked() {
+                                *chosen = scene;
+                            }
+                        }
+                    });
+                });
+        }
+        if picked != self.settings.claude.clawd {
+            self.settings.claude.clawd = picked;
+            self.save_settings();
+        }
+        ui.add_space(10.0);
+        if ui
+            .add(crate::theme::primary(t("Add Clawd to the screens")))
+            .on_hover_text(t(
+                "Adds the characters you picked to the list of screens and links each one to its state. Nothing is sent to the keyboard until you save the changes there.",
+            ))
+            .clicked()
+        {
+            self.add_clawd(ctx);
+        }
+        ctx.request_repaint_after(std::time::Duration::from_millis(u64::from(DELAY_MS) / 2));
+    }
+
+    /// The picked scenes become the last screens of the list, and the states point to them.
+    fn add_clawd(&mut self, ctx: &egui::Context) {
         let dir = self.library.dir().to_path_buf();
-        let result = std::fs::create_dir_all(&dir)
-            .map_err(|e| e.to_string())
-            .and_then(|()| {
-                Scene::ALL
-                    .iter()
-                    .map(|s| {
-                        let path = dir.join(s.file_name());
-                        s.write_gif(&path).map(|()| path).map_err(|e| e.to_string())
-                    })
-                    .collect::<Result<Vec<_>, _>>()
-            });
-        self.library.refresh();
-        match result {
-            Ok(paths) => {
-                for path in paths {
-                    self.add_file(path, ctx);
-                }
-                self.go_screens();
+        let mut rules = self.settings.claude.clone();
+        let mut added: Vec<(Scene, u8)> = Vec::new();
+        let result = std::fs::create_dir_all(&dir).map_err(|e| e.to_string());
+        let result = result.and_then(|()| {
+            for (state, scene) in ClaudeState::ALL.into_iter().zip(rules.clawd) {
+                let index = match added.iter().find(|(s, _)| *s == scene) {
+                    Some(&(_, index)) => index,
+                    None => {
+                        let path = dir.join(scene.file_name());
+                        scene.write_gif(&path).map_err(|e| e.to_string())?;
+                        let index = self.drafts.len();
+                        self.add_file(path, ctx);
+                        // The list is full, and `add_file` said so.
+                        if self.drafts.len() == index {
+                            break;
+                        }
+                        added.push((scene, index as u8));
+                        index as u8
+                    }
+                };
+                *rules.choice_mut(state) = ScreenChoice::Screen(index);
             }
+            Ok(())
+        });
+        self.library.refresh();
+        self.settings.claude = rules;
+        self.save_settings();
+        match result {
+            Ok(()) => self.go_screens(),
             Err(e) => {
                 self.message = Some(Message {
                     ok: false,

@@ -102,12 +102,13 @@ before flashing anything.
 - **Update notice.** Once a day the app asks GitHub for the latest release and, if yours is older,
   shows an optional notice in **Settings > General**. See [Updates and versions](#updates-and-versions).
 - **Claude Code integration.** Hooks that show on the screen when Claude Code is working, waiting for you
-  or idle, and a usage screen with context and rate-limit bars. A Spotify hook shows the song playing.
+  or idle, with twelve animated characters of Clawd to choose from, and a usage screen with context and rate-limit bars. A Spotify hook shows the song playing.
 - **Extras.** A key tester that lists every key you pressed, a typing test with WPM and records, GMblocK
   (a falling-blocks minigame played on the keyboard and shown on its screen, over the USB cable),
   [DOOM](#doom), light and dark themes, and an interface in English,
   Portuguese and Chinese.
-- **No keyboard needed to try it.** `--sim` runs everything against a simulated keyboard.
+- **No keyboard needed to try it.** With no keyboard connected, **Try without a keyboard** opens a window
+  with a simulated one (also in **Select device**, or by starting the app with `--sim`).
 
 Some features need the project firmware (for example the minigame, the Spotify screen, the per-key
 sound effect and wireless screen switching). The app tells you when one is not available.
@@ -288,7 +289,7 @@ It needs two things that do not come with the app:
 On the **Hooks** page, one click installs hooks into your `~/.claude/settings.json`. Only the
 entries the app owns are touched, and a backup is made first. The hooks call
 `BetterGMK87 event working|waiting|idle`, which sends the state to the running app over a local named
-pipe. The status screen is a separate hook: it installs the status line that feeds the usage numbers,
+pipe (if the app is closed, nothing happens: the hooks never open it). The status screen is a separate hook: it installs the status line that feeds the usage numbers,
 chaining any status line you already have. Only one hook is in use at a time, so adding one removes the
 other.
 

@@ -17,10 +17,9 @@ static ENABLED: AtomicBool = AtomicBool::new(false);
 const MAX_MESSAGE: usize = 500;
 
 fn path() -> PathBuf {
-    let simulated = std::env::args().any(|a| a == "--sim" || a == "--sim-absent");
     crate::claude::app_dir()
         .join("crashes")
-        .join(if simulated { "last-sim.txt" } else { "last.txt" })
+        .join(if crate::demo::simulated() { "last-sim.txt" } else { "last.txt" })
 }
 
 /// Every panic goes to the log; the report is written only with the user's consent.

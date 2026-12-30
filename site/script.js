@@ -34,7 +34,7 @@ const PT = {
   "feat.clock.t": "Relógios",
   "feat.clock.d": "Oito visuais que ficam no teclado e cinco ao vivo, com segundos, processador e memória. A hora acompanha o seu PC.",
   "feat.hooks.t": "Hooks",
-  "feat.hooks.d": "Veja quando o Claude Code está trabalhando ou esperando você, quanto resta dos seus limites ou a música que está tocando no Spotify.",
+  "feat.hooks.d": "Veja quando o Claude Code está trabalhando ou esperando você, com doze personagens animados do Clawd, quanto resta dos seus limites ou a música que está tocando no Spotify.",
   "feat.extras.t": "Extras",
   "feat.extras.d": "Um teste de teclas, um teste de digitação com seus recordes e o GMblocK, um jogo de blocos caindo que você joga na tela do próprio teclado. O DOOM também roda nela, com a sua cópia do jogo.",
   "feat.firmware": "Alguns recursos precisam do firmware do projeto, que é opcional e experimental: os visuais que ficam no teclado, as telas ao vivo, o jogo, as luzes que seguem o som, os efeitos em camadas ou com degradê próprio e o uso da tela pelo receptor 2.4 GHz. O app avisa quais são. O resto funciona com o firmware original (até a V0105), pelo cabo USB.",
@@ -52,7 +52,7 @@ const PT = {
   "know.firmware.t": "Gravar firmware tem risco",
   "know.firmware.d": "O app funciona sem isso. O firmware do projeto é experimental, e uma gravação ruim pode inutilizar o teclado.",
   "know.build.t": "Compilar a partir do código",
-  "know.build.d": "Você precisa do Rust estável e do Visual Studio Build Tools (C++ e Windows SDK). A última linha abre o app com um teclado simulado.",
+  "know.build.d": "Você precisa do Rust estável e do Visual Studio Build Tools (C++ e Windows SDK). A última linha abre o app com um teclado simulado, que o app também oferece quando não há nenhum conectado.",
   "foot.text": "O BetterGMK87 é um projeto independente e acadêmico, sem afiliação com a Zuoya, a BOYI ou a Anthropic. Os nomes dos produtos pertencem aos seus donos.",
   "foot.code": "Código-fonte, licença MIT",
   "started.title": "Seu download está começando",
@@ -70,6 +70,7 @@ const TEXT = {
     stays: "Stays on the keyboard, even with the app closed. Needs the project's firmware.",
     live: "Live, with the app open and the USB cable. Needs the project's firmware.",
     working: "Claude Code is working",
+    waiting: "Claude Code is waiting for you",
     idle: "Claude Code is idle",
     hook: "The screen changes by itself, through a hook the app installs with one click.",
     clock: (n) => `Clock ${n}`,
@@ -82,6 +83,7 @@ const TEXT = {
     stays: "Fica no teclado, mesmo com o app fechado. Precisa do firmware do projeto.",
     live: "Ao vivo, com o app aberto e o cabo USB. Precisa do firmware do projeto.",
     working: "Claude Code trabalhando",
+    waiting: "Claude Code esperando você",
     idle: "Claude Code parado",
     hook: "A tela muda sozinha, por um hook que o app instala com um clique.",
     clock: (n) => `Relógio ${n}`,
@@ -314,8 +316,11 @@ const gif = (file, name) => ({ background: `url("img/${file}") center / 100% 100
 const SCREENS = [
   ...Array.from({ length: 8 }, (_, i) => clock(i, () => TEXT[lang].clock(i + 1), "stays")),
   ...Array.from({ length: 5 }, (_, i) => clock(i + 8, () => TEXT[lang].liveClock(i + 1), "live")),
-  gif("claude-hammering.gif", "working"),
-  gif("claude-idle.gif", "idle"),
+  gif("clawd-coding.gif", "working"),
+  gif("clawd-wizard.gif", "working"),
+  gif("clawd-detective.gif", "working"),
+  gif("clawd-question.gif", "waiting"),
+  gif("clawd-sleeping.gif", "idle"),
 ];
 let shown = 0;
 

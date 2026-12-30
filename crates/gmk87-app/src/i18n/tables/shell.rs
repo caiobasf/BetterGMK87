@@ -113,6 +113,12 @@ pub const TABLE: &[(&str, &str, &str)] = &[
     ("Search error", "Erro na busca", "查找出错"),
     // ---- device card and device selection
     ("Simulated GMK87", "GMK87 simulado", "模拟的 GMK87"),
+    ("Try without a keyboard", "Testar sem teclado", "无键盘试用"),
+    ("Try", "Testar", "试用"),
+    ("Opens another window to explore the app; nothing is sent to a keyboard.", "Abre outra janela para explorar o app; nada é enviado a um teclado.", "打开另一个窗口体验应用；不会向键盘发送任何内容。"),
+    ("The demonstration is already open in another window.", "A demonstração já está aberta em outra janela.", "演示已在另一个窗口中打开。"),
+    ("Could not open the demonstration: {error}", "Não foi possível abrir a demonstração: {error}", "无法打开演示：{error}"),
+    ("Not available in the demonstration: it would change Claude Code's real settings.", "Indisponível na demonstração: mudaria as configurações reais do Claude Code.", "演示中不可用：这会更改 Claude Code 的真实设置。"),
     ("Choose the device", "Escolher o dispositivo", "选择设备"),
     ("Click to choose the device.", "Clique para escolher o dispositivo.", "点击选择设备。"),
     ("Select device", "Selecionar dispositivo", "选择设备"),
